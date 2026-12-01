@@ -245,6 +245,7 @@ let inputSession = 0;
 let textOwner = '';
 let composition: ImeUpdate | null = null;
 let inputMode = 'kana';
+let imeNotice = '';
 let systemImeOwner = '';
 // SDL may deliver an empty preedit, followed by its commit, after a field switch.
 let systemMarkedOwner = '';
@@ -340,7 +341,7 @@ function render() {
     prompts: sv.prompts.filter((p) => p.status === 'pending').map((p) => ({ id: p.id, text: `${p.appTitle} が ${capLabel(p.capability)} の許可を求めている` })),
     intents: sv.intents.filter((i) => i.status === 'pending').map((i) => ({ id: i.id, text: `${i.fromTitle} が ${i.toTitle} に頼んでいる: ${i.summary}` })),
     proposals: platform.shell.proposals.filter((p) => p.status === 'pending').map((p) => ({ id: p.id, intent: p.intent, steps: p.steps.map(describeStep), sensitive: p.sensitive })),
-    status: [mcpStatus, appIme ? `azooKey・${inputMode === 'kana' ? 'かな' : '英数'}` : '', `${theme === 'dark' ? 'ダーク' : 'ライト'}・${size.scale}x`].filter(Boolean),
+    status: [mcpStatus, appIme ? `azooKey・${inputMode === 'kana' ? 'かな' : '英数'}` : imeNotice, `${theme === 'dark' ? 'ダーク' : 'ライト'}・${size.scale}x`].filter(Boolean),
   };
   let panel = drawPanel(st, sw, size.h, measure, panelFocus, panelScroll);
   // フォーカスしたボタン (答えられて消えたら外す。ほかのボタンへは移さない)
@@ -497,6 +498,20 @@ function press(action: string) {
   schedule();
 }
 
+function useSystemIme(error: Error) {
+  if (!appIme) return;
+  resetComposition();
+  appIme.close();
+  appIme = null;
+  ime = { t: 'ime-disable' };
+  imeNotice = 'OS の IME（azooKey が終了）';
+  log(`azooKey が終了したため OS の IME に切り替えます (${error.message})`);
+  a11y?.stdin?.write(JSON.stringify({ t: 'announce', text: imeNotice }) + '\n');
+  schedule();
+}
+// A helper can exit while idle, before the user presses the next key.
+appIme?.stopped.then(useSystemIme);
+
 async function applyImeKey(key: string, shift: boolean) {
   if (!appIme || !syncTextTarget()) return false;
   const session = inputSession;
@@ -515,11 +530,7 @@ async function applyImeKey(key: string, shift: boolean) {
     }
     return next.handled;
   } catch (e) {
-    resetComposition();
-    appIme.close();
-    appIme = null;
-    ime = { t: 'ime-disable' }; // Re-enable SDL text input on the next frame.
-    log(`azooKey が終了したため OS の IME に切り替えます (${(e as Error).message})`);
+    useSystemIme(e as Error);
     return false;
   }
 }

@@ -357,6 +357,25 @@ await step('窓の大きさを変えると、ホストが新しい大きさで�
   }, '1100x700');
 });
 
+if (azookey) await step('変換プロセスの終了を表示し、次の打鍵から OS の入力を受け取る', async () => {
+  const notes = (await rects())['notes/input'];
+  x('mousemove', ...at(notes), 'click', '1');
+  x('key', 'End', 'Henkan_Mode');
+  const value = async () => (await tree('notes')).find(n => n.id === 'input')?.value;
+  const before = await value();
+  assert.equal(typeof before, 'string');
+  x('type', 'tabi');
+  await until(async () => (await state()).composition?.preedit === 'たび', '終了前の未確定の読み');
+  const child = execFileSync('pgrep', ['-P', String(host.pid), '-x', 'madobe-ime'], { encoding: 'utf8' }).trim();
+  assert.match(child, /^\d+$/);
+  process.kill(Number(child), 'SIGTERM');
+  await until(async () => (await state()).imeBackend === 'system', '打鍵前に OS の IME へ切り替え');
+  assert.equal(await value(), before);
+  assert.ok((await state()).texts.includes('OS の IME（azooKey が終了）'));
+  x('type', 'x');
+  await until(async () => await value() === before + 'x', '切り替え後の最初の文字');
+});
+
 // 窓の × (WM_DELETE_WINDOW) は窓のマネージャが送るので、窓のマネージャの無い Xvfb では試せない (xdotool windowclose は窓を壊すだけ)
 await step('ホストを止める (Ctrl+C) と、描画プロセスに終わりを送り、両方が 0 で終わる', async () => {
   const exited = new Promise((r) => host.on('exit', r));

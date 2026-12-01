@@ -22,10 +22,14 @@ export async function openAzookey(path: string) {
   await once(child, 'spawn');
   let pending: { resolve: (value: ImeUpdate) => void; reject: (error: Error) => void } | undefined;
   let failure: Error | undefined;
+  let notifyStopped!: (error: Error) => void;
+  const stopped = new Promise<Error>(resolve => { notifyStopped = resolve; });
   function fail(error: Error) {
+    if (failure) return;
     failure = error;
     pending?.reject(error);
     pending = undefined;
+    notifyStopped(error);
   }
   child.stdin.on('error', fail);
   child.on('error', fail);
@@ -41,6 +45,7 @@ export async function openAzookey(path: string) {
     }
   });
   return {
+    stopped,
     key(session: number, key: string, shift: boolean): Promise<ImeUpdate> {
       return new Promise((resolve, reject) => {
         if (failure) return reject(failure);
