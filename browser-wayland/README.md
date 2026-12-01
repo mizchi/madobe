@@ -244,15 +244,15 @@ Odin/WebGPU のランチャーを押してから、`foot` の最初の Wayland �
 
 同じデスクトップで Linux タイルを開き直すときは、コンパイル済みのカーネルを再利用する。最初のクリックで取得した `WebAssembly.Module` をデスクトップが 1 個保持し、ビルドしたカーネルの SHA-256 が一致する場合に次の Worker へ渡す。毎回 VM と rootfs は新しくなり、閉じたゲストのプロセスや `/tmp` のファイルは次のタイルに引き継がれない。デスクトップを再読み込みするとこのキャッシュも消える。
 
-WSL2 の同じ Chromium で変更前後を交互に 12 組ずつ測った。表は中央値で、時間にはローカルの HTTP 配信とソフトウェア GPU による描画を含む。
+WSL2 の同じ Chromium で変更前後を5 回の時間帯に分けて交互に 30 組ずつ測った。表は中央値で、時間にはローカルの HTTP 配信とソフトウェア GPU による描画を含む。
 
 | 操作 | 変更前 | 変更後 |
 |---|---:|---:|
-| 新規ブラウザでクリック → シェル | 1,372 ms | 1,386 ms |
-| 同じページで開き直し → シェル | 1,075 ms | 984 ms |
-| 開き直し時の VM 作成 → `uname` 応答 | 325 ms | 267 ms |
+| 新規ブラウザでクリック → シェル | 1,300.5 ms | 1,375.5 ms |
+| 同じページで開き直し → シェル | 999.5 ms | 948 ms |
+| 開き直し時の VM 作成 → `uname` 応答 | 299.5 ms | 254 ms |
 
-開き直しの VM 作成は 12 組中 10 組で短くなり、ペアごとの差の中央値は −53 ms。初回はカーネルの取得とコンパイルが必要だった。再起動時にはカーネルの HTTP リクエストが増えず、閉じた Worker が終了することも通し試験で確認する。[計測条件と全測定値](./benchmarks/2026-12-02-compiled-kernel.json) · [起動・終了のテスト](./desktop-smoke.mjs)
+開き直しの VM 作成は 30 組中 27 組で短くなり、ペアごとの差の中央値は −43.5 ms。初回はカーネルの取得とコンパイルが必要だった。再起動時にはカーネルの HTTP リクエストが増えず、閉じた Worker が終了することも通し試験で確認する。[計測条件と全測定値](./benchmarks/2026-12-02-compiled-kernel.json) · [起動・終了のテスト](./desktop-smoke.mjs)
 
 この版を GitHub Pages に配信して 5 回の新規 Chromium で実行すると、クリックからシェルまで初回の中央値は 2.41 秒（1.47〜4.61 秒）、同じページで開き直すと 1.83 秒（0.96〜2.29 秒）だった。新規ブラウザでの最初のコマンド応答は 21 ms、2,000 行目の描画は 342 ms が中央値。公開回線での観測値であり、変更前後の比較は上表のローカル交互測定を使う。[公開環境の全試行](./benchmarks/2026-12-02-pages-reopen.json) · [配信した CI](https://github.com/mizchi/madobe/actions/runs/46738038921)
 
@@ -292,3 +292,11 @@ WSL2 の同じ Chromium で変更前後を交互に 12 組ずつ測った。表�
 [`?display=fb&handoff=1` のデモ](https://mizchi.github.io/madobe/?display=fb&handoff=1) を開き、Linux タイルの画面をクリックする。ポインターまたは矢印キーで印を動かし、クリックまたはスペースで色を切り替える。ゲストの AArch64 Odin プログラムが `/dev/fb0` を mmap し、`/dev/input/event0〜2` からキーボード・相対マウス・絶対座標タブレットのイベントを読む。通常の Wayland 端末はこのデモ専用の約 3.3 KB の initramfs を取得しない。[ゲストプログラム](./odin-fb/main.odin)
 
 `createKernel({display:{width:320,height:192,dpi:96}})` は Linux の kwfb と kwinput を有効にする。`await vm.readFrame()` は RGBA のコピーを返し、`vm.evdev.key()`、`move()`、`moveTo()` が実際の evdev デバイスに入力する。Odin ホストで XRGB8888 の変換、入力リング、SYN_REPORT、押下キーの解放を処理する。スナップショットはフレームバッファのアドレス・モード、未読イベントと押下キーを保存し、復元先のホストでキーを解放する。実 Linux の同じプロセスを Odin → unkernel → Odin と移行し、各段階で入力後の画素値と画面サイズを照合する。[デバイス試験](./framebuffer-smoke.mjs) · [公開画面と同じ操作の試験](./framebuffer-ui-smoke.mjs)
+
+## Linux のサウンドカードを Odin で動かす
+
+`?sound=1` で Linux タイルを開き、「テスト音を再生」を押すと、ゲストの Odin バイナリが `/dev/dsp` に書いた 500 Hz のステレオ音を Web Audio で再生する。端末からは `/madobe-pcm play8`（8 kHz、モノラル）と `/madobe-pcm play16`（16 kHz、ステレオ）も使える。音声デバイスを使うときだけ 2.7 kB のホスト Wasm と 3.5 kB のゲスト層を読み込む。[音声とホスト引き継ぎのデモ](https://mizchi.github.io/madobe/?sound=1&handoff=1) · [ゲストの再生・録音](./odin-pcm/main.odin)
+
+`createKernel({sound:{onChunk,onState}, soundIn:{read,onState}})` で再生先と録音元を指定する。U8 / S16_LE、モノラル / ステレオ、ゲストの入出力メモリと OSS / ALSA の状態遷移を Odin が扱う。録音はアプリが渡したサンプルを使い、`soundIn:true` は無音を返す。共有メモリ環境では両方に `onRing` を指定でき、上流の AudioWorklet 用の読み書き器をそのまま使える。デモの録音デバイスは無効。[ホスト実装](./odin-sound/sound.odin) · [上流の Linux ドライバ ABI](https://github.com/pithings/unkernel/blob/3ef745b6d1bbe3c0af1f96cb0ed5591bf7ea2d56/kernel/patches/linux/wasm-kwsnd-ALSA-playback-and-capture-with-the-JavaSc.patch)
+
+同じ Linux プロセスがサウンドカードを開いたまま Odin → unkernel → Odin へ移行した。各ホストで 4,096 フレームの左右の PCM が一致した。U8 と S16 の録音は既知の振幅をゲストが読み取った。上流のリング読み書き器では累計 256 KiB を超える再生、折り返しと録音を検証した。ブラウザ試験ではボタン入力から実際の Web Audio 出力ノードに渡った左右のサンプルまで照合する。[ゲストとの相互運用試験](./sound-smoke.mjs) · [ブラウザの再生試験](./sound-ui-smoke.mjs)

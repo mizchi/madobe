@@ -10,11 +10,12 @@ const cpu = params.get("cpu") ?? (params.get("cpujit")==="1"?"hybrid":"kwemu");
 const bufferMode = params.get("buffers") ?? "session";
 const kwshm = bufferMode === "kwshm";
 const framebuffer = params.get("display") === "fb";
+const soundEnabled = params.get("sound") === "1";
 const fetchNetwork = params.get("net") === "fetch";
 const share = params.get("share") === "1";
 const browserCompositor = kwshm || bufferMode === "copy";
 const kernelURL = cpu === "hybrid" ? hybridKernel : referenceKernel;
-let runtime = params.get("runtime") ?? (cpu === "hybrid" || kwshm || share || fetchNetwork || framebuffer ? "odin" : "unkernel");
+let runtime = params.get("runtime") ?? (cpu === "hybrid" || kwshm || share || fetchNetwork || framebuffer || soundEnabled ? "odin" : "unkernel");
 status.dataset.cpu = cpu;
 const handoff = params.get("handoff") === "1";
 status.dataset.runtime = runtime;
@@ -74,6 +75,7 @@ async function readCheckpoint(initrd) {
   if (!response.ok) return;
   const versions = await response.json();
   const inputs = [kernelURL.pathname.split("/").at(-1),initrd];
+  if (soundEnabled) inputs.push("odin-pcm/demo.cpio.gz");
   if (framebuffer) inputs.push("odin-fb/demo.cpio.gz");
   if (agent === "odin") inputs.push("odin-guest/agent.cpio.gz");
   if (inputs.some(name => !versions[name])) return;
@@ -91,7 +93,10 @@ async function boot(provider) {
     lifetime.signal.throwIfAborted();
     return undefined;
   }) : undefined;
-  const image = () => guestBootImage(new URL(initrd, import.meta.url), agent, lifetime.signal, framebuffer?[new URL("odin-fb/demo.cpio.gz",import.meta.url)]:[]);
+  const layers = [];
+  if(framebuffer) layers.push(new URL("odin-fb/demo.cpio.gz",import.meta.url));
+  if(soundEnabled) layers.push(new URL("odin-pcm/demo.cpio.gz",import.meta.url));
+  const image = () => guestBootImage(new URL(initrd, import.meta.url), agent, lifetime.signal, layers);
   const [kernel, checkpoint, volume, initialImage] = await Promise.all([
     kernelForLaunch(provider.loadKernelModule), loading,
     openGuestDisk(diskName, import.meta.url, lifetime.signal), checkpointEnabled ? undefined : image(),
@@ -101,6 +106,7 @@ async function boot(provider) {
     memoryFallbackMiB:[], signal:lifetime.signal,
     ...(handoff ? {shm:false,net:false} : kwshm ? {shm:true} : {}),
     ...(framebuffer ? {display:{width:320,height:192,dpi:96},shm:false,net:false} : {}),
+    ...(soundEnabled ? {sound:(await import("./sound-demo.js")).guestSound(lifetime.signal,()=>vm)} : {}),
     ...(fetchNetwork ? {net:{kind:"net",backend:{kind:"wisp",servers:[],routes:{"madobe.test":new URL("./",import.meta.url).href}}}} : {}),
     onProgress(event) {
       if (event.stage === "download" && event.what === "initrd" && event.done)
@@ -299,8 +305,8 @@ async function runWayland(provider,bootTimes,resume,loadProvider) {
     ${fetchNetwork ? "ip link set eth0 up && ip addr replace 10.0.2.15/24 dev eth0 && ip route replace default via 10.0.2.2 && mkdir -p /opt/wayland/etc && echo nameserver 10.0.2.3 > /opt/wayland/etc/resolv.conf" : ""}
     cp /bin/busybox /opt/wayland/bin/
     echo "guest pidns=$(readlink /proc/self/ns/pid) mntns=$(readlink /proc/self/ns/mnt)"
-    exec /bin/unshare -mupif /bin/chroot /opt/wayland /bin/busybox sh /init "$1" "$2"
-  `, "sh", app, bufferMode],{detachable:handoff});
+    exec /bin/unshare -mupif /bin/chroot /opt/wayland /bin/busybox sh /init "$1" "$2" "$3"
+  `, "sh", app, bufferMode, soundEnabled ? "sound" : ""],{detachable:handoff});
   const guest = vm;
   const button = document.querySelector("#handoff");
   const changed = Promise.withResolvers();

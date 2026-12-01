@@ -25,6 +25,7 @@ async function boot({
   shm,
   network,
   display,
+  sound,
   disks,
   restore,
 }) {
@@ -270,6 +271,11 @@ async function boot({
   const host = await WebAssembly.instantiate(await hostModule, hostImports);
   const wasi = (hostCore = host.exports);
   hostBytes = new Uint8Array(wasi.memory.buffer);
+  const audio = sound
+    ? await (
+        await import("./sound-device.mjs")
+      ).soundDevice(sound, bytes, (data, transfer) => postMessage(data, transfer))
+    : null;
   wasi.fb_enable(!!display);
   const graphics = display
     ? (await import("./graphics-device.mjs")).graphicsDevice(
@@ -300,6 +306,8 @@ async function boot({
       nic?.receiveFrame(data.frame);
     } else if (data.type === "net-stats") {
       postMessage({ type: "net-stats", request: data.request, stats: { ...nic?.stats, ...router?.stats } });
+    } else if (data.type === "sound-reply") {
+      audio?.reply(data);
     } else if (data.type === "mounts-ready") {
       restoredFiles.resolve();
     } else if (data.type === "mount-report") {
@@ -525,6 +533,7 @@ async function boot({
         devices: {
           vsock: mounts ? { ...socketConfig, mounts } : (socketConfig ?? null),
           ...(shared ? { shm: shared.save() } : {}),
+          ...audio?.save(),
           ...graphics?.save(),
           ...(nic ? { network: { mac: [...nic.mac] } } : {}),
         },
@@ -602,6 +611,7 @@ async function boot({
     // These device probes have signed 64-bit results in the pinned guest ABI.
     wasm_driver_fb_init: wasi.fb_init,
     wasm_driver_sound_init: () => -19n,
+    ...audio?.abi,
     wasm_driver_camera_init: () => -19n,
     wasm_driver_input_init: wasi.input_init,
     ...graphics?.abi,
@@ -666,7 +676,13 @@ async function boot({
       Object.hasOwn(devices, "shm") !== !!shared ||
       Object.keys(devices).some(
         (key) =>
-          key !== "vsock" && key !== "shm" && key !== "network" && key !== "display" && key !== "input",
+          key !== "vsock" &&
+          key !== "shm" &&
+          key !== "network" &&
+          key !== "display" &&
+          key !== "input" &&
+          key !== "sound" &&
+          key !== "soundIn",
       )
     )
       throw new Error("Snapshot requires unsupported devices or host filesystem mounts");
@@ -675,6 +691,11 @@ async function boot({
       (nic && (devices.network?.mac?.length !== 6 || nic.mac.some((v, i) => v !== devices.network.mac[i])))
     )
       throw new Error("Snapshot network device or MAC address changed");
+    if (
+      Object.hasOwn(devices, "sound") !== !!sound?.play ||
+      Object.hasOwn(devices, "soundIn") !== !!sound?.capture
+    )
+      throw new Error("Snapshot requires the same Linux sound devices");
     if (!!devices.display !== !!graphics || !!devices.input !== !!graphics)
       throw new Error("Snapshot requires the same Linux display and input devices");
     if (nic) postMessage({ type: "net-ready" });
@@ -685,6 +706,7 @@ async function boot({
 
     view.setUint32(irq, 0, true);
     graphics?.restore(devices);
+    audio?.restore(devices);
     clockOffset = restore.monotonicMs - performance.now();
     consoleSize = restore.consoleSize >>> 0;
     if (devices.vsock && hostAbi.wasm_driver_vsock_init(devices.vsock.guestCid, devices.vsock.rxMax))

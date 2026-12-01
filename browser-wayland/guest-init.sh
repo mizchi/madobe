@@ -11,6 +11,12 @@ printf 'container pid=%s host=%s pidns=%s mntns=%s\n' "$$" "$($bb hostname)" "$(
 $bb mkdir -p -m 700 "$XDG_RUNTIME_DIR"
 $bb mount -t tmpfs tmpfs /dev
 $bb mkdir -p /dev/shm
+if [ "${3:-}" = sound ]; then
+  $bb mknod /dev/dsp c 14 3
+  $bb mkdir -p /dev/snd
+  $bb mknod /dev/snd/controlC0 c 116 0
+  $bb mknod /dev/snd/pcmC0D0p c 116 16
+fi
 $bb mknod /dev/null c 1 3
 $bb mknod /dev/urandom c 1 9
 if [ "${2:-session}" = kwshm ]; then

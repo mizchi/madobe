@@ -27,6 +27,7 @@ try {
   const merged = join(temporary, "merged.wasm");
   build("odin-runtime", host);
   build("p9-server", "odin-runtime/p9.wasm");
+  build("odin-sound", "odin-runtime/sound.wasm");
   build("odin-net", "odin-runtime/gateway.wasm");
   build("guest-memory", accessors, ["-disable-assert", "-extra-linker-flags:--import-memory"]);
   const features = ["--enable-multimemory", "--enable-bulk-memory"];

@@ -36,6 +36,9 @@ export async function createKernel({
   cpuJit = false,
   shm,
   display,
+  sound,
+  soundIn,
+  shared = true,
   onDisplay,
   onInput,
   net,
@@ -145,6 +148,16 @@ export async function createKernel({
       onInput,
     );
     const initialSize = graphicsModule?.displaySize(display);
+    const audio =
+      sound || soundIn
+        ? (await import("./sound-client.mjs")).soundClient(
+            sound,
+            soundIn,
+            shared,
+            (data, transfer) => worker.postMessage(data, transfer),
+            abort.signal,
+          )
+        : null;
     const adopted = new Map();
     let files, pendingFiles;
     worker.onmessage = ({ data }) => {
@@ -210,6 +223,9 @@ export async function createKernel({
           requests.get(data.request)?.resolve(data.snapshot);
           requests.delete(data.request);
           break;
+        case "sound":
+          audio?.receive(data);
+          break;
         case "display-mode":
           graphics?.setMode(data.mode);
           break;
@@ -269,6 +285,7 @@ export async function createKernel({
         shm: !!shm,
         network,
         display: initialSize,
+        sound: audio?.options,
         disks,
         restore: saved,
       },
@@ -375,6 +392,12 @@ export async function createKernel({
         if (![start, end].every((n) => Number.isSafeInteger(n) && n >= 0 && n <= 2 ** 48) || end < start)
           throw new RangeError("Invalid CPU observation range");
         return ask("cpu-watch", { start, end });
+      },
+      get sound() {
+        return audio?.output;
+      },
+      get soundIn() {
+        return audio?.input;
       },
       display: graphics?.display,
       evdev: graphics?.evdev,

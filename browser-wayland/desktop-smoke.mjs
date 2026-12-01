@@ -38,6 +38,7 @@ try {
   });
   await observeLinuxLaunch(page);
   await page.goto(url.href);
+  await page.waitForFunction(() => crossOriginIsolated);
   const launch = page.locator('[data-launch="linux"]');
   await launch.waitFor();
   assert.equal(await page.evaluate(() => crossOriginIsolated), true, "Linux requires cross-origin isolation");

@@ -14,3 +14,4 @@ guest-kernel-cpu.wasm.gz
 /odin-runtime/host-cpu.wasm
 /odin-runtime/p9.wasm
 /odin-runtime/gateway.wasm
+/odin-runtime/sound.wasm
