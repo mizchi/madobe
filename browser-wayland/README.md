@@ -62,11 +62,17 @@ Chromium のタブ
         └─ foot / wev   Alpine の arm64 ELF ↔ /run/wayland/wayland-0
 ```
 
-unkernel はシステムコールを Linux カーネルで処理し、ユーザー空間の既存 ARM64 命令を kwemu で実行する。ビルド時に SDK の BusyBox と Alpine のバイナリをまとめ、用途別の initramfs を作る。どちらもコンポジタと wev を含み、端末版には foot、依存ライブラリ、DejaVu Sans Mono、Compose と terminfo が加わる。タイルを開くと圧縮カーネル（2.99 MB）と選択したイメージ（wev 1.87 MB、foot 4.97 MB）を取得する。VM の初期化スクリプトが procfs、devpts、ループバックと、SDK がコマンドを起動するための `kwbox` を準備する。カーネルが展開した `/opt/wayland` に BusyBox をコピーし、`unshare` と `chroot` でコンテナを起動する。[unkernel の構成](https://github.com/pithings/unkernel#-how-it-works) · [イメージ作成](./prepare.py) · [VM 初期化](./vm-init.sh) · [コンテナ初期化](./guest-init.sh)
+unkernel はシステムコールを Linux カーネルで処理し、ユーザー空間の既存 ARM64 命令を kwemu で実行する。ビルド時に SDK の BusyBox と Alpine のバイナリをまとめ、用途別の initramfs を作る。どちらもコンポジタと wev を含み、端末版には foot、依存ライブラリ、DejaVu Sans Mono、Compose と terminfo が加わる。タイルを開くと圧縮カーネル（2.99 MB）と選択したイメージ（wev 1.87 MB、foot 3.92 MB）を取得する。VM の初期化スクリプトが procfs、devpts、ループバックと、SDK がコマンドを起動するための `kwbox` を準備する。カーネルが展開した `/opt/wayland` に BusyBox をコピーし、`unshare` と `chroot` でコンテナを起動する。[unkernel の構成](https://github.com/pithings/unkernel#-how-it-works) · [イメージ作成](./prepare.py) · [VM 初期化](./vm-init.sh) · [コンテナ初期化](./guest-init.sh)
 
 unkernel の標準 Wayland デモではコンポジタがページ側にいる。この試作では wland の session モードを選び、クライアントの共有メモリと Wayland ソケットをコンテナ内で扱う。ブラウザには画面の更新をコピーし、逆向きに入力を送る。ネットワーク越しの VM、WebSocket サーバー、ホストの Wayland セッションは起動に不要。OCI イメージの取り込み、Docker/runc、信頼できないアプリ向けの権限分離は検証範囲外。[標準デモの接続](https://github.com/pithings/unkernel/blob/ad2302694d52105f94d9ea5afeaf92ad22deca12/web/src/wayland.ts) · [wland の session モード](https://github.com/pithings/wland/tree/002383796c74597894915157484431dd4afdf1f0)
 
 ## Linux ターミナルの起動時間
+
+### 端末イメージの転送量
+
+foot の圧縮 initramfs は 4,973,217 B から 3,917,500 B に減った。Alpine の FreeType と Graphite2 を使い、HarfBuzz の Unicode データをライブラリに組み込む構成で GLib、PCRE2、libintl の配信を省いた。英字の合字、合成文字、アラビア語、ギリシャ文字とキリル文字を実際の foot に出力し、変更前後で 430 × 115 px の表示領域が一致した。ライブラリはソースとパッケージの版を固定して再ビルドできる。[再ビルド手順](./harfbuzz/rebuild.sh)
+
+ゲストの配信を 5 Mbit/s、リクエストあたりの追加待ちを 60 ms にしたローカルサーバーで両構成を 8 組交互に測定した。ランチャーを押してシェルが使えるまでの初回中央値は 15.78 → 14.91 秒で、8 組すべて短縮した。同じページでの再起動は 1.29 → 1.89 秒で、短縮したのは 4 組だった。[計測条件・各組の値・画素比較](./benchmarks/2026-12-02-foot-shaping.json)
 
 ### 公開ページでの起動・入力・長い出力
 

@@ -1,0 +1,142 @@
+{
+  "environment": "Ryzen 7 7700, WSL2, Chromium 153.0.8010.12, SwiftShader, 1600 x 920, same local HTTP server limited to 5 Mbit/s + 60 ms per guest asset",
+  "order": "AB/BA",
+  "kernelBytes": 2990663,
+  "rootfsBytes": {
+    "alpine": 4973217,
+    "builtinUnicode": 3917500
+  },
+  "pixelComparison": {
+    "lines": [
+      "fi ffi office",
+      "Café · Café · Å",
+      "السّلام عليكم",
+      "Ελληνικά · Кириллица",
+      "ạ́ ë ě"
+    ],
+    "digest": "4b755fb9a716be6c08d3dc0bafe86a5e3a8506a7d752ba3ed90fee888b65390c",
+    "width": 430,
+    "height": 115,
+    "bands": [
+      [
+        3,
+        13
+      ],
+      [
+        18,
+        31
+      ],
+      [
+        37,
+        53
+      ],
+      [
+        56,
+        70
+      ],
+      [
+        74,
+        76
+      ],
+      [
+        78,
+        85
+      ],
+      [
+        88,
+        89
+      ]
+    ],
+    "ink": 2418
+  },
+  "runs": [
+    {
+      "run": 1,
+      "alpine": {
+        "cold": 15832,
+        "warm": 1265
+      },
+      "builtinUnicode": {
+        "cold": 15260,
+        "warm": 1794
+      }
+    },
+    {
+      "run": 2,
+      "alpine": {
+        "cold": 17525,
+        "warm": 2342
+      },
+      "builtinUnicode": {
+        "cold": 15115,
+        "warm": 1856
+      }
+    },
+    {
+      "run": 3,
+      "alpine": {
+        "cold": 17035,
+        "warm": 4365
+      },
+      "builtinUnicode": {
+        "cold": 14959,
+        "warm": 2265
+      }
+    },
+    {
+      "run": 4,
+      "alpine": {
+        "cold": 15722,
+        "warm": 1210
+      },
+      "builtinUnicode": {
+        "cold": 15210,
+        "warm": 2069
+      }
+    },
+    {
+      "run": 5,
+      "alpine": {
+        "cold": 15527,
+        "warm": 1355
+      },
+      "builtinUnicode": {
+        "cold": 14858,
+        "warm": 3396
+      }
+    },
+    {
+      "run": 6,
+      "alpine": {
+        "cold": 15923,
+        "warm": 1314
+      },
+      "builtinUnicode": {
+        "cold": 14039,
+        "warm": 1932
+      }
+    },
+    {
+      "run": 7,
+      "alpine": {
+        "cold": 15014,
+        "warm": 828
+      },
+      "builtinUnicode": {
+        "cold": 13236,
+        "warm": 797
+      }
+    },
+    {
+      "run": 8,
+      "alpine": {
+        "cold": 15037,
+        "warm": 894
+      },
+      "builtinUnicode": {
+        "cold": 13281,
+        "warm": 875
+      }
+    }
+  ]
+}

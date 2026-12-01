@@ -63,13 +63,6 @@
     }
   },
   {
-    "path": "main/aarch64/harfbuzz-11.2.1-r0.apk",
-    "sha256": "176652f7ee9852c0346788f95b5483a7ff15c6c9f02411781b436b280b04c6dc",
-    "files": {
-      "usr/lib/libharfbuzz.so.0.61121.0": "lib/libharfbuzz.so.0"
-    }
-  },
-  {
     "path": "main/aarch64/zlib-1.4-r0.apk",
     "sha256": "279972bab4f817182d9617984880bc29471f1d3016f92265be10d71e6f95ca74",
     "files": {
@@ -99,31 +92,10 @@
     }
   },
   {
-    "path": "main/aarch64/glib-2.84.4-r0.apk",
-    "sha256": "339817d41dc00fd898e8a24dc4a36b8e04608c3fd8642ecc97b00b6f5581e8bc",
-    "files": {
-      "usr/lib/libglib-2.0.so.0.8400.4": "lib/libglib-2.0.so.0"
-    }
-  },
-  {
     "path": "main/aarch64/graphite2-1.3.14-r6.apk",
     "sha256": "f255e6bc5f37ca9606d277ae13ba31165132018825c2994b7db5366a1a4a33e1",
     "files": {
       "usr/lib/libgraphite2.so.3.2.1": "lib/libgraphite2.so.3"
-    }
-  },
-  {
-    "path": "main/aarch64/libintl-0.24.1-r0.apk",
-    "sha256": "17bacc149386d7dcb2ed4488afddc2dba644081cbc134b5839fbbe5e1b875bf9",
-    "files": {
-      "usr/lib/libintl.so.8.4.3": "lib/libintl.so.8"
-    }
-  },
-  {
-    "path": "main/aarch64/pcre2-10.46-r1.apk",
-    "sha256": "7c24699bbfc009e02c23577071a09c80f687c051138f3863eb732eeb45da1f36",
-    "files": {
-      "usr/lib/libpcre2-8.so.0.14.0": "lib/libpcre2-8.so.0"
     }
   },
   {

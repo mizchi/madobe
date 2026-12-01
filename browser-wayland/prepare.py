@@ -69,6 +69,12 @@ def foot_files():
     files = {}
     for pkg in json.loads(Path("foot-packages.json").read_text()):
         files.update(package_files(pkg["path"], pkg["sha256"], pkg["files"]))
+    # This build uses HarfBuzz's Unicode data and the guest's FreeType and Graphite2.
+    shaper = Path("harfbuzz/libharfbuzz.so.0.gz").read_bytes()
+    if hashlib.sha256(shaper).hexdigest() != "b9f49dc5d9fe8effd90ce2ad23bb6c55ee0f2d29516dcd901d0e36068cc94a6f":
+        raise ValueError("Unexpected browser terminal HarfBuzz build")
+    files["lib/libharfbuzz.so.0"] = gzip.decompress(shaper)
+    files["usr/share/licenses/harfbuzz/COPYING"] = Path("harfbuzz/COPYING").read_bytes()
     compose = "usr/share/X11/locale/en_US.UTF-8/Compose"
     files[compose] = compact_compose(files[compose])
     files["etc/fonts/fonts.conf"] = b'<fontconfig><dir>/usr/share/fonts</dir><cachedir>/tmp/font-cache</cachedir></fontconfig>'
