@@ -442,8 +442,13 @@ if (process.argv.includes('--macos-keyboard')) {
           }
           assert.ok(match(state), message + ': ' + JSON.stringify(state.texts.slice(-20)));
         };
+        if ((await win.state()).ime !== 'ime-enable') {
+          console.log('     Quartz click missed Notes, focusing from host for keyboard diagnostics');
+          await win.clickRect((await win.rects())['notes/input']);
+        }
         await waitFor(s => s.ime === 'ime-enable', 'Notes にフォーカス');
         input('select', backend === 'system' ? 'com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese' : 'com.apple.keylayout.US');
+        console.log('     Selected input source:', input('current'));
         const value = async () => {
           const { tree } = await win.cmd({ t: 'tree', app: 'notes' }) as { tree: { nodes: { id: string; value?: string }[] }[] };
           return tree[0].nodes.find(n => n.id === 'input')?.value;

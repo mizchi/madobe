@@ -31,7 +31,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         working-directory: proto-canvas
         run: |
-          gh run download 46714656921 -n madobe-macos-arm64 -D "$RUNNER_TEMP/package"
+          gh run download 46718699788 -n madobe-macos-arm64 -D "$RUNNER_TEMP/package"
           ditto -x -k "$RUNNER_TEMP/package/madobe-macos-arm64.zip" "$RUNNER_TEMP/配布物"
           export MADOBE_EXECUTABLE="$RUNNER_TEMP/配布物/Madobe.app/Contents/MacOS/Madobe"
           export MADOBE_MAC_INPUT_DRIVER="$RUNNER_TEMP/mac-input"

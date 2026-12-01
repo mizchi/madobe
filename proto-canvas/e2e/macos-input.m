@@ -1,4 +1,4 @@
-// Quartz input for the test's own SDL window. No event is posted to another app.
+// Drive the foreground SDL window on the test runner using Quartz events.
 #import <AppKit/AppKit.h>
 #import <Carbon/Carbon.h>
 #include <stdio.h>
@@ -20,6 +20,13 @@ static int selectSource(NSString *identifier) {
     return result == noErr ? 0 : 1;
 }
 
+static bool foreground(pid_t pid) {
+    pid_t active = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
+    if (active == pid) return true;
+    fprintf(stderr, "Renderer %d is not the active application (frontmost PID %d)\n", pid, active);
+    return false;
+}
+
 static int click(pid_t pid, double height, double x, double y) {
     NSArray *windows = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID));
     for (NSDictionary *window in windows) {
@@ -28,12 +35,15 @@ static int click(pid_t pid, double height, double x, double y) {
         CGRect bounds;
         if (!CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)window[(__bridge NSString *)kCGWindowBounds], &bounds)) continue;
         CGPoint point = CGPointMake(CGRectGetMinX(bounds) + x, CGRectGetMaxY(bounds) - height + y);
+        if (!CGRectContainsPoint(bounds, point) || !foreground(pid)) return 1;
+        fprintf(stderr, "Window %.0f,%.0f %.0fx%.0f, content height %.0f, click %.0f,%.0f\n",
+                bounds.origin.x, bounds.origin.y, bounds.size.width, bounds.size.height, height, point.x, point.y);
         CGEventType types[] = { kCGEventMouseMoved, kCGEventLeftMouseDown, kCGEventLeftMouseUp };
         for (size_t i = 0; i < sizeof(types) / sizeof(types[0]); i++) {
             CGEventRef event = CGEventCreateMouseEvent(NULL, types[i], point, kCGMouseButtonLeft);
             if (!event) return 1;
             CGEventSetIntegerValueField(event, kCGMouseEventClickState, 1);
-            CGEventPostToPid(pid, event);
+            CGEventPost(kCGHIDEventTap, event);
             CFRelease(event);
             usleep(30000);
         }
@@ -62,10 +72,10 @@ int main(int argc, const char *argv[]) {
         if (!app) return 1;
         if (!strcmp(argv[1], "click") && argc == 6) {
             [app activateWithOptions:0];
-            usleep(150000);
+            for (int i = 0; i < 30 && !app.active; i++) usleep(50000);
             return click(pid, atof(argv[3]), atof(argv[4]), atof(argv[5]));
         }
-        if (strcmp(argv[1], "keys")) return 1;
+        if (strcmp(argv[1], "keys") || !foreground(pid)) return 1;
         for (int i = 3; i < argc; i++) {
             char *end = NULL;
             long code = strtol(argv[i], &end, 10);
@@ -74,7 +84,7 @@ int main(int argc, const char *argv[]) {
                 CGEventRef event = CGEventCreateKeyboardEvent(NULL, (CGKeyCode)code, down);
                 if (!event) return 1;
                 CGEventSetFlags(event, 0);
-                CGEventPostToPid(pid, event);
+                CGEventPost(kCGHIDEventTap, event);
                 CFRelease(event);
                 usleep(30000);
             }
