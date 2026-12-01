@@ -8,15 +8,25 @@ static NSString *sourceID(TISInputSourceRef source) {
     return (__bridge NSString *)TISGetInputSourceProperty(source, kTISPropertyInputSourceID);
 }
 
-static int selectSource(NSString *identifier) {
+static int manageSource(const char *operation, NSString *identifier) {
     NSDictionary *filter = @{(__bridge NSString *)kTISPropertyInputSourceID: identifier};
-    NSArray *sources = CFBridgingRelease(TISCreateInputSourceList((__bridge CFDictionaryRef)filter, false));
+    NSArray *sources = CFBridgingRelease(TISCreateInputSourceList((__bridge CFDictionaryRef)filter, true));
     if (!sources.count) {
-        fprintf(stderr, "Input source is not enabled: %s\n", identifier.UTF8String);
+        fprintf(stderr, "Input source is not installed: %s\n", identifier.UTF8String);
         return 1;
     }
-    OSStatus result = TISSelectInputSource((__bridge TISInputSourceRef)sources.firstObject);
-    if (result != noErr) fprintf(stderr, "TISSelectInputSource returned %d\n", (int)result);
+    TISInputSourceRef source = (__bridge TISInputSourceRef)sources.firstObject;
+    CFBooleanRef enabled = TISGetInputSourceProperty(source, kTISPropertyInputSourceIsEnabled);
+    if (!strcmp(operation, "enabled")) {
+        puts(enabled && CFBooleanGetValue(enabled) ? "true" : "false");
+        return 0;
+    }
+    OSStatus result;
+    if (!strcmp(operation, "enable")) result = TISEnableInputSource(source);
+    else if (!strcmp(operation, "disable")) result = TISDisableInputSource(source);
+    else if (!strcmp(operation, "select")) result = TISSelectInputSource(source);
+    else return 1;
+    if (result != noErr) fprintf(stderr, "%s %s returned %d\n", operation, identifier.UTF8String, (int)result);
     return result == noErr ? 0 : 1;
 }
 
@@ -29,7 +39,7 @@ int main(int argc, const char *argv[]) {
             CFRelease(source);
             return 0;
         }
-        if (argc == 3 && !strcmp(argv[1], "select")) return selectSource(@(argv[2]));
+        if (argc == 3) return manageSource(argv[1], @(argv[2]));
         if (argc < 4 || !CGPreflightPostEventAccess()) {
             fprintf(stderr, "The macOS window test needs permission to post input events\n");
             return 1;

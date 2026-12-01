@@ -26,12 +26,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Test the distributed app using Quartz keyboard and mouse events
+      - name: Test the distributed app using Quartz keyboard events
         env:
           GH_TOKEN: ${{ github.token }}
         working-directory: proto-canvas
         run: |
-          gh run download 46718699788 -n madobe-macos-arm64 -D "$RUNNER_TEMP/package"
+          gh run download 46727550580 -n madobe-macos-arm64 -D "$RUNNER_TEMP/package"
           ditto -x -k "$RUNNER_TEMP/package/madobe-macos-arm64.zip" "$RUNNER_TEMP/配布物"
           export MADOBE_EXECUTABLE="$RUNNER_TEMP/配布物/Madobe.app/Contents/MacOS/Madobe"
           export SDL_MAC_BACKGROUND_APP=0

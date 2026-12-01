@@ -426,6 +426,7 @@ if (process.argv.includes('--macos-keyboard')) {
   const driver = process.env.MADOBE_MAC_INPUT_DRIVER!;
   const input = (...args: string[]) => execFileSync(driver, args, { encoding: 'utf8', timeout: 10000 }).trim();
   const original = input('current');
+  const changed: string[] = [];
   try {
     for (const backend of ['azookey', 'system']) await step(`macOS のキーから ${backend} で日本語を確定する`, async () => {
       const win = await startHost(['--fresh', '--ime', backend], path.join(tmp, 'keys-' + backend + '.json'), true);
@@ -444,7 +445,17 @@ if (process.argv.includes('--macos-keyboard')) {
           assert.ok(match(state), message + ': ' + JSON.stringify(state.texts.slice(-20)));
         };
         await waitFor(s => s.ime === 'ime-enable', 'Notes にフォーカス');
-        input('select', backend === 'system' ? 'com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese' : 'com.apple.keylayout.US');
+        const romaji = 'com.apple.inputmethod.Kotoeri.RomajiTyping';
+        const source = backend === 'system' ? romaji + '.Japanese' : 'com.apple.keylayout.US';
+        if (input('enabled', source) !== 'true') {
+          // Input methods and their selectable typing modes are separate TIS entries.
+          for (const id of backend === 'system' ? [romaji, source] : [source]) {
+            if (input('enabled', id) === 'true') continue;
+            input('enable', id);
+            changed.push(id);
+          }
+        }
+        input('select', source);
         console.log('     Selected input source:', input('current'));
         const value = async () => {
           const { tree } = await win.cmd({ t: 'tree', app: 'notes' }) as { tree: { nodes: { id: string; value?: string }[] }[] };
@@ -464,7 +475,9 @@ if (process.argv.includes('--macos-keyboard')) {
       }
     });
   } finally {
-    input('select', original);
+    try { input('select', original); } finally {
+      for (const id of changed.reverse()) input('disable', id);
+    }
   }
 }
 console.log(failures ? `${failures} failed` : 'all passed');
