@@ -15,6 +15,7 @@
     "wland": "0.1.0-261125-0023837"
   },
   "devDependencies": {
+    "coi-serviceworker": "0.1.7",
     "playwright-core": "1.57.0"
   }
 }

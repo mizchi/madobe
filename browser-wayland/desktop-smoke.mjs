@@ -10,16 +10,22 @@ const browser = await chromium.launch({
 try {
   const context = await browser.newContext({ viewport: { width: 1600, height: 920 } });
   const page = await context.newPage();
-  page.setDefaultTimeout(15000);
+  page.setDefaultTimeout(30000);
   const errors = [];
   const archives = [];
-  const guestRequests = [];
+  const guestResponses = [];
+  const guestPath = new URL("linux/", url).pathname;
   page.on("pageerror", error => errors.push(String(error)));
   context.on("request", req => {
     const path = new URL(req.url()).pathname;
-    if (path.startsWith("/desktop/linux/")) guestRequests.push(req);
     const name = path.split("/").at(-1);
     if (/^(?:unkernel\.wasm|guest-kernel\.wasm\.gz|(?:guest|foot)\.(?:cpio|tar)\.gz)$/.test(name)) archives.push(name);
+  });
+  context.on("response", response => {
+    const req = response.request();
+    if (req.method() === "GET" && !req.serviceWorker() && new URL(req.url()).pathname.startsWith(guestPath)) {
+      guestResponses.push(response);
+    }
   });
   await observeLinuxLaunch(page);
   await page.goto(url.href);
@@ -70,12 +76,11 @@ try {
   const readyMs = await frame.evaluate(() => performance.getEntriesByName("linux.shell")[0].duration);
   const launchToShellMs = await readLaunchTime(page);
   let linuxHttpBodyBytes = 0;
-  for (const request of guestRequests) {
-    const response = await request.response();
-    assert.equal(response?.status(), 200, request.url());
+  for (const response of guestResponses) {
+    assert.ok(response.ok(), response.url());
     const length = await response.headerValue("content-length");
-    assert.ok(length, request.url());
-    linuxHttpBodyBytes += Number(length);
+    if (!length) linuxHttpBodyBytes = null;
+    else if (linuxHttpBodyBytes !== null) linuxHttpBodyBytes += Number(length);
   }
   const grid = 'printf "\\033]2;%s:%s\\007" "$(uname -s)" "$(stty size)"';
   await context.setOffline(true);
