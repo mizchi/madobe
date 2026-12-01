@@ -51,8 +51,8 @@ export async function openAzookey(path: string) {
 }
 
 /** Anchor the candidate list to the caret and keep it inside the desktop. */
-export function candidateOps(state: ImeUpdate | null, caret: Rect, width: number, height: number, measure: Measure): DrawOp[] {
-  if (!state?.candidates.length) return [];
+export function candidateMenu(state: ImeUpdate | null, caret: Rect, width: number, height: number, measure: Measure) {
+  if (!state?.candidates.length) return null;
   const rows = state.candidates.map((candidate, i) => `${i + 1}  ${candidate}`);
   const w = Math.min(width, Math.max(100, ...rows.map(s => measure(s, 14, 400) + 20)));
   const h = 8 + 22 * rows.length;
@@ -62,11 +62,13 @@ export function candidateOps(state: ImeUpdate | null, caret: Rect, width: number
     ['rect', { x, y, w, h, radius: 4, fill: 'surface', stroke: 'border', lineWidth: 1 }],
     ['clip', { x, y, w, h }],
   ];
-  rows.forEach((str, i) => {
+  const items = rows.map((str, i) => {
     const top = y + 4 + 22 * i;
-    if (i === state.selected) ops.push(['rect', { x: x + 2, y: top, w: w - 4, h: 22, fill: 'accent' }]);
+    const rect = { x: x + 2, y: top, w: w - 4, h: 22 };
+    if (i === state.selected) ops.push(['rect', { ...rect, fill: 'accent' }]);
     ops.push(['text', { x: x + 8, y: top + 15, str, size: 14, weight: 400, color: i === state.selected ? 'accentText' : 'text' }]);
+    return { index: i, label: state.candidates[i], rect };
   });
   ops.push(['pop']);
-  return ops;
+  return { state, ops, items };
 }

@@ -421,7 +421,7 @@ handle_event :: proc(ev: ^sdl.Event) {
 	case .MOUSE_BUTTON_DOWN:
 		if ev.button.button == 1 do emit(fmt.tprintf(`{{"t":"down","x":%.2f,"y":%.2f,"clicks":%d}}`, ev.button.x, ev.button.y, ev.button.clicks))
 	case .MOUSE_BUTTON_UP:
-		if ev.button.button == 1 do emit(`{"t":"up"}`)
+		if ev.button.button == 1 do emit(fmt.tprintf(`{{"t":"up","x":%.2f,"y":%.2f}}`, ev.button.x, ev.button.y))
 	case .MOUSE_MOTION:
 		emit(fmt.tprintf(`{{"t":"move","x":%.2f,"y":%.2f}}`, ev.motion.x, ev.motion.y))
 	case .MOUSE_WHEEL:

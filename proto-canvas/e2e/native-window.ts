@@ -58,6 +58,7 @@ const cmd = (c: Record<string, unknown>) =>
     host.stdin.write(`${JSON.stringify({ ...c, id })}\n`);
   });
 const state = () => cmd({ t: 'state' }) as Promise<{ workspace: number; panelScroll: number; size: { w: number; h: number }; texts: string[]; ime: string;
+  candidateRows: { label: string; rect: { x: number; y: number; w: number; h: number } }[];
   imeBackend: string; composition: { preedit: string; candidates: string[]; selected: number; mode: string } | null }>;
 const rects = async () => ((await cmd({ t: 'rects' })) as { rects: Record<string, { x: number; y: number; w: number; h: number }> }).rects;
 const tree = async (app: string) => ((await cmd({ t: 'tree', app })) as { tree: { nodes: { id: string; checked?: boolean; value?: string }[] }[] }).tree[0].nodes;
@@ -137,7 +138,12 @@ if (azookey) await step('azooKey で「日本語」を選んで確定し、取�
   assert.equal(await value(), '日本語かな');
   x('key', 'space');
   await until(async () => !!(await state()).composition?.candidates.includes('東京'), '東京の候補');
-  x('key', String((await state()).composition!.candidates.indexOf('東京') + 1));
+  const tokyo = (await state()).candidateRows.find(row => row.label === '東京');
+  assert.ok(tokyo);
+  x('mousemove', ...at(tokyo.rect), 'mousedown', '1', 'mousemove', ...at(r['todo/input']), 'mouseup', '1');
+  assert.equal(await value(), '日本語かな', '候補の外でボタンを離せば確定しない');
+  assert.ok((await state()).composition?.candidates.includes('東京'));
+  x('mousemove', ...at(tokyo.rect), 'click', '1');
   await until(async () => (await value()) === '東京かな', '選んだ範囲のみ置換');
   x('type', 'gakkou');
   x('key', 'F7');

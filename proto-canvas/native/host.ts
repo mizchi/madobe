@@ -30,7 +30,7 @@ import type { Shell, Step } from '../src/shell.ts';
 import { THEMES } from '../src/theme.ts';
 import type { ThemeName } from '../src/theme.ts';
 import type { AppManifest } from '../src/platform/types.ts';
-import { candidateOps, openAzookey } from './azookey.ts';
+import { candidateMenu, openAzookey } from './azookey.ts';
 import type { ImeUpdate } from './azookey.ts';
 import { fileKeyValue } from './kv.ts';
 import { nativeRunner, readNativePackage } from './packages.ts';
@@ -222,6 +222,15 @@ let inputSession = 0;
 let textOwner = '';
 let composition: ImeUpdate | null = null;
 let inputMode = 'kana';
+type CandidateMenu = NonNullable<ReturnType<typeof candidateMenu>>;
+let sentMenu: CandidateMenu | null = null;
+let presentedMenu: CandidateMenu | null = null;
+let pressedCandidate: { state: ImeUpdate; index: number; inside: boolean } | null = null;
+
+function candidateAt(x: number, y: number) {
+  if (!presentedMenu || presentedMenu.state !== composition || textOwner !== activeTarget()) return undefined;
+  return presentedMenu.items.find(({ rect }) => x >= rect.x && x < rect.x + rect.w && y >= rect.y && y < rect.y + rect.h);
+}
 // Field identity includes the workspace and app instance. The check after
 // awaiting the converter also covers focus changes initiated by the desktop.
 function activeTarget() {
@@ -311,7 +320,8 @@ function render() {
   }
   sentButtons = panel.buttons;
   lastOps = [...f.ops, ...panel.ops];
-  if (composition && f.ime.t === 'ime-enable') lastOps.push(...candidateOps(composition, f.ime.caret, sw, size.h, measure));
+  sentMenu = f.ime.t === 'ime-enable' ? candidateMenu(composition, f.ime.caret, sw, size.h, measure) : null;
+  if (sentMenu) lastOps.push(...sentMenu.ops);
   inflight = true;
   const body = encodeFrame(lastOps, colors);
   hostMs = performance.now() - now;
@@ -428,11 +438,43 @@ function press(action: string) {
   schedule();
 }
 
+async function applyImeKey(key: string, shift: boolean) {
+  if (!appIme || !syncTextTarget()) return false;
+  const session = inputSession;
+  const target = textOwner;
+  try {
+    const next = await appIme.key(session, key, shift);
+    if (session !== inputSession || target !== activeTarget()) return true;
+    const previous = composition;
+    inputMode = next.mode;
+    composition = next;
+    if (next.commit) shell.input({ t: 'ime-commit', text: next.commit });
+    if (next.preedit !== previous?.preedit || next.cursor !== previous?.cursor || next.commit && next.preedit)
+      shell.input({ t: 'ime-preedit', text: next.preedit, cursor: next.cursor });
+    if (a11y && next.candidates.length && (previous?.selected !== next.selected || previous.preedit !== next.preedit || !previous.candidates.length)) {
+      a11y.stdin!.write(JSON.stringify({ t: 'announce', text: `候補 ${next.selected + 1} / ${next.candidates.length}、${next.candidates[next.selected]}` }) + '\n');
+    }
+    return next.handled;
+  } catch (e) {
+    resetComposition();
+    appIme.close();
+    appIme = null;
+    ime = { t: 'ime-disable' }; // Re-enable SDL text input on the next frame.
+    log(`azooKey が終了したため OS の IME に切り替えます (${(e as Error).message})`);
+    return false;
+  }
+}
+
 async function onInput(e: RendererEvent) {
   const pw = panelWidth();
   const inPanel = (x: number) => pw > 0 && x >= size.w - pw;
   switch (e.t) {
-    case 'down':
+    case 'down': {
+      const row = candidateAt(e.x, e.y);
+      if (row && composition) {
+        pressedCandidate = { state: composition, index: row.index, inside: true };
+        break;
+      }
       resetComposition();
       pointerInPanel = inPanel(e.x);
       if (pointerInPanel) {
@@ -445,10 +487,29 @@ async function onInput(e: RendererEvent) {
       shell.pointerDown(e.x, e.y);
       if (e.clicks === 2) pendingDouble = { x: e.x, y: e.y };
       break;
+    }
     case 'move':
+      if (pressedCandidate) {
+        pressedCandidate.inside = candidateAt(e.x, e.y)?.index === pressedCandidate.index;
+        break;
+      }
       if (!pointerInPanel) shell.pointerMove(Math.min(e.x, size.w - pw - 1), e.y);
       break;
     case 'up':
+      if (pressedCandidate) {
+        const press = pressedCandidate;
+        if (e.x !== undefined && e.y !== undefined) press.inside = candidateAt(e.x, e.y)?.index === press.index;
+        pressedCandidate = null;
+        // Wait for earlier physical keys before choosing from the displayed list.
+        const epoch = keyEpoch;
+        keysDone = keysDone.then(async () => {
+          if (press.inside && epoch === keyEpoch && press.state === composition && textOwner === activeTarget()) {
+            await applyImeKey(String(press.index + 1), false);
+          }
+        });
+        await keysDone;
+        break;
+      }
       if (!pointerInPanel) {
         shell.pointerUp();
         if (pendingDouble) shell.doubleClick(pendingDouble.x, pendingDouble.y);
@@ -484,31 +545,10 @@ async function onInput(e: RendererEvent) {
         } else if (e.code === 'Escape') panelFocus = null;
         break;
       }
-      if (appIme && syncTextTarget()) {
+      if (appIme) {
         const toggle = e.alt && e.code === 'Backquote';
         if (!e.ctrl && !e.meta && (!e.alt || toggle) && e.key !== 'Tab') {
-          const session = inputSession;
-          const target = textOwner;
-          try {
-            const next = await appIme.key(session, toggle ? 'ToggleKana' : e.key, e.shift);
-            if (session !== inputSession || target !== activeTarget()) break;
-            const previous = composition;
-            inputMode = next.mode;
-            composition = next;
-            if (next.commit) shell.input({ t: 'ime-commit', text: next.commit });
-            if (next.preedit !== previous?.preedit || next.cursor !== previous?.cursor || next.commit && next.preedit)
-              shell.input({ t: 'ime-preedit', text: next.preedit, cursor: next.cursor });
-            if (a11y && next.candidates.length && (previous?.selected !== next.selected || previous.preedit !== next.preedit || !previous.candidates.length)) {
-              a11y.stdin!.write(JSON.stringify({ t: 'announce', text: `候補 ${next.selected + 1} / ${next.candidates.length}、${next.preedit}` }) + '\n');
-            }
-            if (next.handled) break;
-          } catch (e) {
-            resetComposition();
-            appIme.close();
-            appIme = null;
-            ime = { t: 'ime-disable' }; // Re-enable SDL text input on the next frame.
-            log(`azooKey が終了したため OS の IME に切り替えます (${(e as Error).message})`);
-          }
+          if (await applyImeKey(toggle ? 'ToggleKana' : e.key, e.shift)) break;
         }
       }
       const m = mapKey(e, !!shell.textTarget());
@@ -517,6 +557,7 @@ async function onInput(e: RendererEvent) {
       break;
     }
     case 'blur':
+      pressedCandidate = null;
       resetComposition();
       break;
     case 'text':
@@ -574,6 +615,7 @@ createInterface({ input: renderer.stdout! }).on('line', (line) => {
         for (const k of shownAt.keys()) if (!keys.has(k)) shownAt.delete(k);
         for (const k of keys) if (!shownAt.has(k)) shownAt.set(k, now);
         presented = sentButtons;
+        presentedMenu = sentMenu;
       }
       sentButtons = null;
       if (!dirty) syncA11y();
@@ -633,6 +675,7 @@ if (control)
           selection: ime.t === 'ime-enable' ? { anchor: ime.anchor, cursor: ime.cursor, caret: ime.caret } : null,
           imeBackend: appIme ? 'azookey' : 'system',
           composition: appIme ? composition : null,
+          candidateRows: presentedMenu?.items ?? [],
           buttons: presented.map((b) => ({ action: b.action, label: b.label, rect: b.rect, visible: b.visible })),
           panelScroll,
           texts,

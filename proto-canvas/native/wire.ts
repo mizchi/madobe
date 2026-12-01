@@ -116,7 +116,7 @@ export type RendererEvent =
   | { t: 'size'; w: number; h: number; scale: number }
   | { t: 'down'; x: number; y: number; clicks: number }
   | { t: 'move'; x: number; y: number }
-  | { t: 'up' }
+  | { t: 'up'; x?: number; y?: number }
   | { t: 'wheel'; x: number; y: number; dy: number }
   | { t: 'key'; code: string; key: string; alt: boolean; shift: boolean; ctrl?: boolean; meta?: boolean }
   | { t: 'blur' }
