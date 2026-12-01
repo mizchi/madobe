@@ -74,6 +74,16 @@ Odin ホストでは Linux の `sched_yield` を Worker のメッセージキュ
 
 同一の AArch64 ELF を上流の CPU と比較した。整数テストのテキスト領域では Odin が 60,037 命令を実行し、kwemu への引き継ぎは 0 回。両 CPU で `ODIN-OK` と終了コード 19 が一致した。SIMD を含む別の ELF は該当命令で kwemu に戻り、双方で 49 を返した。Wayland の `foot` もこの構成で実際に起動する。Linux 自体と未対応の命令実行は引き続き上流に依存する。[整数テスト](./cpu-tests/integer.S) · [Linux 上での比較](./cpu-smoke.mjs)
 
+単一・ペアの整数ロード／ストア、符号拡張、前後のインデックス更新、ページをまたぐ非整列アクセスにも対応する。実際の子プロセスを読み取り専用ページへの書き込みで SIGSEGV にし、手前のページが変わらないことを確認した。同じ memfd の書き込み用・実行用マッピングで命令を書き換えた場合も、kwemu が古い命令を再実行せず、新しい値が返る。[ページ境界](./cpu-tests/fault.S) · [異なるマッピング](./cpu-tests/alias.S)
+
+端末の初回描画までに実行したユーザーモード命令をログに表示する。Odin と Linux のメモリを別々に保持したまま Wasm 内で直接読み書きすると、同じ 5 組の中央値で初回起動が 1,914 → 1,493 ms、開き直しが 1,656 → 1,353 ms になった。この設定では初回描画までの約 26% を Odin が実行した。`quantum=128` なら未対応命令を処理したあと早く Odin に戻る。`quantum=0` なら次の Linux イベントまで kwemu が続ける。[条件と全測定値](./benchmarks/2026-12-02-cpu-memory.json)
+
+### Linux の共有メモリをホストで読む
+
+`?buffers=kwshm` でブラウザ側に Wayland コンポジタを置き、`foot` が提供するピクセル領域を ID で読む。Odin が Linux のページ一覧を検査・連結し、Worker が 1 回のメッセージでそのフレームの変更領域をコピーする。`?buffers=copy&runtime=odin` は同じコンポジタへピクセルを VSOCK で送る比較用。通常のデモとホスト引き継ぎにはゲスト側のコンポジタを使う。[共有メモリ版の端末](https://mizchi.github.io/madobe/?buffers=kwshm) · [ピクセルの読み込み](./wayland-buffers.js)
+
+`createKernel({shm:true, ...})` では `vm.shm.open/create/openId`、ハンドルの読み書き・サイズ変更後の `refresh`・解放が使える。Odin → unkernel → Odin の間で 16,391 B のファイルを開いたまま復元し、各ホストとゲスト内の SHA-256 が一致した。読み出しは Worker 経由の非同期コピー。[相互運用テスト](./shm-smoke.mjs) · [Odin のデバイス処理](./odin-runtime/shm.odin)
+
 ### ゲスト内の TCP サービスに接続する
 
 `await vm.connect(port)` はゲストの `127.0.0.1` に接続し、ブラウザに読み書き用ストリームを返す。ホストとゲストの両方を Odin にしても、Wayland と同じ VM の VSOCK を経由して通信できる。書き込み側を閉じた後もサーバーの応答を最後まで読める。CI はゲスト上の BusyBox `nc` を使い、1 MiB を超えるバイナリの往復、送信前の挨拶と EOF 後の応答、未使用ポートの接続拒否をホスト・ゲストの 4 組で照合する。[TCP 中継の Odin 実装](./odin-guest/tcp.odin) · [相互運用テスト](./runtime-smoke.mjs)

@@ -12,7 +12,7 @@ self.onmessage = ({ data }) => {
 function failed(error) {
   postMessage({ type: "error", message: error?.stack || String(error) });
 }
-async function boot({ kernel, archive, cmdline, memoryMiB, jit, cpu, disks, restore }) {
+async function boot({ kernel, archive, cmdline, memoryMiB, jit, cpu, cpuQuantum, shm, disks, restore }) {
   const resuming = Boolean(restore);
   let packed;
   if (restore instanceof Uint8Array) {
@@ -147,7 +147,35 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, cpu, disks, rest
   const absent = () => {
     throw new Error("No Linux block device mounted");
   };
+  const hostFile = cpu === "hybrid" ? "host-cpu.wasm" : "host.wasm";
+  const hostModule = WebAssembly.compileStreaming(fetch(new URL(hostFile, import.meta.url)));
+  // The CPU build uses two Wasm memories. LLVM's ordinary Odin pointers use
+  // the host's private RAM, while scalar CPU accessors read Linux RAM directly.
+  const scalarMemory = {
+    get_u8: (p) => view.getUint8(p),
+    get_u32: (p) => view.getUint32(p, true),
+    read_u64: (p) => view.getBigUint64(p, true),
+    put_u8: (p, value) => view.setUint8(p, value),
+    put_u32: (p, value) => view.setUint32(p, value, true),
+    write_u64: (p, value) => view.setBigUint64(p, value, true),
+  };
+  const shared = shm
+    ? (await import("./shm-device.mjs")).sharedMemoryDevice(
+        bytes,
+        () => hostCore,
+        () => hostBytes.subarray(hostCore.shm_name_buffer(), hostCore.shm_name_buffer() + 256),
+        () => raise(1 << 7),
+        (event) => postMessage({ type: "shm-event", ...event }),
+      )
+    : undefined;
   const hostImports = {
+    env: { memory },
+    scalar_memory: scalarMemory,
+    shm_transport: shared?.transport ?? { shm_run: () => {} },
+    cpu_engine: {
+      reference_run: (cpu, regs) => linux.madobe_reference_cpu(cpu, regs),
+      notify_store: (cpu, address, size) => linux.madobe_code_store(cpu, address, size),
+    },
     snapshot_host: { copy_pages: (start, n) => snapshotMemory.set(bytes.subarray(start, start + n), start) },
     block_store: {
       ...(disk?.imports ?? { disk_begin: absent, disk_piece: absent, disk_submit: absent }),
@@ -157,10 +185,6 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, cpu, disks, rest
     guest: {
       console_available: () => inputBytes,
       read_console: readConsole,
-      get_u8: (p) => view.getUint8(p),
-      get_u32: (p) => view.getUint32(p, true),
-      put_u8: (p, value) => view.setUint8(p, value),
-      put_u32: (p, value) => view.setUint32(p, value, true),
       copy_to_guest: (p, src, n) => bytes.set(hostBytes.subarray(src, src + n), p),
       copy_boot_asset: (p, offset, n) => bytes.set(archive.subarray(offset, offset + n), p),
       write_console: (fd, p, n) =>
@@ -181,10 +205,7 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, cpu, disks, rest
       stream_event: streamEvent,
     },
   };
-  const { instance: host } = await WebAssembly.instantiateStreaming(
-    fetch(new URL("host.wasm", import.meta.url)),
-    hostImports,
-  );
+  const host = await WebAssembly.instantiate(await hostModule, hostImports);
   const wasi = (hostCore = host.exports);
   hostBytes = new Uint8Array(wasi.memory.buffer);
   wasi.block_configure(BigInt(disk?.size ?? 0), bytes.length);
@@ -219,6 +240,31 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, cpu, disks, rest
         snapshotRequest = data;
         raise((1 << 8) | (data.dropCaches ? 1 << 11 : 0));
       }
+    } else if (data.type === "shm") {
+      if (!shared) {
+        postMessage({
+          type: "request-error",
+          request: data.request,
+          code: "ENODEV",
+          message: "kwshm is disabled",
+        });
+      } else {
+        shared.call(data.call).then(
+          (result) => {
+            postMessage(
+              { type: "shm-result", request: data.request, result },
+              result instanceof Uint8Array ? [result.buffer] : [],
+            );
+          },
+          (error) =>
+            postMessage({
+              type: "request-error",
+              request: data.request,
+              code: error.code,
+              message: error.message,
+            }),
+        );
+      }
     } else if (data.type === "cpu-stats" || data.type === "cpu-watch") {
       if (data.type === "cpu-watch") wasi.cpu_watch(BigInt(data.start), BigInt(data.end));
       const stats = { engine: cpu };
@@ -230,6 +276,7 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, cpu, disks, rest
         "watched",
         "watchedFallbacks",
         "faults",
+        "referenceInstructions",
       ].entries()) {
         stats[name] = Number(wasi.cpu_stat(index));
       }
@@ -316,6 +363,7 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, cpu, disks, rest
     snapshotRequest = undefined;
     try {
       if (result) throw new Error("Guest could not park all tasks: " + result + " " + stringAt(blocker, 64));
+      if (shared?.busy) throw new Error("A shared-memory request is still in flight");
       if (wasi.block_busy()) throw new Error("A guest disk request is still in flight");
       if (packets.length || [...streams.values()].some((stream) => stream.write))
         throw new Error("A VSOCK transfer is still in flight");
@@ -333,7 +381,7 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, cpu, disks, rest
         consoleSize,
         input: savedInput(),
         disks: disk ? [disk.snapshotState()] : [],
-        devices: { vsock: socketConfig ?? null },
+        devices: { vsock: socketConfig ?? null, ...(shared ? { shm: shared.save() } : {}) },
         ...(pending.ttys?.length ? { ttys: pending.ttys } : {}),
       };
       if (pending.format === "bytes") {
@@ -407,7 +455,7 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, cpu, disks, rest
     wasm_driver_input_init: () => -19n,
     wasm_driver_virtio_init: () => 0,
     wasm_driver_serial_init: () => -19,
-    wasm_driver_shm_init: () => -19,
+    ...(shared?.imports ?? { wasm_driver_shm_init: () => -19 }),
     wasm_driver_bt_init: () => -19,
     wasm_driver_usb_init: () => -19,
     wasm_driver_block_info: (dev, ptr) => wasi.block_info(dev, BigInt(ptr)),
@@ -433,6 +481,9 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, cpu, disks, rest
   if (cpu === "hybrid") {
     if (linux.kw_abi_version?.() !== 4 || !(linux.madobe_cpu_slot instanceof WebAssembly.Global))
       throw new Error("The hybrid CPU needs a Madobe CPU-enabled ABI v4 kernel");
+    if (!linux.madobe_reference_cpu || !linux.madobe_code_store)
+      throw new Error("Missing kwemu interoperation entries");
+    wasi.cpu_configure(cpuQuantum);
     linux.__indirect_function_table.set(linux.madobe_cpu_slot.value, wasi.cpu_run);
   }
   irq = Number(linux.wasm_host_irqs.value);
@@ -450,7 +501,8 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, cpu, disks, rest
     const devices = restore.devices ?? {};
     if (
       !Object.hasOwn(devices, "vsock") ||
-      Object.keys(devices).some((key) => key !== "vsock") ||
+      Object.hasOwn(devices, "shm") !== !!shared ||
+      Object.keys(devices).some((key) => key !== "vsock" && key !== "shm") ||
       devices.vsock?.mounts
     )
       throw new Error("Snapshot requires unsupported devices or host filesystem mounts");
@@ -464,6 +516,7 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, cpu, disks, rest
     consoleSize = restore.consoleSize >>> 0;
     if (devices.vsock && hostAbi.wasm_driver_vsock_init(devices.vsock.guestCid, devices.vsock.rxMax))
       throw new Error("Invalid VSOCK device in snapshot");
+    if (devices.shm) shared.restore(devices.shm);
     consoleInput(restore.input);
     packed = restore = undefined;
   }

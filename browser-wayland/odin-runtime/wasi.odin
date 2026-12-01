@@ -2,12 +2,18 @@
 // imports refer to Linux memory, separate from this host module's linear memory.
 package linux_host
 
-foreign import guest "guest"
-foreign guest {
+foreign import scalar_memory "scalar_memory"
+foreign scalar_memory {
 	get_u8 :: proc "c" (addr: u32) -> u32 ---
 	get_u32 :: proc "c" (addr: u32) -> u32 ---
+	read_u64 :: proc "c" (addr: u32) -> u64 ---
+	write_u64 :: proc "c" (addr: u32, value: u64) ---
 	put_u8 :: proc "c" (addr, value: u32) ---
 	put_u32 :: proc "c" (addr, value: u32) ---
+}
+
+foreign import guest "guest"
+foreign guest {
 	copy_to_guest :: proc "c" (dest, source, size: u32) ---
 	copy_boot_asset :: proc "c" (dest, offset, size: u32) ---
 	console_available :: proc "c" () -> u32 ---
@@ -157,13 +163,7 @@ fd_write :: proc "c" (fd, vec, count, result: u32) -> u32 {
 	return 0
 }
 
-read_u64 :: proc "contextless" (p: u32) -> u64 {
-	return u64(get_u32(p)) | (u64(get_u32(p+4)) << 32)
-}
-write_u64 :: proc "contextless" (p: u32, value: u64) {
-	put_u32(p, u32(value))
-	put_u32(p+4, u32(value >> 32))
-}
+
 
 // WASI subscriptions are 48 bytes and events are 32 bytes. Return the next
 // clock delay in ns, -1 for input only, or 0 when an event was emitted.

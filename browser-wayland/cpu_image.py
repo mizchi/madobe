@@ -4,7 +4,11 @@ The existing function indices stay stable. The original body becomes the last
 defined function and a new table slot optionally holds the Odin implementation.
 A null slot or a return value of -1 selects the original CPU at the current PC.
 """
-from boot_image import read_uleb
+import gzip
+import hashlib
+from pathlib import Path
+
+from boot_image import read_uleb, write_boot_revisions
 
 
 def leb(value):
@@ -59,7 +63,7 @@ def cpu_kernel(module):
     reader = Reader(module[8:])
     sections = []
     standard = {}
-    run = None
+    entries = {}
     while not reader.done():
         kind = reader.take(1)[0]
         body = reader.field()
@@ -76,8 +80,9 @@ def cpu_kernel(module):
                 if subsection == 1:
                     for _ in range(names.number()):
                         index = names.number()
-                        if names.field() == b'kw_run':
-                            run = index
+                        name = bytes(names.field())
+                        if name in (b'kw_run', b'.Lemu.kwemu.Cpu.codeStore'):
+                            entries[name] = index
 
     functions = Reader(standard[3])
     types = [functions.number() for _ in range(functions.number())]
@@ -100,15 +105,22 @@ def cpu_kernel(module):
 
     signatures = Reader(standard[1])
     signatures_count = signatures.number()
-    if run is None or not imported_functions <= run < imported_functions + len(types):
-        raise ValueError("The pinned kernel has no defined kw_run")
+    # The second entry invalidates kwemu's decoded blocks by physical address,
+    # even when writable and executable mappings use different virtual aliases.
+    run = entries.get(b'kw_run')
+    notify = entries.get(b'.Lemu.kwemu.Cpu.codeStore')
+    for index in (run, notify):
+        if index is None or not imported_functions <= index < imported_functions + len(types):
+            raise ValueError("Missing CPU entry in the pinned kernel")
     signature = types[run - imported_functions]
+    expected = {signature: (b'\x7e\x7e', b'\x7f'),
+                types[notify - imported_functions]: (b'\x7e\x7e\x7e', b'\x7f')}
     for index in range(signatures_count):
         if signatures.take(1) != b'\x60':
             raise ValueError("Unexpected Wasm function type")
         params, results = signatures.field(), signatures.field()
-        if index == signature and (params, results) != (b'\x7e\x7e', b'\x7f'):
-            raise ValueError("Unexpected kw_run ABI")
+        if index in expected and (params, results) != expected[index]:
+            raise ValueError("Unexpected ABI for the pinned CPU entry")
 
     table = Reader(standard[4])
     if table.number() != 1 or table.take(1) != b'\x70' or table.number() != 1:
@@ -142,6 +154,24 @@ def cpu_kernel(module):
     standard[6] = leb(num_globals+1) + standard[6][globals_.pos:] + b'\x7f\x00' + iconst(slot) + b'\x0b'
     exports = Reader(standard[7])
     num_exports = exports.number()
-    standard[7] = (leb(num_exports+1) + standard[7][exports.pos:] +
-                   field(b'madobe_cpu_slot') + b'\x03' + leb(num_globals))
+    standard[7] = (leb(num_exports+3) + standard[7][exports.pos:] +
+                   field(b'madobe_cpu_slot') + b'\x03' + leb(num_globals) +
+                   field(b'madobe_reference_cpu') + b'\x00' + leb(reference) +
+                   field(b'madobe_code_store') + b'\x00' + leb(notify))
     return module[:8] + b''.join(bytes([kind]) + field(standard[kind] if kind else body) for kind,body in sections)
+
+def write_kernel_images(root, kernel):
+    exports = []
+    for name, code, export in (("guest-kernel.wasm.gz", kernel, "export default"),
+                               ("guest-kernel-cpu.wasm.gz", cpu_kernel(kernel), "export const hybridKernel =")):
+        compressed = gzip.compress(code, mtime=0)
+        (root / name).write_bytes(compressed)
+        revision = hashlib.sha256(compressed).hexdigest()
+        exports.append(f'{export} new URL("{name}?v={revision}", import.meta.url);')
+    (root / "kernel-asset.js").write_text("\n".join(exports) + "\n")
+
+
+if __name__ == "__main__":
+    root = Path(__file__).resolve().parent
+    write_kernel_images(root, gzip.decompress((root / "guest-kernel.wasm.gz").read_bytes()))
+    write_boot_revisions(root)

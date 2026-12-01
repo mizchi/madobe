@@ -36,7 +36,11 @@ try {
   await page.waitForFunction(() => /utf8: 'a'/.test(document.querySelector("#log").textContent));
   const log = await page.locator("#log").textContent();
   assert.match(log, /Linux [\w.+-]+ aarch64/);
-  assert.match(log, /profile: session/);
+  if (url.searchParams.get("buffers") === "kwshm") {
+    assert.match(log, /buffers: kwshm/);
+    assert.ok(Number(await status.getAttribute("data-buffer-bytes"))>4096);
+  } else if (url.searchParams.get("buffers")==="copy") assert.match(log,/buffers: copy/);
+  else assert.match(log, /profile: session/);
   const outer = log.match(/guest pidns=(\S+) mntns=(\S+)/);
   const inner = log.match(/container pid=1 host=wayland-demo pidns=(\S+) mntns=(\S+)/);
   assert.ok(inner && outer, "Missing container namespace IDs");
@@ -83,7 +87,7 @@ try {
     const asset = new URL(response.url());
     assert.equal(asset.origin, url.origin);
     assert.equal(response?.status(), 200, asset.pathname);
-    const length = await response.headerValue("content-length");
+    const length = response.headers()["content-length"];
     let bytes = length === null ? null : Number(length);
     if (bytes === null && !(await response.headerValue("content-encoding"))) {
       // Unencoded bodies have the same byte count as their HTTP payload.

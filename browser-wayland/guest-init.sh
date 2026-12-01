@@ -13,7 +13,16 @@ $bb mount -t tmpfs tmpfs /dev
 $bb mkdir -p /dev/shm
 $bb mknod /dev/null c 1 3
 $bb mknod /dev/urandom c 1 9
-/wlandr --link vsock:2:1023 --profile session --display "$WAYLAND_DISPLAY" &
+if [ "${2:-session}" = kwshm ]; then
+  minor=$($bb awk '$2=="kwshm" {print $1}' /proc/misc)
+  [ -n "$minor" ] || { echo "kwshm is unavailable" >&2; exit 1; }
+  $bb mknod /dev/kwshm c 10 "$minor"
+  /wlandr --link vsock:2:1023 --buffers kwshm --display "$WAYLAND_DISPLAY" &
+elif [ "${2:-session}" = copy ]; then
+  /wlandr --link vsock:2:1023 --buffers copy --display "$WAYLAND_DISPLAY" &
+else
+  /wlandr --link vsock:2:1023 --profile session --display "$WAYLAND_DISPLAY" &
+fi
 relay=$!
 app=${1:-wev}
 if [ "$app" = foot ]; then

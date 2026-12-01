@@ -47,6 +47,14 @@ async function sample(result, run) {
       const ms = await target.evaluate(() => Object.fromEntries(performance.getEntriesByType("measure")
         .filter(e => e.name.startsWith("linux.")).map(e => [e.name.slice(6), Math.round(e.duration)])));
       if (desktop) ms.launchToShell = await readLaunchTime(page);
+      async function bufferCounts() {
+        if(!["copy","kwshm"].includes(url.searchParams.get("buffers"))) return;
+        return status.evaluate(node => ({
+          relay:Number(node.dataset.relayBytes??0), pixels:Number(node.dataset.bufferBytes??0),
+          calls:Number(node.dataset.bufferReads??0),
+        }));
+      }
+      const firstBuffers = await bufferCounts();
       if (terminal) {
         await target.locator("#desktop").click();
         const reply = await measureShellReply(page, target, "ack", "printf '\\033]2;ack\\007'");
@@ -56,7 +64,16 @@ async function sample(result, run) {
         ms.output2000Lines = bulk.enterToTitle;
         ms.output2000Drawn = bulk.enterToPaint;
       }
-      result.samples.push({ run, cache, ms });
+      let cpu;
+      if (url.searchParams.get("cpu") === "hybrid" && url.searchParams.get("runtime") !== "unkernel") {
+        await target.locator("#status[data-cpu-reference]").waitFor();
+        cpu = await status.evaluate(node => ({
+          odin:Number(node.dataset.cpuInstructions),kwemu:Number(node.dataset.cpuReference),
+          fallbacks:Number(node.dataset.cpuFallbacks),
+        }));
+      }
+      const buffers = firstBuffers ? {shell:firstBuffers,afterOutput:await bufferCounts()} : undefined;
+      result.samples.push({run,cache,ms,...(cpu ? {cpu}: {}),...(buffers?{buffers}:{})});
     }
   } finally {
     await browser.close();

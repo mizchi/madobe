@@ -12,7 +12,7 @@ const base = new URL(process.argv[2] ?? "http://127.0.0.1:4173/desktop/linux/");
 const dir = await mkdtemp(join(tmpdir(), "madobe-cpu-"));
 try {
   const binaries = {};
-  for (const name of ["integer", "simd"]) {
+  for (const name of ["integer", "loads", "stores", "fault", "alias", "simd"]) {
     const src = fileURLToPath(new URL("cpu-tests/" + name + ".S", import.meta.url));
     const obj = join(dir, name + ".o"),
       elf = join(dir, name);
@@ -83,6 +83,12 @@ try {
       exitCode: 19,
       signal: null,
     });
+    for (const [name, status] of Object.entries({ loads: 37, stores: 41, fault: 57, alias: 53 }))
+      assert.equal(results.kwemu[name].process.exitCode, status, name);
+    for (const name of ["loads", "stores", "fault"]) {
+      assert.equal(results.hybrid[name].stats.watchedFallbacks, 0, name);
+      assert.ok(results.hybrid[name].stats.watched > 25, name);
+    }
     assert.equal(results.kwemu.simd.process.exitCode, 49);
     assert.ok(results.hybrid.integer.stats.watched > 60000);
     assert.equal(results.hybrid.integer.stats.watchedFallbacks, 0);

@@ -31,6 +31,8 @@ export async function createKernel({
   cpus = 1,
   jit = true,
   cpu = "kwemu",
+  cpuQuantum = 1024,
+  shm,
   disks = [],
   restore,
   signal,
@@ -42,13 +44,18 @@ export async function createKernel({
   const packed = restore instanceof Uint8Array;
   if (packed) {
     const { inspectSnapshot } = await import("./snapshot.mjs");
-    memoryMiB = inspectSnapshot(restore).memoryBytes / 1048576;
+    const parsed = inspectSnapshot(restore);
+    memoryMiB = parsed.memoryBytes / 1048576;
+    shm ??= Object.hasOwn(parsed.state.devices ?? {}, "shm");
   } else if (restore) {
     if (!(restore.memory instanceof Uint8Array))
       throw new TypeError("Snapshot needs a Uint8Array memory image");
     memoryMiB = restore.memory.byteLength / 1048576;
+    shm ??= Object.hasOwn(restore.devices ?? {}, "shm");
   }
   if (disks.length > 1) throw new RangeError("The Odin host supports one data disk");
+  if (!Number.isSafeInteger(cpuQuantum) || cpuQuantum < 0 || cpuQuantum > 0xffffffff)
+    throw new RangeError("Invalid CPU reference quantum");
   if (cpu !== "kwemu" && cpu !== "hybrid") throw new RangeError("Unknown AArch64 CPU engine");
   if (cpus !== 1) throw new RangeError("The Odin browser host supports one CPU");
   if (!Number.isInteger(memoryMiB) || memoryMiB < 1 || memoryMiB > 2047)
@@ -80,7 +87,7 @@ export async function createKernel({
   const cancel = () => stop(signal.reason);
   signal?.addEventListener("abort", cancel, { once: true });
   try {
-    const [module, archive] = await Promise.all([
+    const [module, archive, sharedMemory] = await Promise.all([
       kernel instanceof WebAssembly.Module ? kernel : loadKernelModule(kernel, { signal: abort.signal }),
       restore
         ? new Uint8Array()
@@ -90,6 +97,11 @@ export async function createKernel({
               if (!response.ok) throw new Error("Initramfs download failed: HTTP " + response.status);
               return new Uint8Array(await response.arrayBuffer());
             }),
+      shm
+        ? import("./shm-client.mjs").then(({ sharedMemoryClient }) =>
+            sharedMemoryClient((call) => ask("shm", { call }), abort.signal),
+          )
+        : undefined,
     ]);
     abort.signal.throwIfAborted();
     if (!restore) onProgress({ stage: "download", what: "initrd", done: true });
@@ -131,8 +143,15 @@ export async function createKernel({
           requests.get(data.request)?.resolve(data.snapshot);
           requests.delete(data.request);
           break;
+        case "shm-event":
+          sharedMemory?.announce(data);
+          break;
+        case "shm-result":
+          requests.get(data.request)?.resolve(data.result);
+          requests.delete(data.request);
+          break;
         case "request-error":
-          requests.get(data.request)?.reject(new Error(data.message));
+          requests.get(data.request)?.reject(Object.assign(new Error(data.message), { code: data.code }));
           requests.delete(data.request);
           break;
         case "cpu-stats":
@@ -159,7 +178,19 @@ export async function createKernel({
     const transfers = [archive.buffer];
     if (saved) transfers.push(packed ? saved.buffer : saved.memory.buffer);
     worker.postMessage(
-      { type: "boot", kernel: module, archive, cmdline, memoryMiB, jit, cpu, disks, restore: saved },
+      {
+        type: "boot",
+        kernel: module,
+        archive,
+        cmdline,
+        memoryMiB,
+        jit,
+        cpu,
+        cpuQuantum,
+        shm: !!shm,
+        disks,
+        restore: saved,
+      },
       transfers,
     );
     await started.promise;
@@ -236,6 +267,7 @@ export async function createKernel({
     return {
       memoryMiB,
       vsock,
+      shm: sharedMemory?.api,
       stop: () => stop(),
       cpuStats: () => ask("cpu-stats"),
       watchCpu(start, end) {

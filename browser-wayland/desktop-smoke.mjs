@@ -17,7 +17,8 @@ try {
   const guestResponses = [];
   const hybrid = url.searchParams.get("cpu") === "hybrid";
   const kernelName = hybrid ? "guest-kernel-cpu.wasm.gz" : "guest-kernel.wasm.gz";
-  const runtime = url.searchParams.get("runtime") ?? (hybrid ? "odin" : "unkernel");
+  const kwshm = url.searchParams.get("buffers") === "kwshm";
+  const runtime = url.searchParams.get("runtime") ?? (hybrid || kwshm ? "odin" : "unkernel");
   const runtimePaths = new Set();
   const agent = url.searchParams.get("agent") ?? (runtime === "odin" ? "odin" : "kwbox");
   const checkpoint = url.searchParams.get("boot") === "checkpoint" && !url.searchParams.has("disk");
@@ -25,7 +26,7 @@ try {
   page.on("pageerror", error => errors.push(String(error)));
   context.on("request", req => {
     const path = new URL(req.url()).pathname;
-    if (path.includes("/node_modules/unkernel/") || path.endsWith("/odin-runtime/host.wasm") || path.endsWith("/odin-guest/agent.cpio.gz")) runtimePaths.add(path);
+    if (path.includes("/node_modules/unkernel/") || /\/odin-runtime\/host(?:-cpu)?\.wasm$/.test(path) || path.endsWith("/odin-guest/agent.cpio.gz")) runtimePaths.add(path);
     const name = path.split("/").at(-1);
     if (/^(?:unkernel\.wasm|guest-kernel(?:-cpu)?\.wasm\.gz|(?:guest|foot)\.(?:cpio|tar)\.gz)$/.test(name)) archives.push(name);
   });
@@ -79,9 +80,15 @@ try {
   assert.equal(await linux.locator("#status").getAttribute("data-agent"), agent);
   assert.equal([...runtimePaths].some(path => path.endsWith("/odin-guest/agent.cpio.gz")), agent === "odin");
   const sdkLoaded = [...runtimePaths].some(path => path.includes("/node_modules/unkernel/"));
-  const odinLoaded = [...runtimePaths].some(path => path.endsWith("/odin-runtime/host.wasm"));
+  const odinLoaded = [...runtimePaths].some(path => /\/odin-runtime\/host(?:-cpu)?\.wasm$/.test(path));
   assert.equal(sdkLoaded, runtime === "unkernel", "The launch must use the selected host SDK");
   assert.equal(odinLoaded, runtime === "odin", "The independent host must load its Odin Wasm module");
+  let sharedBufferBytes;
+  if (kwshm) {
+    await linux.locator("#status[data-buffer-bytes]").waitFor();
+    sharedBufferBytes = Number(await linux.locator("#status").getAttribute("data-buffer-bytes"));
+    assert.ok(sharedBufferBytes > 4096, "Wayland must read the exported pixels from guest memory");
+  }
   if (hybrid && runtime === "odin") {
     await linux.locator("#status[data-cpu-instructions]").waitFor();
     assert.ok(Number(await linux.locator("#status").getAttribute("data-cpu-instructions"))>0);
@@ -101,7 +108,7 @@ try {
   let linuxHttpBodyBytes = 0;
   for (const response of guestResponses) {
     assert.ok(response.ok(), response.url());
-    const length = await response.headerValue("content-length");
+    const length = response.headers()["content-length"];
     if (!length) linuxHttpBodyBytes = null;
     else if (linuxHttpBodyBytes !== null) linuxHttpBodyBytes += Number(length);
   }
@@ -170,7 +177,7 @@ try {
   assert.equal(kernelRequests(), firstKernelRequests, "Reopening a guest reuses compiled code without a kernel request");
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ runtime, agent, backend: url.searchParams.get("backend") || "canvas", shellReadyMs: Math.round(readyMs), launchToShellMs,
-    linuxHttpBodyBytes, output2000DrawnMs: largeOutput.enterToPaint, initialGrid: first, resizedGrid: resized, offlineShell: true, notesFocus: true,
+    linuxHttpBodyBytes, sharedBufferBytes, output2000DrawnMs: largeOutput.enterToPaint, initialGrid: first, resizedGrid: resized, offlineShell: true, notesFocus: true,
     guestReleased: true, compiledKernelReused: true, freshBoot: true, shellExited: true, reopenAfterCancel: true }));
 } finally {
   await browser.close();

@@ -7,8 +7,11 @@ const status = document.querySelector("#status");
 const log = document.querySelector("#log");
 const params = new URLSearchParams(location.search);
 const cpu = params.get("cpu") ?? "kwemu";
+const bufferMode = params.get("buffers") ?? "session";
+const kwshm = bufferMode === "kwshm";
+const browserCompositor = kwshm || bufferMode === "copy";
 const kernelURL = cpu === "hybrid" ? hybridKernel : referenceKernel;
-let runtime = params.get("runtime") ?? (cpu === "hybrid" ? "odin" : "unkernel");
+let runtime = params.get("runtime") ?? (cpu === "hybrid" || kwshm ? "odin" : "unkernel");
 status.dataset.cpu = cpu;
 const handoff = params.get("handoff") === "1";
 status.dataset.runtime = runtime;
@@ -69,7 +72,7 @@ async function readCheckpoint(initrd) {
   const inputs = [kernelURL.pathname.split("/").at(-1),initrd];
   if (agent === "odin") inputs.push("odin-guest/agent.cpio.gz");
   if (inputs.some(name => !versions[name])) return;
-  const key = [runtime,agent,params.get("jit") !== "0",...inputs.map(name => versions[name])].join("/");
+  const key = [runtime,agent,bufferMode,params.get("jit") !== "0",...inputs.map(name => versions[name])].join("/");
   const bytes = cache.readCheckpoint(key);
   return {cache,key,bytes:bytes && new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength)};
 }
@@ -89,9 +92,9 @@ async function boot(provider) {
     openGuestDisk(diskName, import.meta.url, lifetime.signal), checkpointEnabled ? undefined : image(),
   ]);
   const options = {
-    kernel, cpu, disks:volume.disks, worker:true, cpus:1, jit:params.get("jit") !== "0", memoryMiB:96,
+    kernel, cpu, cpuQuantum:params.has("quantum") ? Number(params.get("quantum")) : undefined, disks:volume.disks, worker:true, cpus:1, jit:params.get("jit") !== "0", memoryMiB:96,
     memoryFallbackMiB:[], signal:lifetime.signal,
-    ...(handoff ? {shm:false,net:false} : {}),
+    ...(handoff ? {shm:false,net:false} : kwshm ? {shm:true} : {}),
     onProgress(event) {
       if (event.stage === "download" && event.what === "initrd" && event.done)
         timing("assets", "VM 作成 → initramfs 受信完了", start);
@@ -132,6 +135,7 @@ async function main() {
   document.querySelector("#foot-help").hidden = app !== "foot";
   document.querySelector("#wev-help").hidden = app === "foot";
   document.querySelector("h1").textContent = app === "foot" ? "Linux ターミナル" : "Linux / Wayland 入力デモ";
+  if (browserCompositor && handoff) throw new Error("ホスト引き継ぎを使うには、リレーが画面を保持する session モードを選択してください。");
   if (!crossOriginIsolated || typeof WebAssembly.Suspending !== "function") {
     throw new Error("cross-origin isolation と WebAssembly JSPI に対応したブラウザが必要です。");
   }
@@ -180,25 +184,37 @@ async function runWayland(provider,bootTimes,resume,loadProvider) {
   let identity = resume?.identity;
   const desktop = document.querySelector("#desktop");
   const embedded = params.has("tile");
+  const buffers = kwshm ? (await import("./wayland-buffers.js")).waylandBuffers(vm.shm,status) : undefined;
   const viewing = createWland({
+    buffers,
     container: desktop, autoFocus: !embedded,
     link: createStreamLink({
       async *[Symbol.asyncIterator]() {
         for await (const stream of listener) {
           connected = performance.now();
           timing("link", "コンテナ起動から Wayland 接続まで", launched);
-          yield stream;
+          if (browserCompositor) {
+            let received = 0;
+            const readable = stream.readable.pipeThrough(new TransformStream({
+              transform(chunk, controller) {
+                status.dataset.relayBytes = String(received += chunk.length);
+                controller.enqueue(chunk);
+              },
+            }));
+            yield {readable, writable:stream.writable, close:()=>stream.close()};
+          } else yield stream;
         }
       },
       close: () => listener.close(),
     }),
     webgl: "never", clipboard: false, dnd: false,
     onEvent(event) {
+      if (event.type === "error") append(event.detail+"\n");
       if (event.type === "title") {
         document.title = event.title;
         if (event.title === "Linux shell") shellReady = true;
       }
-      if (event.type === "commit" && event.role === ROLE_TOPLEVEL && !status.dataset.ready && viewer?.engine.session()) {
+      if (event.type === "commit" && event.role === ROLE_TOPLEVEL && !status.dataset.ready && (browserCompositor || viewer?.engine.session())) {
         status.dataset.ready = "true";
         status.dataset.memoryMiB = String(vm.memoryMiB);
         timing("client", "Wayland 接続からアプリの初回描画まで", connected);
@@ -208,7 +224,8 @@ async function runWayland(provider,bootTimes,resume,loadProvider) {
           vm.cpuStats().then(stats => {
             status.dataset.cpuInstructions = String(stats.instructions);
             status.dataset.cpuFallbacks = String(stats.fallbacks);
-            append("Odin CPU　" + stats.instructions + " 命令を実行 · kwemu への引き継ぎ " + stats.fallbacks + " 回\n");
+            status.dataset.cpuReference = String(stats.referenceInstructions);
+            append("初回描画までの AArch64 命令数　Odin " + stats.instructions + " · kwemu " + stats.referenceInstructions + "\n");
           }).catch(() => {});
         }
         if (resume) timing("handoff","ホスト切替 → Wayland の再描画",resume.start);
@@ -252,8 +269,8 @@ async function runWayland(provider,bootTimes,resume,loadProvider) {
     ${diskName !== null ? "mkdir -p /opt/wayland/data && mount -t ext4 -o sync /dev/wda /opt/wayland/data" : ""}
     cp /bin/busybox /opt/wayland/bin/
     echo "guest pidns=$(readlink /proc/self/ns/pid) mntns=$(readlink /proc/self/ns/mnt)"
-    exec /bin/unshare -mupif /bin/chroot /opt/wayland /bin/busybox sh /init "$1"
-  `, "sh", app],{detachable:handoff});
+    exec /bin/unshare -mupif /bin/chroot /opt/wayland /bin/busybox sh /init "$1" "$2"
+  `, "sh", app, bufferMode],{detachable:handoff});
   const guest = vm;
   const button = document.querySelector("#handoff");
   const changed = Promise.withResolvers();
