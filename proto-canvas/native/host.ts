@@ -209,9 +209,9 @@ renderer.on('error', (e) => {
   log(`描画プロセスを起こせない (${rendererPath}): ${e.message}。native/build.sh でビルドする`);
   process.exit(1);
 });
-renderer.on('exit', (code) => {
-  log(`描画プロセスが終わった (${code})`);
-  process.exit(code ?? 0);
+renderer.on('exit', (code, signal) => {
+  log(`描画プロセスが終わった (${signal ?? code})`);
+  process.exit(code ?? 1);
 });
 // 描画プロセスが先に終わった (窓を閉じたなど) あとの書き込みは捨てる
 renderer.stdin!.on('error', () => {});
@@ -618,10 +618,10 @@ createInterface({ input: renderer.stdout! }).on('line', (line) => {
   switch (e.t) {
     case 'ready':
       size = { w: e.w, h: e.h, scale: e.scale };
-      log(`描画: ${e.adapter}, ${e.format}, ${e.w}x${e.h} @${e.scale}x${e.headless ? ' (窓なし)' : ''}`);
+      log(`描画: ${e.driver}, ${e.adapter}, ${e.format}, ${e.w}x${e.h} @${e.scale}x${e.headless ? ' (窓なし)' : ''}`);
       send(MSG.font, fontData);
       ready = true;
-      reply({ t: 'ready', w: e.w, h: e.h, scale: e.scale, adapter: e.adapter });
+      reply({ t: 'ready', w: e.w, h: e.h, scale: e.scale, driver: e.driver, adapter: e.adapter });
       schedule();
       break;
     case 'size':

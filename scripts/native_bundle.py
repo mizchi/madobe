@@ -64,7 +64,7 @@ def stage_notices(notices, swift_build):
     if not font_license.exists():
         font_license = Path(os.environ.get("IPAEX_LICENSE", "/usr/share/doc/fonts-ipaexfont-gothic/copyright"))
     copy(font_license, notices / "IPAexfont/LICENSE")
-    copy(temp / "SDL3-3.2.22/LICENSE.txt", notices / "SDL3/LICENSE")
+    copy(temp / "SDL3-LICENSE.txt", notices / "SDL3/LICENSE")
     copy(temp / "odin/LICENSE", notices / "Odin/LICENSE")
     for name in ("stb_truetype.h", "stb_image_write.h"):
         copy(temp / "odin/vendor/stb/src" / name, notices / "stb" / name)

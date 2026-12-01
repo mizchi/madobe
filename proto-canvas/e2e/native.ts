@@ -3,12 +3,13 @@
 // GPU はこの環境では lavapipe (ソフトウェアの Vulkan)。MCP のクライアントから AI としてつなぎ、人の承認はホストのパネルで行う。
 // 使い方: native/build.sh で描画プロセスを作ってから  node e2e/native.ts [--shots]
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
+import { promisify } from 'node:util';
 import { startNativeMcp } from './native-mcp.ts';
 
 const root = path.join(import.meta.dirname, '..');
@@ -17,6 +18,8 @@ const shotsDir = path.join(root, 'screenshots');
 const tmp = mkdtempSync(path.join(tmpdir(), 'native-e2e-'));
 const kvFile = path.join(tmp, 'kv.json');
 const packaged = process.env.MADOBE_EXECUTABLE;
+const executable = packaged ?? process.execPath;
+const hostArgs = packaged ? [] : [path.join(root, 'native', 'host.ts')];
 const env = { ...process.env, VK_ICD_FILENAMES: process.env.VK_ICD_FILENAMES ?? '/opt/lavapipe/lvp_icd.json' };
 if (!existsSync(packaged ?? path.join(root, 'native', 'bin', 'renderer'))) {
   console.log('native/bin/renderer が無い。native/build.sh でビルドする');
@@ -40,6 +43,7 @@ interface State {
   windows: { id: string; title: string }[];
   focused: string | null;
   ime: string;
+  composition: { preedit: string; candidates: string[] } | null;
   panelFocus: string | null;
   panelScroll: number;
   buttons: { action: string; label: string; rect: Rect }[];
@@ -53,7 +57,7 @@ interface State {
 
 /** ホストを起こし、--control で話す */
 async function startHost(extra: string[] = [], kv = kvFile, windowed = false) {
-  const p = spawn(packaged ?? process.execPath, [...(packaged ? [] : [path.join(root, 'native', 'host.ts')]), ...(windowed ? [] : ['--headless', '1500x860']), '--control', '--kv', kv, ...extra], { env, stdio: ['pipe', 'pipe', 'pipe'] }) as ChildProcessWithoutNullStreams;
+  const p = spawn(executable, [...hostArgs, ...(windowed ? [] : ['--headless', '1500x860']), '--control', '--kv', kv, ...extra], { env, stdio: ['pipe', 'pipe', 'pipe'] }) as ChildProcessWithoutNullStreams;
   // 終わったことは起こした時点から覚えておく (テストの途中で落ちても、stop が待ち続けないように)
   const exited = new Promise<number | null>((r) => p.on('exit', (code) => r(code)));
   p.stdin.on('error', () => {});
@@ -127,6 +131,63 @@ async function startHost(extra: string[] = [], kv = kvFile, windowed = false) {
     await clickRect(b.rect);
   };
   return { p, ready, cmd, state, rects, click, clickRect, press, capture, stop, stderr };
+}
+
+/** Read the frames the host actually produced while input is arriving from the OS. */
+async function waitForState(win: Awaited<ReturnType<typeof startHost>>, match: (s: State) => boolean, message: string) {
+  const deadline = Date.now() + 7000;
+  let state = await win.state();
+  while (!match(state) && Date.now() < deadline) {
+    await new Promise(r => setTimeout(r, 40));
+    state = await win.state();
+  }
+  assert.ok(match(state), message + ': ' + JSON.stringify(state.texts.slice(-20)));
+}
+
+async function notesValue(win: Awaited<ReturnType<typeof startHost>>) {
+  const { tree } = await win.cmd({ t: 'tree', app: 'notes' }) as { tree: { nodes: { id: string; value?: string }[] }[] };
+  return tree[0].nodes.find(n => n.id === 'input')?.value;
+}
+
+if (process.argv.includes('--wayland-window')) {
+  const exec = promisify(execFile);
+  for (const backend of ['azookey', 'system']) await step(`Wayland のキー入力から ${backend} で「日本語」を確定する`, async () => {
+    const win = await startHost(['--fresh', '--ime', backend], path.join(tmp, backend + '.json'), true);
+    const typing = new AbortController();
+    try {
+      assert.equal(win.ready.driver, 'wayland');
+      assert.match(String(win.ready.adapter), /Vulkan/);
+      await win.clickRect((await win.rects())['notes/input']);
+      await waitForState(win, s => s.ime === 'ime-enable', 'Notes にフォーカス');
+      if (backend === 'system') {
+        await exec('fcitx5-remote', ['-o']);
+        await exec('fcitx5-remote', ['-s', 'mozc']);
+        assert.equal((await exec('fcitx5-remote', ['-n'])).stdout.trim(), 'mozc');
+      }
+      // Keep one virtual keyboard connected through the entire composition.
+      const setup = backend === 'system' ? ['-s', '450'] : [];
+      const keys = exec('wtype', [...setup, '-d', '100', 'nihongo', '-s', '1200', '-k', 'space', '-s', '1200', '-k', 'Return', '-s', '600'], { signal: typing.signal });
+      await Promise.all([keys, (async () => {
+        await waitForState(win, s => s.texts.includes('にほんご'), '未確定の読み');
+        assert.equal(await notesValue(win), '');
+        await waitForState(win, s => backend === 'azookey' ? !!s.composition?.candidates.includes('日本語') : s.texts.includes('日本語'), '変換候補');
+        assert.equal(await notesValue(win), '');
+        const deadline = Date.now() + 7000;
+        while ((await notesValue(win)) !== '日本語' && Date.now() < deadline) {
+          await new Promise(r => setTimeout(r, 40));
+        }
+        assert.equal(await notesValue(win), '日本語');
+        const file = path.join(tmp, 'wayland-ime.png');
+        await win.capture(file);
+        assert.ok(statSync(file).size > 20000);
+      })()]);
+      console.log(`     SDL3 ${win.ready.driver}, ${win.ready.adapter}`);
+    } finally {
+      typing.abort();
+      await win.stop();
+    }
+  });
+  process.exit(failures ? 1 : 0);
 }
 
 let host = await startHost(['--fresh']);
@@ -302,12 +363,12 @@ await step('パネル: 出たばかりのボタンは押せない (入れ替わ�
 await step('守り: 読めない命令には error を返して動き続ける。同じ保存先を 2 つのホストでは開かない。狭すぎる大きさは断る', async () => {
   host.p.stdin.write('{壊れた行\nnull\n');
   assert.ok((await host.state()).windows.length > 0, 'ホストは動いている');
-  const second = spawn(process.execPath, [path.join(root, 'native', 'host.ts'), '--headless', '1500x860', '--kv', kvFile], { env });
+  const second = spawn(executable, [...hostArgs, '--headless', '1500x860', '--kv', kvFile], { env });
   let err = '';
   second.stderr.on('data', (d) => (err += String(d)));
   assert.equal(await new Promise((r) => second.on('exit', r)), 1);
   assert.match(err, /別のホスト/);
-  const narrow = spawn(process.execPath, [path.join(root, 'native', 'host.ts'), '--headless', '500x400', '--kv', path.join(tmp, 'other.json')], { env });
+  const narrow = spawn(executable, [...hostArgs, '--headless', '500x400', '--kv', path.join(tmp, 'other.json')], { env });
   assert.equal(await new Promise((r) => narrow.on('exit', r)), 2);
 });
 

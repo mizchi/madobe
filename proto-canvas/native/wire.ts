@@ -112,7 +112,7 @@ export function encodeIme(on: boolean, caret = { x: 0, y: 0, w: 0, h: 0 }): Uint
 
 /** 描画プロセスから届く入力・応答 (JSON Lines) */
 export type RendererEvent =
-  | { t: 'ready'; w: number; h: number; scale: number; headless: boolean; format: string; adapter: string }
+  | { t: 'ready'; w: number; h: number; scale: number; headless: boolean; driver: string; format: string; adapter: string }
   | { t: 'size'; w: number; h: number; scale: number }
   | { t: 'down'; x: number; y: number; clicks: number }
   | { t: 'move'; x: number; y: number }

@@ -463,24 +463,26 @@ main :: proc() {
 		}
 	}
 
+	video_driver := "headless"
 	if !headless {
 		// The shell draws preedit text. Let the OS IME draw its candidate list.
 		_ = sdl.SetHint(sdl.HINT_IME_IMPLEMENTED_UI, "composition")
 		if !sdl.Init({.VIDEO}) {
 			emit(fmt.tprintf(`{{"t":"error","message":%s}}`, json_str(fmt.tprintf("SDL を始められない: %s", sdl.GetError()))))
-			return
+			os.exit(1)
 		}
+		video_driver = string(sdl.GetCurrentVideoDriver())
 		window = sdl.CreateWindow("AI-native desktop", win_w, win_h, {.RESIZABLE, .HIGH_PIXEL_DENSITY})
 		if window == nil {
 			emit(fmt.tprintf(`{{"t":"error","message":%s}}`, json_str(fmt.tprintf("窓を作れない: %s", sdl.GetError()))))
-			return
+			os.exit(1)
 		}
 		// shell と、人が答えるパネル (320px) が入る幅より狭くしない
 		_ = sdl.SetWindowMinimumSize(window, 720, 400)
 	}
 	if why := init_gpu(); why != "" {
 		emit(fmt.tprintf(`{{"t":"error","message":%s}}`, json_str(why)))
-		return
+		os.exit(1)
 	}
 	if headless do gpu.resize(u32(f32(win_w) * scale), u32(f32(win_h) * scale))
 	else {
@@ -490,7 +492,7 @@ main :: proc() {
 		scale = f32(pw) / f32(max(1, win_w))
 		gpu.resize(u32(pw), u32(ph))
 	}
-	emit(fmt.tprintf(`{{"t":"ready","w":%d,"h":%d,"scale":%.3f,"headless":%v,"format":"%v","adapter":%s}}`, win_w, win_h, scale, headless, gpu.state.format, json_str(adapter_name())))
+	emit(fmt.tprintf(`{{"t":"ready","w":%d,"h":%d,"scale":%.3f,"headless":%v,"driver":%s,"format":"%v","adapter":%s}}`, win_w, win_h, scale, headless, json_str(video_driver), gpu.state.format, json_str(adapter_name())))
 
 	if headless {
 		// 窓なし: 標準入力を順に処理する (入力のイベントは来ない。Node のホストが代わりに送る)

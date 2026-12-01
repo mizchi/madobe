@@ -141,6 +141,8 @@ pnpm native --ime azookey
 pnpm native --ime system
 ```
 
+Linux では起動ログに SDL が選んだ表示方式と GPU が出る。Wayland 環境で明示的に試すには `SDL_VIDEO_DRIVER=wayland pnpm native --ime azookey` を実行する。システム入力を選ぶ場合はデスクトップで日本語 IME を有効にする。Sway の Fcitx 5 / Mozc と X11 の IBus / Mozc で Notes への確定を検証した。[Fcitx の Wayland 設定](https://fcitx-im.org/wiki/Using_Fcitx_5_on_Wayland)
+
 Notes の入力欄に `nihongo` と打つと「にほんご」が未確定で表示される。Space で変換し、Space / ↓ で次の候補、Shift+Space / ↑ で前の候補に移る。Enter は表示中の候補または読みを確定し、数字 1〜9 または候補のクリックで、その候補を確定する。候補は 9 件ずつ表示され、Page Down / Page Up でページを移れる。数字は表示中のページに対応する。Esc は候補から読みへ戻り、もう一度押すと入力を取り消す。Alt+`Backquote` または JIS キーボードの「かな」「英数」で入力モードを切り替えられる。
 
 読みを入力中は ← / →、Home / End で未確定文字の中を移動し、入力、Backspace、Delete で読みを直せる。Space と Enter は、どの位置からも読み全体を変換・確定する。

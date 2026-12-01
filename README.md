@@ -34,7 +34,7 @@ Notes に `nihongo` と打ち、Space で「日本語」を選んで Enter で�
 
 ### Linux で日本語入力を試す
 
-Ubuntu 24.04 x86_64 向けの配布物には Node、SDL3、Swift の変換エンジンと辞書を同梱している。X11 または Xwayland と Vulkan ドライバーのある環境で、Native desktop の Actions 成果物 `madobe-linux-x86_64` に入ったアーカイブを展開して起動する。システムの日本語入力を使う場合は IBus などの IME を用意する。ターミナルはシステムの Python 3 とシェルを使用する。[ネイティブ CI](https://github.com/mizchi/madobe/actions/workflows/native.yml)
+Ubuntu 24.04 x86_64 向けの配布物には Node、SDL3、Swift の変換エンジンと辞書を同梱している。Wayland または X11 と Vulkan ドライバーのある環境で、Native desktop の Actions 成果物 `madobe-linux-x86_64` に入ったアーカイブを展開して起動する。`--ime system` は、Wayland では Fcitx 5 / Mozc、X11 では IBus / Mozc で確認した。ターミナルはシステムの Python 3 とシェルを使用する。[ネイティブ CI](https://github.com/mizchi/madobe/actions/workflows/native.yml)
 
 ```sh
 tar -xzf madobe-linux-x86_64.tar.gz
@@ -237,12 +237,12 @@ clipboard_get/set / now() / request_frame()
 | 領域 | 実装と確認範囲 |
 |---|---|
 | デスクトップ | タイルの分割・移動・タブ化、フォーカス移動、通知、セッション復元が動く。Todo・Settings・Notes・Calendar・Terminal を開ける。[操作方法](./proto-canvas/README.md) |
-| Odin の描画と入力 | ブラウザは WebGPU、Linux の窓は SDL3 + wgpu-native。X11 では Xvfb 上で画素、キー入力、リサイズを確認。WSL2 の Wayland でも初回フレームと終了を確認した。描画にはソフトウェア Vulkan を使用した。[検証記録](./VALIDATION.md) |
+| Odin の描画と入力 | ブラウザは WebGPU、Linux の窓は SDL3 + wgpu-native。X11 では Xvfb 上で画素、キー入力、リサイズを確認。Wayland は Sway 上でウィンドウを開き、日本語の未確定表示・変換・確定後の描画を確認した。描画にはソフトウェア Vulkan を使用した。[検証記録](./VALIDATION.md) |
 | AI との共同操作 | MCP で意味ツリーを読み、操作を提案できる。agent の作業場での保存、人による持ち込みの承認・却下、競合時の上書き防止が動く。変更前後の全文表示とページスクロールはローカルの実装に含まれる。[ワークスペース](./PLATFORM.md#ワークスペース-人--agent) |
 | アプリと生成 UI | WIT パッケージの読み込み、Worker の応答期限、能力ごとの許可を実装。組み込みアプリ間では Terminal が Calendar に予定追加を依頼できる。ブラウザでは UI テンプレートの適用・検査・再利用を試せる。[プラットフォーム](./PLATFORM.md) · [テンプレートの検証](./VERISS.md) |
 | アクセシビリティと文字入力 | ブラウザは ARIA、Linux は AT-SPI で意味ツリーを公開する。Notes は矢印・ドラッグによる選択範囲を日本語で置換できる。ネイティブ版は OS の IME または azooKey の実辞書で入力する。[入力プロトコル](./PROTOCOL.md) · [実機確認項目](./human_checks.md) |
 
-単体 156 件に加えて、Linux のヘッドレス・X11・AT-SPI と、macOS の SDL3 / Metal の窓を CI で検証している。アプリ内 IME は macOS と Linux で「日本語」の確定を確認した。Linux のシステム IME は IBus / Mozc で検証した。Mac 標準の日本語入力と Orca / VoiceOver の実機試験は H14 で追う。[試作の検証結果](./proto-canvas/README.md#結果) · [H14](./human_checks.md#h14-ネイティブのホストを実機で使う)
+単体 156 件に加えて、Linux のヘッドレス・X11・AT-SPI と、macOS の SDL3 / Metal の窓を CI で検証している。アプリ内 IME は macOS と Linux で「日本語」の確定を確認した。Linux のシステム IME は X11 の IBus / Mozc と、Wayland の Fcitx 5 / Mozc で検証した。Mac 標準の日本語入力と Orca / VoiceOver の実機試験は H14 で追う。[試作の検証結果](./proto-canvas/README.md#結果) · [H14](./human_checks.md#h14-ネイティブのホストを実機で使う)
 
 ### 次の開発順
 
