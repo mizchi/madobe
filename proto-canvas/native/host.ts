@@ -4,7 +4,7 @@
 //   node native/host.ts                          # 窓を開く
 //   node native/host.ts --headless 1280x800      # 窓なし (オフスクリーン)。--control で標準入力から操作・画面の書き出し
 //   オプション: --kv <file> (保存先) / --font <ttf> / --theme light|dark / --pty (ホストの bash) / --mcp ws://127.0.0.1:8130 / --renderer <path>
-//             --package <app.json> (パッケージを入れる。次の起動でも読む) / --a11y (AT-SPI にツリーを出す。Linux のスクリーンリーダー)
+//             --ime system|azookey (日本語入力) / --package <app.json> (パッケージを入れる。次の起動でも読む) / --a11y (AT-SPI にツリーを出す。Linux のスクリーンリーダー)
 //
 // 役割の分け方
 // - Node: プラットフォーム (アプリ・能力・保存・セッション)、shell (意味ツリー → 描画命令)、文字の計測 (mizchi/font)、人だけが答えるパネル
@@ -42,6 +42,29 @@ import type { RendererEvent } from './wire.ts';
 
 // ---- 引数 ----
 const argv = process.argv.slice(2);
+if (argv.includes('--help') || argv.includes('-h')) {
+  console.log(`Madobe ネイティブデスクトップ
+
+  madobe [--ime system|azookey] [オプション]
+
+  --ime system        OS の IME を使う（既定）
+  --ime azookey       同梱辞書でローマ字からかな漢字変換する
+
+  --theme light|dark  テーマを選ぶ
+  --font <ttf>        描画に使うフォント
+  --kv <file>         データの保存先
+  --fresh             前回のウィンドウ配置を復元せずに起動する
+  --package <json>    アプリのマニフェストを読み込む（複数指定可）
+  --pty               ターミナルからホストのシェルを利用できるようにする
+  --mcp <url>         MCP サーバーに接続する
+  --a11y              Linux の AT-SPI に UI を公開する
+  --headless WxH      窓を開かずに描画する
+  --scale <倍率>      ヘッドレス描画の倍率
+  --control           標準入出力で JSON Lines の制御命令を扱う
+  --renderer <path>   描画プロセスの実行ファイル
+  --component-timeout <ms>  WIT アプリの呼び出しの制限時間`);
+  process.exit(0);
+}
 const opt = (name: string) => {
   const i = argv.indexOf(name);
   return i >= 0 ? argv[i + 1] : undefined;
