@@ -6,7 +6,7 @@ import { createStreamLink, createWland, ROLE_TOPLEVEL } from "./node_modules/wla
 const status = document.querySelector("#status");
 const log = document.querySelector("#log");
 const params = new URLSearchParams(location.search);
-const cpu = params.get("cpu") ?? "kwemu";
+const cpu = params.get("cpu") ?? (params.get("cpujit")==="1"?"hybrid":"kwemu");
 const bufferMode = params.get("buffers") ?? "session";
 const kwshm = bufferMode === "kwshm";
 const framebuffer = params.get("display") === "fb";
@@ -97,7 +97,7 @@ async function boot(provider) {
     openGuestDisk(diskName, import.meta.url, lifetime.signal), checkpointEnabled ? undefined : image(),
   ]);
   const options = {
-    kernel, cpu, cpuProfile:params.get("profile")==="1", cpuQuantum:params.has("quantum") ? Number(params.get("quantum")) : undefined, disks:volume.disks, worker:true, cpus:1, jit:params.get("jit") !== "0", memoryMiB:96,
+    kernel, cpu, cpuJit:params.get("cpujit")==="1", cpuProfile:params.get("profile")==="1", cpuQuantum:params.has("quantum") ? Number(params.get("quantum")) : undefined, disks:volume.disks, worker:true, cpus:1, jit:params.get("jit") !== "0", memoryMiB:96,
     memoryFallbackMiB:[], signal:lifetime.signal,
     ...(handoff ? {shm:false,net:false} : kwshm ? {shm:true} : {}),
     ...(framebuffer ? {display:{width:320,height:192,dpi:96},shm:false,net:false} : {}),
@@ -245,8 +245,10 @@ async function runWayland(provider,bootTimes,resume,loadProvider) {
           vm.cpuStats().then(stats => {
             status.dataset.cpuInstructions = String(stats.instructions);
             status.dataset.cpuFallbacks = String(stats.fallbacks);
+            status.dataset.cpuBulk=String(stats.bulkInstructions??0);
+            status.dataset.cpuCompiled=String(stats.compiledInstructions??0);
             status.dataset.cpuReference = String(stats.referenceInstructions);
-            if(stats.fallbackOpcodes) status.dataset.cpuProfile=JSON.stringify(stats.fallbackOpcodes);
+            if(stats.fallbackOpcodes) {status.dataset.cpuProfile=JSON.stringify(stats.fallbackOpcodes);status.dataset.hotLoops=JSON.stringify(stats.hotLoops); }
             append("初回描画までの AArch64 命令数　Odin " + stats.instructions + " · kwemu " + stats.referenceInstructions + "\n");
           }).catch(() => {});
         }

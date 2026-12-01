@@ -57,6 +57,12 @@ cpu_stat :: proc "c" (field: u32) -> u64 {
 		return cpu_stats.faults
 	case 7:
 		return cpu_stats.reference_instructions
+	case 8:
+		return bulk_instructions
+	case 9:
+		return compiled_instructions
+	case 10:
+		return compiled_modules
 	}
 	return 0
 }
@@ -330,9 +336,19 @@ cpu_prefix :: proc "contextless" (cpu, regs: u32) -> u32 {
 			}
 			next, step = pc + 4, .Next
 		}
+		if profile_fallbacks && next <= pc do sample_loop(page, pc, next)
 		if pc >= cpu_stats.watch_start && pc < cpu_stats.watch_end do cpu_stats.watched += 1
+		branch := pc
 		pc = next
 		budget -= 1
+		if loop_optimization && next < branch && budget > 0 {
+			// Stop on or before the next architectural IRQ poll boundary.
+			fuel := min(budget, 64 - ((start - budget) % 64))
+			dest, extra := accelerate_loop(
+				{page, regs, cpu, next, branch, base, pgd, fuel, &read_page, &write_page},
+			)
+			pc = dest; budget -= extra
+		}
 		if step == .Syscall {event = 1; cpu_stats.syscalls += 1; break}
 	}
 	retired := start - budget

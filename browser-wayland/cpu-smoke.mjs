@@ -20,6 +20,8 @@ try {
     "alias",
     "arithmetic",
     "vector",
+    "bulk",
+    "recompile",
     "floating",
     "simd",
   ]) {
@@ -54,20 +56,22 @@ try {
         const { guestBootImage } = await import(url("guest-agent.js"));
         const boot = await guestBootImage(url("guest.cpio.gz"), "odin");
         const out = {};
-        for (const cpu of ["kwemu", "hybrid"]) {
+        for (const engine of ["kwemu", "hybrid", "compiled"]) {
+          const cpu = engine === "kwemu" ? "kwemu" : "hybrid";
           const api = cpu === "hybrid" ? odin : ref;
           const kernel = url(cpu === "hybrid" ? "guest-kernel-cpu.wasm.gz" : "guest-kernel.wasm.gz");
           const vm = await api.createKernel({
             kernel,
             ...boot,
             cpu,
+            cpuJit: engine === "compiled",
             worker: true,
             memoryMiB: 96,
             memoryFallbackMiB: [],
             cpus: 1,
           });
           try {
-            out[cpu] = {};
+            out[engine] = {};
             for (const [name, bytes] of Object.entries(binaries)) {
               const setup = await vm.exec("sh", ["-ec", "cat >/tmp/probe; chmod +x /tmp/probe"], {
                 input: Uint8Array.from(bytes),
@@ -78,7 +82,7 @@ try {
                 await vm.watchCpu(page, page + 4096);
               }
               const process = await vm.exec("/tmp/probe");
-              out[cpu][name] = { process, stats: cpu === "hybrid" ? await vm.cpuStats() : null };
+              out[engine][name] = { process, stats: cpu === "hybrid" ? await vm.cpuStats() : null };
             }
           } finally {
             await vm.stop();
@@ -88,8 +92,12 @@ try {
       },
       { base: base.href, binaries },
     );
-    for (const name of Object.keys(binaries))
-      assert.deepEqual(results.hybrid[name].process, results.kwemu[name].process);
+    for (const name of Object.keys(binaries)) {
+      for (const engine of ["hybrid", "compiled"]) {
+        assert.deepEqual(results[engine][name].process, results.kwemu[name].process, engine + "/" + name);
+      }
+      assert.equal(results.compiled[name].stats.watched, results.hybrid[name].stats.watched, name);
+    }
     assert.deepEqual(results.kwemu.integer.process, {
       stdout: "ODIN-OK\n",
       stderr: "",
@@ -104,6 +112,8 @@ try {
       arithmetic: 61,
       vector: 67,
       floating: 71,
+      bulk: 73,
+      recompile: 79,
     }))
       assert.equal(results.kwemu[name].process.exitCode, status, name);
     for (const name of ["loads", "stores", "fault", "arithmetic", "vector", "floating"]) {
@@ -113,10 +123,19 @@ try {
     assert.match(results.kwemu.floating.process.stdout, /^[0-9a-f]{16}\n$/);
     assert.ok(results.hybrid.alias.stats.watchedFallbacks > 0, "reference code cache must be exercised");
     assert.equal(results.kwemu.simd.process.exitCode, 49);
-    assert.ok(results.hybrid.integer.stats.watched > 60000);
+    assert.equal(results.hybrid.integer.stats.watched, 60037);
+    assert.equal(results.hybrid.floating.stats.watched, 327887);
+    assert.ok(
+      results.compiled.integer.stats.compiledInstructions > 50000,
+      "AArch64 integer loop compiled by Odin",
+    );
     assert.equal(results.hybrid.integer.stats.watchedFallbacks, 0);
     assert.ok(results.hybrid.simd.stats.watched > 0);
     assert.ok(results.hybrid.simd.stats.watchedFallbacks > 0);
+    assert.ok(results.compiled.bulk.stats.bulkInstructions > 2000);
+    assert.ok(
+      results.compiled.recompile.stats.compiledModules >= results.compiled.bulk.stats.compiledModules + 2,
+    );
     console.log(JSON.stringify(results));
   } finally {
     await browser.close();

@@ -1,0 +1,77 @@
+{
+  "browser": "143.0.7499.4",
+  "iterations": 2000000,
+  "samples": 9,
+  "results": {
+    "kwemu": {
+      "ms": [
+        7,
+        6.1,
+        12,
+        10.6,
+        11.8,
+        18.5,
+        19,
+        9.4,
+        7.9
+      ],
+      "result": 0
+    },
+    "hybrid": {
+      "ms": [
+        111.7,
+        115,
+        112.4,
+        144,
+        228.1,
+        121.4,
+        142.8,
+        148.2,
+        123
+      ],
+      "result": 0,
+      "counters": {
+        "engine": "hybrid",
+        "entries": 20343,
+        "instructions": 81018564,
+        "syscalls": 1012,
+        "fallbacks": 18423,
+        "watched": 0,
+        "watchedFallbacks": 0,
+        "faults": 476,
+        "referenceInstructions": 18386844,
+        "bulkInstructions": 0,
+        "compiledInstructions": 0,
+        "compiledModules": 0
+      }
+    },
+    "compiled": {
+      "ms": [
+        30,
+        31.3,
+        31.3,
+        61.5,
+        53.9,
+        29.3,
+        46.3,
+        34.5,
+        45.7
+      ],
+      "result": 0,
+      "counters": {
+        "engine": "hybrid",
+        "entries": 20291,
+        "instructions": 81017078,
+        "syscalls": 973,
+        "fallbacks": 18417,
+        "watched": 0,
+        "watchedFallbacks": 0,
+        "faults": 475,
+        "referenceInstructions": 18385478,
+        "bulkInstructions": 0,
+        "compiledInstructions": 74999932,
+        "compiledModules": 1
+      }
+    }
+  }
+}

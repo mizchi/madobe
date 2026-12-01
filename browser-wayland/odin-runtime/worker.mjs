@@ -21,6 +21,7 @@ async function boot({
   cpu,
   cpuQuantum,
   cpuProfile,
+  cpuJit,
   shm,
   network,
   display,
@@ -179,6 +180,8 @@ async function boot({
   // The CPU build uses two Wasm memories. LLVM's ordinary Odin pointers use
   // the host's private RAM, while scalar CPU accessors read Linux RAM directly.
   const scalarMemory = {
+    fill_guest: (p, value, n) => bytes.fill(value, p, p + n),
+    copy_guest: (d, s, n) => bytes.copyWithin(d, s, s + n),
     get_u8: (p) => view.getUint8(p),
     get_u32: (p) => view.getUint32(p, true),
     read_u64: (p) => view.getBigUint64(p, true),
@@ -213,7 +216,20 @@ async function boot({
       router = await createGateway(nic, network.routes);
     }
   }
+  const loopModules = [];
   const hostImports = {
+    loop_jit: {
+      install_loop(slot, p, n) {
+        try {
+          const m = new WebAssembly.Module(hostBytes.subarray(p, p + n));
+          loopModules[slot] = new WebAssembly.Instance(m, { env: { memory } }).exports.run;
+          return 1;
+        } catch (error) {
+          return 0;
+        }
+      },
+      execute_loop: (slot, regs, limit) => loopModules[slot](regs, limit),
+    },
     ethernet: nic?.imports ?? { transmit_frame: () => {}, receive_length: () => 0, receive_frame: () => 0 },
     env: { memory },
     scalar_memory: scalarMemory,
@@ -349,6 +365,9 @@ async function boot({
         "watchedFallbacks",
         "faults",
         "referenceInstructions",
+        "bulkInstructions",
+        "compiledInstructions",
+        "compiledModules",
       ].entries()) {
         stats[name] = Number(wasi.cpu_stat(index));
       }
@@ -363,6 +382,18 @@ async function boot({
             });
         }
         stats.fallbackOpcodes.sort((a, b) => b.count - a.count);
+        const samples = new Uint32Array(wasi.memory.buffer, wasi.cpu_loop_samples(), 1024 * 36);
+        stats.hotLoops = [];
+        for (let i = 0; i < samples.length; i += 36)
+          if (samples[i + 1])
+            stats.hotLoops.push({
+              count: samples[i + 1],
+              words: Array.from(samples.slice(i + 4, i + 4 + samples[i + 2]), (w) =>
+                w.toString(16).padStart(8, "0"),
+              ),
+            });
+        stats.hotLoops.sort((a, b) => b.count * b.words.length - a.count * a.words.length);
+        stats.hotLoops.length = Math.min(30, stats.hotLoops.length);
       }
       postMessage({ type: "cpu-stats", request: data.request, stats });
     } else if (data.type === "jit-stats") {
@@ -613,6 +644,7 @@ async function boot({
       throw new Error("Missing kwemu interoperation entries");
     wasi.cpu_configure(cpuQuantum);
     wasi.cpu_profile(!!cpuProfile);
+    wasi.cpu_loops_enable(!!cpuJit);
     linux.__indirect_function_table.set(linux.madobe_cpu_slot.value, wasi.cpu_run);
   }
   irq = Number(linux.wasm_host_irqs.value);

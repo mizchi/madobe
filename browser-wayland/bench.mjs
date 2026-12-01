@@ -70,6 +70,7 @@ async function sample(result, run) {
         cpu = await status.evaluate(node => ({
           odin:Number(node.dataset.cpuInstructions),kwemu:Number(node.dataset.cpuReference),
           fallbacks:Number(node.dataset.cpuFallbacks),
+          bulk:Number(node.dataset.cpuBulk??0),compiled:Number(node.dataset.cpuCompiled??0),
         }));
       }
       const buffers = firstBuffers ? {shell:firstBuffers,afterOutput:await bufferCounts()} : undefined;

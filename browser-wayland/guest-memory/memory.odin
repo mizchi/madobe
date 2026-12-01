@@ -31,3 +31,15 @@ put_u32 :: proc "c" (p, value: u32) {
 write_u64 :: proc "c" (p: u32, value: u64) {
 	(^u64)(uintptr(p))^ = value
 }
+
+@(export)
+fill_guest :: proc "c" (p, value, n: u32) {
+	bytes := (cast([^]u8)uintptr(p))[:n]
+	for &x in bytes {x = u8(value)}
+}
+@(export)
+copy_guest :: proc "c" (dst, src, n: u32) {
+	a := (cast([^]u8)uintptr(dst))[:n]
+	b := (cast([^]u8)uintptr(src))[:n]
+	copy(a, b)
+}
