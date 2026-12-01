@@ -121,7 +121,7 @@ export type RendererEvent =
   | { t: 'key'; code: string; key: string; alt: boolean; shift: boolean; ctrl?: boolean; meta?: boolean }
   | { t: 'blur' }
   | { t: 'text'; text: string }
-  | { t: 'preedit'; text: string }
+  | { t: 'preedit'; text: string; cursor?: number }
   | { t: 'frame'; n: number; ms: number; skipped?: boolean }
   | { t: 'captured'; ok: boolean; path: string; w: number; h: number }
   | { t: 'close' }

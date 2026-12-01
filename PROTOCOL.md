@@ -162,7 +162,7 @@ Wayland の `text-input-v3` を手本にした最小の形。
 
 ```json
 {"t":"ime-enable","node":"n2","surrounding":"","cursor":0,"anchor":0,"caret":{"x":120,"y":300,"w":1,"h":18}}  // shell → host
-{"t":"ime-preedit","text":"たまご"}                                  // host → shell (表示だけ、tree には入れない)
+{"t":"ime-preedit","text":"たまご","cursor":2}                                  // host → shell (表示用。cursor は省略可、読みの先頭からのコードポイント数)
 {"t":"ime-commit","text":"卵"}                                      // host → shell → P2
 {"t":"ime-disable"}
 ```

@@ -108,7 +108,7 @@ export type ImeToHost =
   | { t: 'ime-disable' };
 export type TextMotion = 'left' | 'right' | 'home' | 'end' | 'all';
 export type ImeFromHost =
-  | { t: 'ime-preedit'; text: string }
+  | { t: 'ime-preedit'; text: string; cursor?: number }
   | { t: 'ime-commit'; text: string }
   | { t: 'text-motion'; motion: TextMotion; extend: boolean }
   | { t: 'key'; key: 'Tab' | 'ShiftTab' | 'Space' | 'Enter' | 'Backspace' | 'Delete' | 'Escape' | LayoutKey };

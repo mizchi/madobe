@@ -7,6 +7,7 @@ export interface ImeUpdate {
   handled: boolean;
   mode: 'kana' | 'latin';
   preedit: string;
+  cursor: number;
   candidates: string[];
   selected: number;
   commit: string;

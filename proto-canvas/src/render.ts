@@ -20,6 +20,8 @@ export interface PaintState {
   focus: NodeId | null;
   /** 確定前の IME 文字列 (tree には入れない) */
   preedit: string;
+  /** Code-point offset supplied by a native IME. */
+  preeditCursor?: number;
   edit?: (TextRange & { value: string }) | null;
   /** agent の提案のプレビュー: ノード -> 手順番号 */
   ghosts: Map<NodeId, number>;
@@ -117,7 +119,8 @@ export function paint(root: LaidOut, state: PaintState, measure: (s: string, siz
         const preedit = focused ? state.preedit : '';
         const width = (s: string) => s ? measure(s, M.fontSize, 400) : 0;
         const beforeW = width(before);
-        const activeW = preedit ? beforeW + width(preedit) : width(chars.slice(0, cursor).join(''));
+        const prefix = state.preeditCursor === undefined ? preedit : [...preedit].slice(0, state.preeditCursor).join('');
+        const activeW = preedit ? beforeW + width(prefix) : width(chars.slice(0, cursor).join(''));
         const tx = r.x + 10 - Math.max(0, activeW - (r.w - 22));
         textOrigin = tx;
         ops.push(['clip', { x: r.x + 2, y: r.y, w: r.w - 4, h: r.h }]);
@@ -125,7 +128,7 @@ export function paint(root: LaidOut, state: PaintState, measure: (s: string, siz
         else if (preedit) {
           if (before) ops.push(['text', { x: tx, y: cy, str: before, size: M.fontSize, color: 'text' }]);
           ops.push(['text', { x: tx + beforeW, y: cy, str: preedit, size: M.fontSize, color: 'accent', underline: true }]);
-          if (after) ops.push(['text', { x: tx + activeW, y: cy, str: after, size: M.fontSize, color: 'text' }]);
+          if (after) ops.push(['text', { x: tx + beforeW + width(preedit), y: cy, str: after, size: M.fontSize, color: 'text' }]);
         } else {
           if (focused && selected) {
             ops.push(['layer', { alpha: 0.27 }]);

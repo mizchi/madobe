@@ -464,7 +464,7 @@ async function onInput(e: RendererEvent) {
       }
       break;
     case 'key': {
-      if (e.code === 'F6') {
+      if (e.code === 'F6' && !(appIme && composition?.preedit && !e.alt && !e.ctrl && !e.meta)) {
         resetComposition();
         followPanelFocus = true;
         panelFocus = panelFocus === null && presented.length ? presented[0].action : null;
@@ -496,8 +496,8 @@ async function onInput(e: RendererEvent) {
             inputMode = next.mode;
             composition = next;
             if (next.commit) shell.input({ t: 'ime-commit', text: next.commit });
-            if (next.preedit !== previous?.preedit || next.commit && next.preedit)
-              shell.input({ t: 'ime-preedit', text: next.preedit });
+            if (next.preedit !== previous?.preedit || next.cursor !== previous?.cursor || next.commit && next.preedit)
+              shell.input({ t: 'ime-preedit', text: next.preedit, cursor: next.cursor });
             if (a11y && next.candidates.length && (previous?.selected !== next.selected || previous.preedit !== next.preedit || !previous.candidates.length)) {
               a11y.stdin!.write(JSON.stringify({ t: 'announce', text: `候補 ${next.selected + 1} / ${next.candidates.length}、${next.preedit}` }) + '\n');
             }
@@ -523,7 +523,7 @@ async function onInput(e: RendererEvent) {
       if (!appIme && panelFocus === null) shell.input({ t: 'ime-commit', text: e.text });
       break;
     case 'preedit':
-      if (!appIme && panelFocus === null) shell.input({ t: 'ime-preedit', text: e.text });
+      if (!appIme && panelFocus === null) shell.input({ t: 'ime-preedit', text: e.text, cursor: e.cursor });
       break;
   }
   schedule();

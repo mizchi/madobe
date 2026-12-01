@@ -55,6 +55,12 @@ test('Notes keeps selected text until IME commit and anchors the candidate at th
   assert.ok(during.ime.t === 'ime-enable');
   assert.equal(during.ime.caret.x - before.caret.x, 20);
   assert.equal(shell.tree('notes').get('input')!.value, '朝は雨です');
+  shell.input({ t: 'ime-preedit', text: 'はれ', cursor: 1 });
+  const middle = shell.frame(800, 600);
+  assert.ok(middle.ime.t === 'ime-enable');
+  assert.equal(middle.ime.caret.x - before.caret.x, 10);
+  assert.deepEqual(middle.ops.find(op => op[0] === 'text' && op[1].str === 'です'),
+    during.ops.find(op => op[0] === 'text' && op[1].str === 'です'));
   shell.input({ t: 'ime-preedit', text: '' });
   assert.deepEqual(shell.frame(800, 600).ime, before);
   shell.input({ t: 'ime-commit', text: '晴れ' });

@@ -32,6 +32,34 @@ test('azooKey dictionary, candidate selection, composition lifetime and direct i
   assert.equal((await key('Escape')).preedit, '');
   await type('hon');
   assert.equal((await key('Enter')).commit, 'ほん');
+  for (const [functionKey, expected] of [['F6', 'がっこう'], ['F7', 'ガッコウ'], ['F8', 'ｶﾞｯｺｳ']]) {
+    await type('gakkou');
+    const converted = await key(functionKey);
+    assert.equal(converted.commit, expected);
+    assert.equal(converted.preedit, '');
+    assert.equal((await key(functionKey)).handled, false);
+  }
+  await type('ma-kon');
+  await key('ArrowDown');
+  assert.equal((await key('F9')).commit, 'ｍａ－ｋｏｎ');
+  await type('hon');
+  await key(' ');
+  assert.equal((await key('F10')).commit, 'hon');
+  await type('nihongokana');
+  await key('ArrowLeft', true);
+  const shortened = await key('ArrowLeft', true);
+  const nihongo = shortened.candidates.indexOf('日本語');
+  assert.ok(nihongo >= 0, JSON.stringify(shortened));
+  assert.ok(shortened.preedit.endsWith('かな'));
+  assert.equal(shortened.cursor, [...shortened.preedit].length - 2);
+  const extended = await key('ArrowRight', true);
+  assert.equal(extended.cursor, [...extended.preedit].length - 1);
+  const resized = await key('ArrowLeft', true);
+  assert.deepEqual(resized.candidates, shortened.candidates);
+  const accepted = await key(String(nihongo + 1));
+  assert.equal(accepted.commit, '日本語');
+  assert.equal(accepted.preedit, 'かな');
+  assert.equal((await key('F7')).commit, 'カナ');
   await type('watashihagakuseidesu');
   const sentence = await key(' ');
   const clause = sentence.candidates.indexOf('私は');

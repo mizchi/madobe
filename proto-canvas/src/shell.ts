@@ -194,6 +194,7 @@ export class Shell {
   private pendingTitles = new Map<AppId, string>();
   private focusedWin = 0;
   private preedit = '';
+  private preeditCursor?: number;
   private editor: { app: AppId; node: NodeId; text: TextEditor } | null = null;
   private selectingText = false;
   private editGeneration = 0;
@@ -749,7 +750,10 @@ export class Shell {
       return;
     }
     if (msg.t === 'ime-preedit') {
-      if (focus?.role === 'textbox') this.preedit = msg.text;
+      if (focus?.role === 'textbox') {
+        this.preedit = msg.text;
+        this.preeditCursor = msg.cursor !== undefined && msg.cursor >= 0 ? msg.cursor : undefined;
+      }
       this.onChange();
       return;
     }
@@ -1062,7 +1066,7 @@ export class Shell {
       if (settled && app !== dragging && w.app.onResize) gridFits(lo.root, content.h - lo.height, (node, cols, rows) => resizes.push({ w, node, cols, rows }));
       const focused = i === this.focusedWin;
       const edit = focused ? this.activeEditor() : null;
-      const pt = paint(lo.root, { focus: focused ? w.tree.focus : null, edit, preedit: focused ? this.preedit : '', ghosts: ghosts.get(app) ?? new Map() }, this.measure, content);
+      const pt = paint(lo.root, { focus: focused ? w.tree.focus : null, edit, preedit: focused ? this.preedit : '', preeditCursor: this.preeditCursor, ghosts: ghosts.get(app) ?? new Map() }, this.measure, content);
       const title = this.titleOf(app);
 
       const dim = app === dragging;

@@ -13,12 +13,15 @@ struct Update: Encodable {
     let handled: Bool
     let mode: String
     let preedit: String
+    let cursor: Int
     let candidates: [String]
     let selected: Int
     let commit: String
 }
 
 final class InputMethod {
+    private static let punctuation: [Character: Character] = [",": "、", ".": "。", "-": "ー", "[": "「", "]": "」"]
+    private static let romanPunctuation = Dictionary(uniqueKeysWithValues: punctuation.map { ($1, $0) })
     private var session: Int?
     private var japanese = true
     private var text = ComposingText()
@@ -27,6 +30,7 @@ final class InputMethod {
     private struct Choice {
         let label: String
         let candidate: Candidate?
+        let count: ComposingCount
     }
     private var candidates: [Choice] = []
     private var selected = 0
@@ -50,33 +54,57 @@ final class InputMethod {
 
     private func finishReading() {
         // A trailing n is still ambiguous until the user commits or converts.
-        if text.convertTarget.hasSuffix("n") { text.insertAtCursorPosition("n", inputStyle: .roman2kana) }
+        if text.convertTarget.hasSuffix("n") {
+            text.insertAtCursorPosition([.init(piece: .compositionSeparator, inputStyle: .roman2kana)])
+        }
     }
 
-    private func convert() {
+    private func convert(prefixLength: Int? = nil) {
         let engine = converter ?? KanaKanjiConverter.withDefaultDictionary()
         converter = engine
+        var target = text
+        if let prefixLength {
+            _ = target.moveCursorFromCursorPosition(count: prefixLength - target.convertTargetCursorPosition)
+            target = target.prefixToCursorPosition()
+        }
         var seen: Set<String> = []
         candidates = []
         selected = 0
-        for candidate in engine.requestCandidates(text, options: options).mainResults {
-            if candidate.inputable && !candidate.text.isEmpty && seen.insert(candidate.text).inserted {
-                candidates.append(Choice(label: candidate.text, candidate: candidate))
+        for candidate in engine.requestCandidates(target, options: options).mainResults {
+            guard candidate.inputable && !candidate.text.isEmpty else { continue }
+            if prefixLength != nil {
+                // An explicitly selected clause must be converted in full.
+                var rest = target
+                rest.prefixComplete(composingCount: candidate.composingCount)
+                if !rest.isEmpty { continue }
+            }
+            if seen.insert(candidate.text).inserted {
+                let count = prefixLength.map(ComposingCount.surfaceCount) ?? candidate.composingCount
+                candidates.append(Choice(label: candidate.text, candidate: candidate, count: count))
             }
             if candidates.count == 9 { break }
         }
-        if candidates.count < 9 && !seen.contains(text.convertTarget) {
-            candidates.append(Choice(label: text.convertTarget, candidate: nil))
+        if candidates.count < 9 && !seen.contains(target.convertTarget) {
+            candidates.append(Choice(label: target.convertTarget, candidate: nil, count: .surfaceCount(target.convertTarget.count)))
         }
     }
 
-    private var preview: String {
-        guard !candidates.isEmpty else { return text.convertTarget }
-        let choice = candidates[selected]
-        guard let candidate = choice.candidate else { return choice.label }
+    private var remaining: ComposingText {
+        guard !candidates.isEmpty else { return text }
         var rest = text
-        rest.prefixComplete(composingCount: candidate.composingCount)
-        return choice.label + rest.convertTarget
+        rest.prefixComplete(composingCount: candidates[selected].count)
+        return rest
+    }
+
+    private var preview: String {
+        candidates.isEmpty ? text.convertTarget : candidates[selected].label + remaining.convertTarget
+    }
+
+    private func resizeClause(by delta: Int) {
+        finishReading()
+        let length = text.convertTarget.count
+        let current = candidates.isEmpty ? length : length - remaining.convertTarget.count
+        convert(prefixLength: min(length, max(1, current + delta)))
     }
 
     private func accept() -> String {
@@ -87,17 +115,33 @@ final class InputMethod {
             return reading
         }
         let choice = candidates[selected]
-        if let candidate = choice.candidate {
-            text.prefixComplete(composingCount: candidate.composingCount)
-            if !text.isEmpty {
-                converter?.setCompletedData(candidate)
-                candidates = []
-                selected = 0
-                return choice.label
-            }
+        text.prefixComplete(composingCount: choice.count)
+        if text.isEmpty {
+            reset()
+        } else {
+            if let candidate = choice.candidate { converter?.setCompletedData(candidate) }
+            candidates = []
+            selected = 0
         }
-        reset()
         return choice.label
+    }
+
+    // Japanese IME function keys commit the reading or the actual typed Roman keys.
+    // A composition separator finalizes a trailing n without becoming a typed character.
+    private func commitScript(_ key: String) -> String {
+        defer { reset() }
+        if key == "F9" || key == "F10" {
+            let roman = String(text.input.compactMap { element -> Character? in
+                guard case let .character(c) = element.piece else { return nil }
+                return Self.romanPunctuation[c] ?? c
+            })
+            return key == "F9" ? roman.applyingTransform(.fullwidthToHalfwidth, reverse: true) ?? roman : roman
+        }
+        finishReading()
+        let kana = text.convertTarget
+        if key == "F6" { return kana }
+        let katakana = kana.applyingTransform(.hiraganaToKatakana, reverse: false) ?? kana
+        return key == "F8" ? katakana.applyingTransform(.fullwidthToHalfwidth, reverse: false) ?? katakana : katakana
     }
 
     func handle(_ event: Key) -> Update {
@@ -123,12 +167,17 @@ final class InputMethod {
             reset()
         case "Backspace" where !reading.isEmpty:
             text.deleteBackwardFromCursorPosition(count: 1)
+        case "ArrowLeft" where event.shift && !reading.isEmpty, "ArrowRight" where event.shift && !reading.isEmpty:
+            resizeClause(by: key == "ArrowLeft" ? -1 : 1)
+        case "F6", "F7", "F8", "F9", "F10":
+            if reading.isEmpty { handled = false }
+            else { commit = commitScript(key) }
         case "Enter" where !reading.isEmpty:
             commit = accept()
         case " " where !candidates.isEmpty, "ArrowDown" where !candidates.isEmpty, "ArrowUp" where !candidates.isEmpty:
             let step = key == "ArrowUp" || (key == " " && event.shift) ? -1 : 1
             selected = (selected + step + candidates.count) % candidates.count
-        case " " where !reading.isEmpty:
+        case " " where !reading.isEmpty, "ArrowDown" where !reading.isEmpty:
             finishReading()
             convert()
         case "1"..."9" where key.count == 1 && !candidates.isEmpty:
@@ -142,8 +191,7 @@ final class InputMethod {
                     commit = accept()
                 }
                 if japanese && key != " " {
-                    let punctuation = [",": "、", ".": "。", "-": "ー", "[": "「", "]": "」"]
-                    text.insertAtCursorPosition(punctuation[key] ?? key, inputStyle: .roman2kana)
+                    text.insertAtCursorPosition(String(Self.punctuation[Character(key)] ?? Character(key)), inputStyle: .roman2kana)
                 } else {
                     commit += key
                 }
@@ -151,8 +199,9 @@ final class InputMethod {
                 handled = false
             }
         }
+        let caret = candidates.isEmpty ? text.convertTarget.unicodeScalars.count : candidates[selected].label.unicodeScalars.count
         return Update(handled: handled, mode: japanese ? "kana" : "latin",
-                      preedit: preview, candidates: candidates.map(\.label), selected: selected, commit: commit)
+                      preedit: preview, cursor: caret, candidates: candidates.map(\.label), selected: selected, commit: commit)
     }
 }
 

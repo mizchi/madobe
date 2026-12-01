@@ -139,10 +139,16 @@ if (azookey) await step('azooKey で「日本語」を選んで確定し、取�
   await until(async () => !!(await state()).composition?.candidates.includes('東京'), '東京の候補');
   x('key', String((await state()).composition!.candidates.indexOf('東京') + 1));
   await until(async () => (await value()) === '東京かな', '選んだ範囲のみ置換');
+  x('type', 'gakkou');
+  x('key', 'F7');
+  await until(async () => (await value()) === '東京ガッコウかな', 'F7 でカタカナを挿入');
+  x('type', 'de');
+  x('key', 'F6');
+  await until(async () => (await value()) === '東京ガッコウでかな', '未確定中の F6 はひらがなで確定');
   x('type', 'mi');
   x('mousemove', ...at(r['todo/input']), 'click', '1');
   x('key', 'Return');
-  assert.equal(await value(), '東京かな', 'フォーカスを外した読みを破棄');
+  assert.equal(await value(), '東京ガッコウでかな', 'フォーカスを外した読みを破棄');
   x('key', 'alt+grave');
   await until(async () => (await state()).composition?.mode === 'latin', '英数モード');
   x('type', 'buy eggs!');
