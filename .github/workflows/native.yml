@@ -53,7 +53,7 @@ jobs:
         run: |
           mv "$SDL3_LIB" "$SDL3_LIB-build-only"
           mkdir -p "$RUNNER_TEMP/build-only" "$RUNNER_TEMP/配布物"
-          mv native/ime/.build/release/*.bundle "$RUNNER_TEMP/build-only/"
+          mv native/ime/.build "$RUNNER_TEMP/build-only/swift"
           ditto -x -k ../build/madobe-macos-arm64.zip "$RUNNER_TEMP/配布物"
           codesign --verify --deep --strict "$RUNNER_TEMP/配布物/Madobe.app"
           export MADOBE_EXECUTABLE="$RUNNER_TEMP/配布物/Madobe.app/Contents/MacOS/Madobe"
@@ -99,7 +99,7 @@ jobs:
         run: |
           mv "$SDL3_LIB" "$SDL3_LIB-build-only"
           mkdir -p "$RUNNER_TEMP/build-only" "$RUNNER_TEMP/配布物"
-          mv native/ime/.build/release/*.resources "$RUNNER_TEMP/build-only/"
+          mv native/ime/.build "$RUNNER_TEMP/build-only/swift"
           tar -xzf ../build/madobe-linux-x86_64.tar.gz -C "$RUNNER_TEMP/配布物"
           export MADOBE_EXECUTABLE="$RUNNER_TEMP/配布物/madobe/madobe"
           pnpm e2e:native

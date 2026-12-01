@@ -21,7 +21,7 @@ if __name__ == "__main__":
     app = bundle / "app"
     notices = bundle / "licenses"
     stage_scripts(app, notices, "jco-node-fs-linux-x64-gnu")
-    stage_runtime(app, notices, bundle / "libexec/node", args.swift_build, ".resources")
+    stage_runtime(app, notices, bundle / "libexec/node", args.swift_build)
     stage_notices(notices, args.swift_build)
     swift = json.loads(subprocess.check_output(["swift", "-print-target-info"]))
     toolchain = Path(swift["paths"]["runtimeResourcePath"]).parents[1]

@@ -36,7 +36,7 @@ if __name__ == "__main__":
     (contents / "MacOS").mkdir(parents=True)
     swift_build = desktop / "native/ime/.build"
     stage_scripts(app, notices, "jco-node-fs-darwin-arm64")
-    stage_runtime(app, notices, contents / "Helpers/node", swift_build, ".bundle")
+    stage_runtime(app, notices, contents / "Helpers/node", swift_build)
     stage_notices(notices, swift_build)
     install_sdl()
     run("clang", "-Os", desktop / "native/macos/launcher.c", "-o", contents / "MacOS/Madobe")

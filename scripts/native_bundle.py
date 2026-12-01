@@ -43,7 +43,7 @@ def stage_scripts(app, notices, native_fs):
     shutil.copytree(desktop / "www/packages", app / "www/packages")
 
 
-def stage_runtime(app, notices, node_target, swift_build, resource_suffix):
+def stage_runtime(app, notices, node_target, swift_build):
     node = Path(subprocess.check_output(["node", "-p", "process.execPath"], text=True).strip())
     copy(node, node_target)
     copy(node.parent.parent / "LICENSE", notices / "Node/LICENSE")
@@ -51,7 +51,8 @@ def stage_runtime(app, notices, node_target, swift_build, resource_suffix):
     swift = swift_build / "release"
     target = app / "native/ime/.build/release"
     copy(swift / "madobe-ime", target / "madobe-ime")
-    resources = sorted(swift.glob("*" + resource_suffix))
+    # SwiftPM's native Linux build emits .resources, Swift Build emits .bundle.
+    resources = sorted(path for path in swift.iterdir() if path.is_dir() and path.suffix in (".bundle", ".resources"))
     if not any("DefaultDictionary" in path.name for path in resources):
         raise SystemExit("Missing SwiftPM conversion dictionary")
     for path in resources:
