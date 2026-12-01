@@ -10,6 +10,7 @@ on:
   workflow_call:
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
@@ -22,7 +23,20 @@ jobs:
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
-      - name: Inspect the GUI session and its input sources
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Test the distributed app using Quartz keyboard and mouse events
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: proto-canvas
         run: |
-          clang -Wall -Werror -fobjc-arc -framework AppKit -framework Carbon .github/scripts/mac-input-probe.m -o "$RUNNER_TEMP/mac-input"
-          "$RUNNER_TEMP/mac-input"
+          gh run download 46714656921 -n madobe-macos-arm64 -D "$RUNNER_TEMP/package"
+          ditto -x -k "$RUNNER_TEMP/package/madobe-macos-arm64.zip" "$RUNNER_TEMP/配布物"
+          export MADOBE_EXECUTABLE="$RUNNER_TEMP/配布物/Madobe.app/Contents/MacOS/Madobe"
+          export MADOBE_MAC_INPUT_DRIVER="$RUNNER_TEMP/mac-input"
+          clang -Wall -Werror -fobjc-arc -framework AppKit -framework Carbon e2e/macos-input.m -o "$MADOBE_MAC_INPUT_DRIVER"
+          npm install --global pnpm@10.4.1
+          pnpm install --frozen-lockfile
+          pnpm build:packages
+          pnpm e2e:native --macos-keyboard

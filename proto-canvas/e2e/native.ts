@@ -3,7 +3,7 @@
 // GPU はこの環境では lavapipe (ソフトウェアの Vulkan)。MCP のクライアントから AI としてつなぎ、人の承認はホストのパネルで行う。
 // 使い方: native/build.sh で描画プロセスを作ってから  node e2e/native.ts [--shots]
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -422,5 +422,48 @@ if (process.argv.includes('--macos-window')) await step('macOS SDL3 の窓で Me
     await win.stop();
   }
 });
+if (process.argv.includes('--macos-keyboard')) {
+  const driver = process.env.MADOBE_MAC_INPUT_DRIVER!;
+  const input = (...args: string[]) => execFileSync(driver, args, { encoding: 'utf8', timeout: 10000 }).trim();
+  const original = input('current');
+  try {
+    for (const backend of ['azookey', 'system']) await step(`macOS のキーとマウスから ${backend} で日本語を確定する`, async () => {
+      const win = await startHost(['--fresh', '--ime', backend], path.join(tmp, 'keys-' + backend + '.json'), true);
+      try {
+        const pid = execFileSync('pgrep', ['-P', String(win.p.pid), '-x', 'renderer'], { encoding: 'utf8' }).trim();
+        assert.match(pid, /^\d+$/);
+        const notes = (await win.rects())['notes/input'];
+        input('click', pid, String(win.ready.h), String(notes.x + notes.w / 2), String(notes.y + notes.h / 2));
+        const waitFor = async (match: (s: State) => boolean, message: string) => {
+          let state = await win.state();
+          for (let i = 0; i < 60 && !match(state); i++) {
+            await new Promise(r => setTimeout(r, 100));
+            state = await win.state();
+          }
+          assert.ok(match(state), message + ': ' + JSON.stringify(state.texts.slice(-20)));
+        };
+        await waitFor(s => s.ime === 'ime-enable', 'Notes にフォーカス');
+        input('select', backend === 'system' ? 'com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese' : 'com.apple.keylayout.US');
+        const value = async () => {
+          const { tree } = await win.cmd({ t: 'tree', app: 'notes' }) as { tree: { nodes: { id: string; value?: string }[] }[] };
+          return tree[0].nodes.find(n => n.id === 'input')?.value;
+        };
+        input('keys', pid, '45', '34', '4', '31', '45', '5', '31'); // nihongo
+        await waitFor(s => s.texts.includes('にほんご') || s.texts.includes('日本語'), '未確定の入力');
+        assert.equal(await value(), '');
+        input('keys', pid, '49'); // Space
+        await waitFor(s => s.texts.includes('日本語'), '「日本語」へ変換');
+        assert.equal(await value(), '');
+        input('keys', pid, '36'); // Return
+        for (let i = 0; i < 60 && await value() !== '日本語'; i++) await new Promise(r => setTimeout(r, 100));
+        assert.equal(await value(), '日本語');
+      } finally {
+        await win.stop();
+      }
+    });
+  } finally {
+    input('select', original);
+  }
+}
 console.log(failures ? `${failures} failed` : 'all passed');
 process.exit(failures ? 1 : 0);
