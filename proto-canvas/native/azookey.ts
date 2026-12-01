@@ -1,0 +1,71 @@
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { createInterface } from 'node:readline';
+import type { DrawOp, Measure, Rect } from '../src/protocol.ts';
+
+export interface ImeUpdate {
+  handled: boolean;
+  mode: 'kana' | 'latin';
+  preedit: string;
+  candidates: string[];
+  selected: number;
+  commit: string;
+}
+
+/** The host orders keyboard events before calling key(), so at most one response is outstanding. */
+export async function openAzookey(path: string) {
+  const child = spawn(path, [], { stdio: ['pipe', 'pipe', 'inherit'] });
+  await once(child, 'spawn');
+  let pending: { resolve: (value: ImeUpdate) => void; reject: (error: Error) => void } | undefined;
+  let failure: Error | undefined;
+  function fail(error: Error) {
+    failure = error;
+    pending?.reject(error);
+    pending = undefined;
+  }
+  child.stdin.on('error', fail);
+  child.on('error', fail);
+  child.on('exit', (code, signal) => fail(new Error(`madobe-ime が終了しました (${signal ?? code})`)));
+  createInterface({ input: child.stdout }).on('line', (line) => {
+    try {
+      const value = JSON.parse(line) as ImeUpdate;
+      if (typeof value.preedit !== 'string' || typeof value.commit !== 'string' || !Array.isArray(value.candidates)) throw new Error('madobe-ime の応答を読めません');
+      pending?.resolve(value);
+      pending = undefined;
+    } catch (e) {
+      fail(e as Error);
+    }
+  });
+  return {
+    key(session: number, key: string, shift: boolean): Promise<ImeUpdate> {
+      return new Promise((resolve, reject) => {
+        if (failure) return reject(failure);
+        if (pending) return reject(new Error('madobe-ime is processing another key'));
+        pending = { resolve, reject };
+        child.stdin.write(JSON.stringify({ session, key, shift }) + '\n');
+      });
+    },
+    close: () => child.kill(),
+  };
+}
+
+/** Anchor the candidate list to the caret and keep it inside the desktop. */
+export function candidateOps(state: ImeUpdate | null, caret: Rect, width: number, height: number, measure: Measure): DrawOp[] {
+  if (!state?.candidates.length) return [];
+  const rows = state.candidates.map((candidate, i) => `${i + 1}  ${candidate}`);
+  const w = Math.min(width, Math.max(100, ...rows.map(s => measure(s, 14, 400) + 20)));
+  const h = 8 + 22 * rows.length;
+  const x = Math.max(0, Math.min(caret.x, width - w));
+  const y = caret.y + caret.h + h <= height ? caret.y + caret.h : Math.max(0, caret.y - h);
+  const ops: DrawOp[] = [
+    ['rect', { x, y, w, h, radius: 4, fill: 'surface', stroke: 'border', lineWidth: 1 }],
+    ['clip', { x, y, w, h }],
+  ];
+  rows.forEach((str, i) => {
+    const top = y + 4 + 22 * i;
+    if (i === state.selected) ops.push(['rect', { x: x + 2, y: top, w: w - 4, h: 22, fill: 'accent' }]);
+    ops.push(['text', { x: x + 8, y: top + 15, str, size: 14, weight: 400, color: i === state.selected ? 'accentText' : 'text' }]);
+  });
+  ops.push(['pop']);
+  return ops;
+}

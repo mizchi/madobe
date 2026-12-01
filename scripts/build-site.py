@@ -46,6 +46,7 @@ if __name__ == "__main__":
                 copy(source, site / "licenses" / name / source.name)
     copy(modules / "coi-serviceworker/coi-serviceworker.js", site / "coi-serviceworker.js")
     copy(modules / "coi-serviceworker/LICENSE", site / "licenses/coi-serviceworker/LICENSE")
+    copy(desktop / "node_modules/ghostty-web/LICENSE", site / "licenses/ghostty-web/LICENSE")
     font_license = Path(os.environ.get("IPAEX_LICENSE", "/usr/share/doc/fonts-ipaexfont-gothic/copyright"))
     copy(font_license, site / "licenses/ipaexfont/copyright")
     page(desktop / "www/index.html", site / "index.html", "./coi-serviceworker.js")

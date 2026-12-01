@@ -118,7 +118,8 @@ export type RendererEvent =
   | { t: 'move'; x: number; y: number }
   | { t: 'up' }
   | { t: 'wheel'; x: number; y: number; dy: number }
-  | { t: 'key'; code: string; key: string; alt: boolean; shift: boolean }
+  | { t: 'key'; code: string; key: string; alt: boolean; shift: boolean; ctrl?: boolean; meta?: boolean }
+  | { t: 'blur' }
   | { t: 'text'; text: string }
   | { t: 'preedit'; text: string }
   | { t: 'frame'; n: number; ms: number; skipped?: boolean }

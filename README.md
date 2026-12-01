@@ -4,6 +4,8 @@ Madobe は、人と AI エージェントが一緒に使うタイル型デスク
 
 [公開デモ](https://mizchi.github.io/madobe/) · [Odin/WebGPU で試す](https://mizchi.github.io/madobe/?backend=odin-gpu&font=fonts/ipaexg.ttf) · [開発ロードマップ](./ROADMAP.md)
 
+ネイティブ版の日本語入力は、起動時に OS 標準の IME（`--ime system`）と azooKey の辞書を使うアプリ内 IME（`--ime azookey`）から選べる。[ビルドと操作方法](./proto-canvas/README.md#ネイティブの日本語入力)
+
 初めて試すなら、Node.js 24 以降と pnpm を用意し、リポジトリ直下から次のコマンドでブラウザ版を起動する。
 
 ```sh

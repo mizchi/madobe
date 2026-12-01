@@ -33,6 +33,8 @@
     "e2e:workspace": "node e2e/workspace.cjs",
     "e2e:notices": "node e2e/notices.cjs",
     "build:native": "native/build.sh",
+    "build:ime": "swift build --package-path native/ime -c release --product madobe-ime",
+    "test:ime": "node --test native/ime/ime.test.ts",
     "native": "node native/host.ts",
     "e2e:native": "node e2e/native.ts",
     "e2e:native-window": "node e2e/native-window.ts",

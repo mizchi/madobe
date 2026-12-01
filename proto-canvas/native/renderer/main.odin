@@ -340,18 +340,24 @@ code_name :: proc(sc: sdl.Scancode) -> string {
 		return "PageDown"
 	case .F6:
 		return "F6"
+	case .GRAVE:
+		return "Backquote"
+	case .LANG1:
+		return "KanaMode"
+	case .LANG2:
+		return "Alphanumeric"
 	}
 	return ""
 }
 
-/// KeyboardEvent.key に当たる名前 (文字のキーは文字入力 (text) で届くので、特別なキーだけ)
-key_name :: proc(code: string) -> string {
+/// 文字キーは使用中の配列と Shift を反映する (物理位置は code で別に送る)。
+key_name :: proc(code: string, sc: sdl.Scancode, mods: sdl.Keymod) -> string {
 	switch code {
-	case "Enter", "Escape", "Backspace", "Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "PageUp", "PageDown", "F6":
+	case "Enter", "Escape", "Backspace", "Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "PageUp", "PageDown", "F6", "KanaMode", "Alphanumeric":
 		return code
-	case "Space":
-		return " "
 	}
+	key := u32(sdl.GetKeyFromScancode(sc, mods, false))
+	if key >= 32 && key != 127 && key <= 0x10ffff do return fmt.tprintf("%c", rune(key))
 	return ""
 }
 
@@ -404,6 +410,8 @@ handle_event :: proc(ev: ^sdl.Event) {
 		quit = true
 	case .WINDOW_RESIZED, .WINDOW_PIXEL_SIZE_CHANGED, .WINDOW_DISPLAY_SCALE_CHANGED:
 		resize_to_window()
+	case .WINDOW_FOCUS_LOST:
+		emit(`{"t":"blur"}`)
 	case .MOUSE_BUTTON_DOWN:
 		if ev.button.button == 1 do emit(fmt.tprintf(`{{"t":"down","x":%.2f,"y":%.2f,"clicks":%d}}`, ev.button.x, ev.button.y, ev.button.clicks))
 	case .MOUSE_BUTTON_UP:
@@ -415,10 +423,13 @@ handle_event :: proc(ev: ^sdl.Event) {
 		emit(fmt.tprintf(`{{"t":"wheel","x":%.2f,"y":%.2f,"dy":%.2f}}`, ev.wheel.mouse_x, ev.wheel.mouse_y, -ev.wheel.y * 40))
 	case .KEY_DOWN:
 		code := code_name(ev.key.scancode)
-		if code == "" do return
+		key := key_name(code, ev.key.scancode, ev.key.mod)
+		if code == "" && key == "" do return
 		alt := .LALT in ev.key.mod || .RALT in ev.key.mod
 		shift := .LSHIFT in ev.key.mod || .RSHIFT in ev.key.mod
-		emit(fmt.tprintf(`{{"t":"key","code":%s,"key":%s,"alt":%v,"shift":%v}}`, json_str(code), json_str(key_name(code)), alt, shift))
+		ctrl := .LCTRL in ev.key.mod || .RCTRL in ev.key.mod
+		meta := .LGUI in ev.key.mod || .RGUI in ev.key.mod
+		emit(fmt.tprintf(`{{"t":"key","code":%s,"key":%s,"alt":%v,"shift":%v,"ctrl":%v,"meta":%v}}`, json_str(code), json_str(key), alt, shift, ctrl, meta))
 	case .TEXT_INPUT:
 		emit(fmt.tprintf(`{{"t":"text","text":%s}}`, json_str(string(ev.text.text))))
 	case .TEXT_EDITING:

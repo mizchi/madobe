@@ -31,6 +31,10 @@ try {
   await page.goto(url.href);
   const launch = page.locator('[data-launch="linux"]');
   await launch.waitFor();
+  assert.equal(await page.evaluate(() => crossOriginIsolated), true, "Linux requires cross-origin isolation");
+  if (url.searchParams.get("backend") === "odin-gpu") {
+    await page.waitForFunction(() => window.gpuInstances?.() > 0);
+  }
   assert.equal(archives.length, 0, "Linux must be loaded on demand");
   const iframe = page.locator("iframe.linux-surface");
   const linux = page.frameLocator("iframe.linux-surface");

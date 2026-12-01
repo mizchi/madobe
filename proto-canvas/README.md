@@ -130,6 +130,23 @@ pnpm e2e:native-a11y     # AT-SPI (Linux のスクリーンリーダーの口) �
 
 右のパネルには、agent が人のワークスペースに持ち込みたい変更がキーごとに並ぶ。「変更前」「変更後」で保存値を確認し、「人のワークスペースに書く」か「却下」を選ぶ。長い値はホイール、または F6 でパネルに移って Page Up / Page Down で読める。Tab でボタンを選び、Enter で確定する。
 
+#### ネイティブの日本語入力
+
+`--ime system`（既定）は SDL3 経由で OS の入力メソッドを使う。`--ime azookey` は Madobe の入力欄でローマ字をかなにし、azooKey の同梱辞書でかな漢字変換する。初回ビルドで依存と辞書を取得し、入力時の変換はローカルで完結する。追加ビルドには Swift 6.2.3 を使う。
+
+```sh
+# proto-canvas/ で、上記のネイティブ描画プロセスをビルドしてから実行する
+pnpm build:ime
+pnpm native --ime azookey
+pnpm native --ime system
+```
+
+Notes の入力欄に `nihongo` と打つと「にほんご」が未確定で表示される。Space で変換し、Space / ↓ で次の候補、Shift+Space / ↑ で前の候補に移る。Enter は表示中の候補または読みを確定し、数字 1〜9 はその番号の候補を確定する。Esc は候補から読みへ戻り、もう一度押すと入力を取り消す。Alt+`Backquote` または JIS キーボードの「かな」「英数」で入力モードを切り替えられる。
+
+変換には macOS 版 azooKey と同じ Swift ライブラリを使い、Madobe 側が候補の表示、キー操作、フォーカスを担当する。候補を選んでいるあいだの文字はアプリに保存されない。[azooKey for macOS](https://github.com/azooKey/azooKey-Desktop) · [変換エンジン](https://github.com/azooKey/AzooKeyKanaKanjiConverter/tree/v0.11.2)
+
+`pnpm test:ime` は実辞書で変換・確定・取消を確認する。`pnpm e2e:native-window --azookey` は Linux の X11 上で実際のキー入力と Notes の保存値を照合する。
+
 ### AI (MCP クライアント) からつなぐ
 
 ```sh

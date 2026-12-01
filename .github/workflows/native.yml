@@ -1,0 +1,73 @@
+name: Native desktop
+
+on:
+  push:
+    branches: [main]
+    paths: ['proto-canvas/**', '.github/workflows/native.yml', '.github/scripts/**']
+  pull_request:
+    paths: ['proto-canvas/**', '.github/workflows/native.yml', '.github/scripts/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos-ime:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build the converter and test its dictionary on macOS
+        working-directory: proto-canvas
+        run: |
+          swift --version
+          swift build --package-path native/ime -c release --only-use-versions-from-resolved-file
+          npm run test:ime
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install the native build and window-test tools
+        run: |
+          npm install --global pnpm@10.4.1
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends fonts-ipaexfont-gothic xvfb xdotool imagemagick mesa-vulkan-drivers libvulkan-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxkbcommon-dev libxss-dev libxtst-dev ninja-build
+          bash .github/scripts/install-odin-linux.sh
+          echo "VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)" >> "$GITHUB_ENV"
+      - name: Build SDL3 and the Odin native libraries
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fL --retry 3 -o SDL3.tar.gz https://github.com/libsdl-org/SDL/releases/download/release-3.2.22/SDL3-3.2.22.tar.gz
+          echo "f29d00cbcee273c0a54f3f32f86bf5c595e8823a96b1d92a145aac40571ebfcc  SDL3.tar.gz" | sha256sum --check
+          tar -xf SDL3.tar.gz
+          cmake -S SDL3-3.2.22 -B sdl-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSDL_WAYLAND=OFF -DSDL_TEST_LIBRARY=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF
+          cmake --build sdl-build
+          echo "SDL3_LIB=$RUNNER_TEMP/sdl-build" >> "$GITHUB_ENV"
+          curl -fL --retry 3 -o wgpu.zip https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip
+          echo "95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a  wgpu.zip" | sha256sum --check
+          unzip -q -o wgpu.zip -d "$RUNNER_TEMP/odin/vendor/wgpu/lib/wgpu-linux-x86_64-release"
+          cd "$RUNNER_TEMP/odin/vendor/stb/src"
+          sh build_stb.sh
+      - name: Test the dictionary, software GPU and both native input methods
+        working-directory: proto-canvas
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          pnpm fonts
+          pnpm build:native
+          swift --version
+          swift build --package-path native/ime -c release --only-use-versions-from-resolved-file
+          pnpm test:ime
+          pnpm e2e:native
+          pnpm e2e:native-window
+          pnpm e2e:native-window --azookey

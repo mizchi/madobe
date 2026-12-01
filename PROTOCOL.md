@@ -178,7 +178,7 @@ Wayland の `text-input-v3` を手本にした最小の形。
 | backend | 窓 / 描画 | IME の委譲先 | テキスト | OS a11y へ出すには |
 |---|---|---|---|---|
 | **Canvas (TS)** | `<canvas>` 2D | 隠し `<textarea>` を caret 位置に置く (全ブラウザで動く)。EditContext は Chromium 限定の拡張 | `measureText` / `fillText` | ARIA 付きの不可視 DOM を並べる (Flutter web 方式) |
-| **Odin + SDL3** | SDL3 renderer か自前ラスタ | SDL の text input (`SDL_StartTextInput`, `TEXT_EDITING` / `TEXT_INPUT` イベント, `SDL_SetTextInputArea`) | SDL3_ttf か stb_truetype | accesskit-c を FFI で (後回し) |
+| **Odin + SDL3** | SDL3 の窓と wgpu-native | `--ime system` は SDL の text input、`--ime azookey` は配列と修飾キーを反映したキーからローカルの辞書で読みと候補を作る。どちらも同じ P5 で確定する | stb_truetype | Linux の AT-SPI に意味ツリーと候補の選択を伝える |
 | **wgpu** | winit + wgpu | winit の `Ime` イベント (`Preedit` / `Commit`) と `set_ime_cursor_area` | cosmic-text / glyphon / parley | `accesskit_winit` |
 | **gpui** | gpui に任せる (P4a で渡す) | gpui の InputHandler | gpui 内蔵 | AccessKit 統合 (fork では実装済み。上流の状況は要確認) |
 

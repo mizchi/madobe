@@ -668,8 +668,16 @@ export class Shell {
     return this.applyLayout({ type: 'restore', app }, by);
   }
 
+  /** The live text target can change between frames, including while an IME request is pending. */
+  textTarget(): { app: AppId; node: NodeId } | null {
+    const w = this.wins[this.focusedWin];
+    const node = w?.tree.focus;
+    return node && w.tree.get(node)?.role === 'textbox' ? { app: w.app.id, node } : null;
+  }
+
   input(msg: ImeFromHost): void {
     const w = this.wins[this.focusedWin];
+    if (!w) return;
     const focus = w.tree.focus ? w.tree.get(w.tree.focus) : undefined;
     const app = w.app.id;
     if (msg.t === 'ime-preedit') {

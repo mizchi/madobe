@@ -13,6 +13,7 @@ import { THEMES } from '../src/theme.ts';
 
 const root = path.join(import.meta.dirname, '..');
 const shots = process.argv.includes('--shots');
+const azookey = process.argv.includes('--azookey');
 const tmp = mkdtempSync(path.join(tmpdir(), 'native-win-'));
 const display = `:${90 + Math.floor(Math.random() * 9)}`;
 const env = { ...process.env, DISPLAY: display, VK_ICD_FILENAMES: process.env.VK_ICD_FILENAMES ?? '/opt/lavapipe/lvp_icd.json', SDL_VIDEO_DRIVER: 'x11' };
@@ -33,7 +34,8 @@ async function step(name: string, fn: () => Promise<void>) {
 const xvfb = spawn('Xvfb', [display, '-screen', '0', '1600x900x24', '-nolisten', 'tcp'], { stdio: 'ignore' });
 await sleep(800);
 
-const host = spawn(process.execPath, [path.join(root, 'native', 'host.ts'), '--control', '--fresh', '--kv', path.join(tmp, 'kv.json')], { env, stdio: ['pipe', 'pipe', 'pipe'] }) as ChildProcessWithoutNullStreams;
+const host = spawn(process.execPath, [path.join(root, 'native', 'host.ts'), '--control', '--fresh', '--kv', path.join(tmp, 'kv.json'),
+  ...(azookey ? ['--ime=azookey'] : [])], { env, stdio: ['pipe', 'pipe', 'pipe'] }) as ChildProcessWithoutNullStreams;
 const stderr: string[] = [];
 host.stderr.on('data', (d) => stderr.push(String(d)));
 const replies = new Map<number, (v: Record<string, unknown>) => void>();
@@ -55,7 +57,8 @@ const cmd = (c: Record<string, unknown>) =>
     });
     host.stdin.write(`${JSON.stringify({ ...c, id })}\n`);
   });
-const state = () => cmd({ t: 'state' }) as Promise<{ workspace: number; panelScroll: number; size: { w: number; h: number }; texts: string[]; ime: string }>;
+const state = () => cmd({ t: 'state' }) as Promise<{ workspace: number; panelScroll: number; size: { w: number; h: number }; texts: string[]; ime: string;
+  imeBackend: string; composition: { preedit: string; candidates: string[]; selected: number; mode: string } | null }>;
 const rects = async () => ((await cmd({ t: 'rects' })) as { rects: Record<string, { x: number; y: number; w: number; h: number }> }).rects;
 const tree = async (app: string) => ((await cmd({ t: 'tree', app })) as { tree: { nodes: { id: string; checked?: boolean; value?: string }[] }[] }).tree[0].nodes;
 /** 入力が描画プロセス → ホストへ届き、描き終わるまで待つ */
@@ -104,7 +107,40 @@ await step('マウス: X11 のクリックが SDL3 → ホスト → shell の�
   await until(async () => (await tree('todo')).find((n) => n.id === 'i1')!.checked === true, 'i1 が完了');
 });
 
-await step('キーボード: 入力欄を押すと SDL3 の文字入力が始まり、打った文字が入る', async () => {
+if (azookey) await step('azooKey で「日本語」を選んで確定し、取消・フォーカス移動・英数入力を試す', async () => {
+  const r = await rects();
+  const value = async () => (await tree('notes')).find(n => n.id === 'input')?.value;
+  x('mousemove', ...at(r['notes/input']), 'click', '1');
+  assert.equal((await state()).imeBackend, 'azookey');
+  x('type', '--delay', '5', 'nihongo');
+  await until(async () => (await state()).composition?.preedit === 'にほんご', 'ローマ字の読み');
+  assert.equal(await value(), '', '確定するまではアプリに渡さない');
+  x('key', 'space');
+  await until(async () => !!(await state()).composition?.candidates.includes('日本語'), '辞書の候補');
+  const before = (await state()).composition!;
+  assert.ok((await state()).texts.includes(`${before.candidates.indexOf('日本語') + 1}  日本語`));
+  x('key', 'Down');
+  await until(async () => (await state()).composition?.selected === 1, '次の候補');
+  x('key', 'Escape');
+  await until(async () => (await state()).composition?.preedit === 'にほんご', '読みへ戻る');
+  x('key', 'space', String(before.candidates.indexOf('日本語') + 1));
+  await until(async () => (await value()) === '日本語', '番号で確定');
+  x('type', 'ka');
+  x('key', 'BackSpace');
+  await until(async () => (await state()).composition?.preedit === '', '未確定のかなを削除');
+  x('type', 'kana');
+  x('key', 'Return');
+  await until(async () => (await value()) === '日本語かな', 'Enter で読みを確定');
+  x('type', 'mi');
+  x('mousemove', ...at(r['todo/input']), 'click', '1');
+  x('key', 'Return');
+  assert.equal(await value(), '日本語かな', 'フォーカスを外した読みを破棄');
+  x('key', 'alt+grave');
+  await until(async () => (await state()).composition?.mode === 'latin', '英数モード');
+  x('type', 'buy eggs!');
+  await until(async () => (await tree('todo')).find(n => n.id === 'input')?.value === 'buy eggs!', '英数を直接入力');
+});
+else await step('キーボード: 入力欄を押すと SDL3 の文字入力が始まり、打った文字が入る', async () => {
   const r = await rects();
   x('mousemove', ...at(r['todo/input']), 'click', '1');
   await until(async () => (await state()).ime === 'ime-enable', 'IME が有効');

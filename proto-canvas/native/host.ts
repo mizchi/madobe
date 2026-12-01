@@ -29,6 +29,8 @@ import type { Shell, Step } from '../src/shell.ts';
 import { THEMES } from '../src/theme.ts';
 import type { ThemeName } from '../src/theme.ts';
 import type { AppManifest } from '../src/platform/types.ts';
+import { candidateOps, openAzookey } from './azookey.ts';
+import type { ImeUpdate } from './azookey.ts';
 import { fileKeyValue } from './kv.ts';
 import { nativeRunner, readNativePackage } from './packages.ts';
 import { PANEL_W, drawPanel } from './panel.ts';
@@ -63,6 +65,21 @@ const kvPath = opt('--kv') ?? join(process.env.XDG_DATA_HOME ?? join(homedir(), 
 const fontPath = opt('--font') ?? here('../www/fonts/ipaexg.ttf');
 const rendererPath = opt('--renderer') ?? here('./bin/renderer');
 const log = (...a: unknown[]) => console.error('[host]', ...a);
+const imeArg = argv.find(a => a === '--ime' || a.startsWith('--ime='));
+const imeBackend = imeArg === '--ime' ? opt('--ime') : imeArg?.slice('--ime='.length) ?? 'system';
+if (imeBackend !== 'system' && imeBackend !== 'azookey') {
+  log('IME を --ime system または --ime azookey で指定してください');
+  process.exit(2);
+}
+let appIme: Awaited<ReturnType<typeof openAzookey>> | null = null;
+if (imeBackend === 'azookey') {
+  try {
+    appIme = await openAzookey(here('./ime/.build/release/madobe-ime'));
+  } catch (e) {
+    log(`azooKey を起動できません。pnpm build:ime でビルドしてください (${(e as Error).message})`);
+    process.exit(1);
+  }
+}
 /** --control のときの応答 (標準出力の JSON Lines) */
 const reply = (v: unknown) => control && process.stdout.write(`${JSON.stringify(v)}\n`);
 
@@ -126,6 +143,7 @@ const colors = THEMES[theme];
 let shell: Shell = platform.shell;
 let workspace: 1 | 2 = 1;
 const switchWorkspace = (n: number) => {
+  resetComposition();
   workspace = n === 2 ? 2 : 1;
   shell = workspace === 1 ? platform.shell : platform.agentShell;
   schedule();
@@ -199,6 +217,32 @@ const PRESS_DELAY_MS = 500;
 const buttonKey = (b: PanelButton) => `${b.action}@${b.rect.x},${b.rect.y}`;
 /** パネルのキーボードのフォーカス (ボタンの action。null ならデスクトップ)。並びが変わっても同じボタンに留まる */
 let panelFocus: string | null = null;
+let inputSession = 0;
+let textOwner = '';
+let composition: ImeUpdate | null = null;
+let inputMode = 'kana';
+// Field identity includes the workspace and app instance. The check after
+// awaiting the converter also covers focus changes initiated by the desktop.
+function activeTarget() {
+  const target = panelFocus === null ? shell.textTarget() : null;
+  return target ? JSON.stringify([workspace, target.app, target.node]) : '';
+}
+function resetComposition() {
+  if (!appIme) return;
+  inputSession++;
+  textOwner = '';
+  const hadPreedit = !!composition?.preedit;
+  composition = null;
+  if (hadPreedit) shell.input({ t: 'ime-preedit', text: '' });
+}
+function syncTextTarget() {
+  const target = activeTarget();
+  if (textOwner !== target) {
+    resetComposition();
+    textOwner = target;
+  }
+  return target;
+}
 let panelScroll = 0;
 // ホイールや Page Up / Down で本文を読んでいる間は、フォーカス中のボタンへ引き戻さない。
 let followPanelFocus = true;
@@ -239,6 +283,7 @@ function render() {
   const pw = panelWidth();
   const sw = size.w - pw;
   const now = performance.now();
+  if (appIme) syncTextTarget();
   const f = shell.frame(sw, size.h, now);
   (shell === platform.shell ? platform.agentShell : platform.shell).setSize(sw, size.h);
   const sv = platform.services;
@@ -248,7 +293,7 @@ function render() {
     prompts: sv.prompts.filter((p) => p.status === 'pending').map((p) => ({ id: p.id, text: `${p.appTitle} が ${capLabel(p.capability)} の許可を求めている` })),
     intents: sv.intents.filter((i) => i.status === 'pending').map((i) => ({ id: i.id, text: `${i.fromTitle} が ${i.toTitle} に頼んでいる: ${i.summary}` })),
     proposals: platform.shell.proposals.filter((p) => p.status === 'pending').map((p) => ({ id: p.id, intent: p.intent, steps: p.steps.map(describeStep), sensitive: p.sensitive })),
-    status: [mcpStatus, `${theme === 'dark' ? 'ダーク' : 'ライト'}・${size.scale}x`].filter(Boolean),
+    status: [mcpStatus, appIme ? `azooKey・${inputMode === 'kana' ? 'かな' : '英数'}` : '', `${theme === 'dark' ? 'ダーク' : 'ライト'}・${size.scale}x`].filter(Boolean),
   };
   let panel = drawPanel(st, sw, size.h, measure, panelFocus, panelScroll);
   // フォーカスしたボタン (答えられて消えたら外す。ほかのボタンへは移さない)
@@ -264,13 +309,14 @@ function render() {
   }
   sentButtons = panel.buttons;
   lastOps = [...f.ops, ...panel.ops];
+  if (composition && f.ime.t === 'ime-enable') lastOps.push(...candidateOps(composition, f.ime.caret, sw, size.h, measure));
   inflight = true;
   const body = encodeFrame(lastOps, colors);
   hostMs = performance.now() - now;
   send(MSG.frame, body);
   // IME とカーソルは変わったときだけ送る
   const imeKey = (i: ImeToHost) => (i.t === 'ime-enable' ? `${i.node}/${i.caret.x}/${i.caret.y}/${i.caret.h}` : '');
-  if (imeKey(f.ime) !== imeKey(ime)) send(MSG.ime, f.ime.t === 'ime-enable' ? encodeIme(true, { ...f.ime.caret, w: f.ime.caret.w ?? 2 }) : encodeIme(false));
+  if (!appIme && imeKey(f.ime) !== imeKey(ime)) send(MSG.ime, f.ime.t === 'ime-enable' ? encodeIme(true, { ...f.ime.caret, w: f.ime.caret.w ?? 2 }) : encodeIme(false));
   ime = f.ime;
   if (f.cursor !== cursor) send(MSG.cursor, new Uint8Array([CURSOR[f.cursor] ?? 0]));
   cursor = f.cursor;
@@ -366,11 +412,12 @@ function press(action: string) {
   schedule();
 }
 
-function onInput(e: RendererEvent) {
+async function onInput(e: RendererEvent) {
   const pw = panelWidth();
   const inPanel = (x: number) => pw > 0 && x >= size.w - pw;
   switch (e.t) {
     case 'down':
+      resetComposition();
       pointerInPanel = inPanel(e.x);
       if (pointerInPanel) {
         const b = presented.find((b) => b.visible && e.x >= b.rect.x && e.x < b.rect.x + b.rect.w && e.y >= b.rect.y && e.y < b.rect.y + b.rect.h);
@@ -402,6 +449,7 @@ function onInput(e: RendererEvent) {
       break;
     case 'key': {
       if (e.code === 'F6') {
+        resetComposition();
         followPanelFocus = true;
         panelFocus = panelFocus === null && presented.length ? presented[0].action : null;
         break;
@@ -420,18 +468,63 @@ function onInput(e: RendererEvent) {
         } else if (e.code === 'Escape') panelFocus = null;
         break;
       }
-      const m = mapKey(e, ime.t === 'ime-enable');
+      if (appIme && syncTextTarget()) {
+        const toggle = e.alt && e.code === 'Backquote';
+        if (!e.ctrl && !e.meta && (!e.alt || toggle) && e.key !== 'Tab') {
+          const session = inputSession;
+          const target = textOwner;
+          try {
+            const next = await appIme.key(session, toggle ? 'ToggleKana' : e.key, e.shift);
+            if (session !== inputSession || target !== activeTarget()) break;
+            const previous = composition;
+            inputMode = next.mode;
+            composition = next;
+            if (next.commit) shell.input({ t: 'ime-commit', text: next.commit });
+            if (next.preedit !== previous?.preedit || next.commit && next.preedit)
+              shell.input({ t: 'ime-preedit', text: next.preedit });
+            if (a11y && next.candidates.length && (previous?.selected !== next.selected || previous.preedit !== next.preedit || !previous.candidates.length)) {
+              a11y.stdin!.write(JSON.stringify({ t: 'announce', text: `候補 ${next.selected + 1} / ${next.candidates.length}、${next.preedit}` }) + '\n');
+            }
+            if (next.handled) break;
+          } catch (e) {
+            resetComposition();
+            appIme.close();
+            appIme = null;
+            ime = { t: 'ime-disable' }; // Re-enable SDL text input on the next frame.
+            log(`azooKey が終了したため OS の IME に切り替えます (${(e as Error).message})`);
+          }
+        }
+      }
+      const m = mapKey(e, !!shell.textTarget());
+      if (m && e.key === 'Tab') resetComposition();
       if (m) shell.input(m);
       break;
     }
+    case 'blur':
+      resetComposition();
+      break;
     case 'text':
-      if (panelFocus === null) shell.input({ t: 'ime-commit', text: e.text });
+      if (!appIme && panelFocus === null) shell.input({ t: 'ime-commit', text: e.text });
       break;
     case 'preedit':
-      if (panelFocus === null) shell.input({ t: 'ime-preedit', text: e.text });
+      if (!appIme && panelFocus === null) shell.input({ t: 'ime-preedit', text: e.text });
       break;
   }
   schedule();
+}
+
+// Keep native key presses in delivery order, including Enter followed by Tab.
+// Mouse/focus changes invalidate queued keystrokes immediately.
+let keysDone = Promise.resolve();
+let keyEpoch = 0;
+function dispatchInput(e: RendererEvent) {
+  if (appIme && e.t === 'key') {
+    const epoch = keyEpoch;
+    keysDone = keysDone.then(() => epoch === keyEpoch ? onInput(e) : undefined);
+    return keysDone;
+  }
+  if (e.t === 'down' || e.t === 'blur') keyEpoch++;
+  return onInput(e);
 }
 
 createInterface({ input: renderer.stdout! }).on('line', (line) => {
@@ -486,7 +579,7 @@ createInterface({ input: renderer.stdout! }).on('line', (line) => {
       reply(e);
       break;
     default:
-      onInput(e);
+      void dispatchInput(e);
   }
 });
 
@@ -521,6 +614,8 @@ if (control)
           windows: shell.windows().map((w) => ({ id: w.id, title: w.title })),
           focused: shell.accessibility().windows.find((w) => w.focused)?.app ?? null,
           ime: ime.t,
+          imeBackend: appIme ? 'azookey' : 'system',
+          composition: appIme ? composition : null,
           buttons: presented.map((b) => ({ action: b.action, label: b.label, rect: b.rect, visible: b.visible })),
           panelScroll,
           texts,
@@ -560,11 +655,11 @@ if (control)
         break;
       default:
         // down / move / up / wheel / key / text / preedit: 描画プロセスから来る入力と同じ形
-        onInput(c as unknown as RendererEvent);
+        await dispatchInput(c as unknown as RendererEvent);
         await settle();
         reply({ t: 'done', id: c.id });
     }
   });
 
 process.on('SIGINT', () => send(MSG.quit));
-process.on('exit', () => a11y?.kill());
+process.on('exit', () => { a11y?.kill(); appIme?.close(); });
