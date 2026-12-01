@@ -32,6 +32,16 @@ test('azooKey dictionary, candidate selection, composition lifetime and direct i
   assert.equal((await key('Escape')).preedit, '');
   await type('hon');
   assert.equal((await key('Enter')).commit, 'ほん');
+  await type('watashihagakuseidesu');
+  const sentence = await key(' ');
+  const clause = sentence.candidates.indexOf('私は');
+  assert.ok(clause >= 0);
+  const partial = await key(String(clause + 1));
+  assert.equal(partial.commit, '私は');
+  assert.equal(partial.preedit, 'がくせいです');
+  const remainder = await key(' ');
+  assert.ok(remainder.candidates.includes('学生です'));
+  assert.equal((await key(String(remainder.candidates.indexOf('学生です') + 1))).commit, '学生です');
   await type('ka');
   session++;
   const next = await key('Enter');

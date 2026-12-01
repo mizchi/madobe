@@ -22,9 +22,15 @@ final class InputMethod {
     private var session: Int?
     private var japanese = true
     private var text = ComposingText()
-    private var candidates: [String] = []
+    // A candidate can cover just the first clause. Keep the composing count
+    // supplied by the dictionary so the remaining reading stays editable.
+    private struct Choice {
+        let label: String
+        let candidate: Candidate?
+    }
+    private var candidates: [Choice] = []
     private var selected = 0
-    private lazy var converter = KanaKanjiConverter.withDefaultDictionary()
+    private var converter: KanaKanjiConverter?
     private lazy var options = ConvertRequestOptions(
         N_best: 10, requireJapanesePrediction: false, requireEnglishPrediction: false,
         keyboardLanguage: .ja_JP, englishCandidateInRoman2KanaInput: false,
@@ -36,7 +42,7 @@ final class InputMethod {
     )
 
     private func reset() {
-        if !candidates.isEmpty { converter.stopComposition() }
+        converter?.stopComposition()
         text = ComposingText()
         candidates = []
         selected = 0
@@ -45,6 +51,53 @@ final class InputMethod {
     private func finishReading() {
         // A trailing n is still ambiguous until the user commits or converts.
         if text.convertTarget.hasSuffix("n") { text.insertAtCursorPosition("n", inputStyle: .roman2kana) }
+    }
+
+    private func convert() {
+        let engine = converter ?? KanaKanjiConverter.withDefaultDictionary()
+        converter = engine
+        var seen: Set<String> = []
+        candidates = []
+        selected = 0
+        for candidate in engine.requestCandidates(text, options: options).mainResults {
+            if candidate.inputable && !candidate.text.isEmpty && seen.insert(candidate.text).inserted {
+                candidates.append(Choice(label: candidate.text, candidate: candidate))
+            }
+            if candidates.count == 9 { break }
+        }
+        if candidates.count < 9 && !seen.contains(text.convertTarget) {
+            candidates.append(Choice(label: text.convertTarget, candidate: nil))
+        }
+    }
+
+    private var preview: String {
+        guard !candidates.isEmpty else { return text.convertTarget }
+        let choice = candidates[selected]
+        guard let candidate = choice.candidate else { return choice.label }
+        var rest = text
+        rest.prefixComplete(composingCount: candidate.composingCount)
+        return choice.label + rest.convertTarget
+    }
+
+    private func accept() -> String {
+        guard !candidates.isEmpty else {
+            finishReading()
+            let reading = text.convertTarget
+            reset()
+            return reading
+        }
+        let choice = candidates[selected]
+        if let candidate = choice.candidate {
+            text.prefixComplete(composingCount: candidate.composingCount)
+            if !text.isEmpty {
+                converter?.setCompletedData(candidate)
+                candidates = []
+                selected = 0
+                return choice.label
+            }
+        }
+        reset()
+        return choice.label
     }
 
     func handle(_ event: Key) -> Update {
@@ -59,11 +112,11 @@ final class InputMethod {
         switch key {
         case "ToggleKana", "KanaMode", "Alphanumeric":
             finishReading()
-            commit = candidates.isEmpty ? text.convertTarget : candidates[selected]
+            commit = preview
             reset()
             japanese = key == "ToggleKana" ? !japanese : key == "KanaMode"
         case "Escape" where !candidates.isEmpty, "Backspace" where !candidates.isEmpty:
-            converter.stopComposition()
+            converter?.stopComposition()
             candidates = []
             selected = 0
         case "Escape" where !reading.isEmpty:
@@ -71,28 +124,22 @@ final class InputMethod {
         case "Backspace" where !reading.isEmpty:
             text.deleteBackwardFromCursorPosition(count: 1)
         case "Enter" where !reading.isEmpty:
-            finishReading()
-            commit = candidates.isEmpty ? text.convertTarget : candidates[selected]
-            reset()
+            commit = accept()
         case " " where !candidates.isEmpty, "ArrowDown" where !candidates.isEmpty, "ArrowUp" where !candidates.isEmpty:
             let step = key == "ArrowUp" || (key == " " && event.shift) ? -1 : 1
             selected = (selected + step + candidates.count) % candidates.count
         case " " where !reading.isEmpty:
             finishReading()
-            var seen: Set<String> = []
-            candidates = (converter.requestCandidates(text, options: options).mainResults.map(\.text) + [text.convertTarget])
-                .filter { !$0.isEmpty && seen.insert($0).inserted }.prefix(9).map { $0 }
-            selected = 0
+            convert()
         case "1"..."9" where key.count == 1 && !candidates.isEmpty:
             if let index = Int(key), index <= candidates.count {
-                commit = candidates[index - 1]
-                reset()
+                selected = index - 1
+                commit = accept()
             }
         default:
             if key.count == 1, key.unicodeScalars.allSatisfy({ $0.value >= 32 && $0.value != 127 }) {
                 if !candidates.isEmpty {
-                    commit = candidates[selected]
-                    reset()
+                    commit = accept()
                 }
                 if japanese && key != " " {
                     let punctuation = [",": "、", ".": "。", "-": "ー", "[": "「", "]": "」"]
@@ -105,8 +152,7 @@ final class InputMethod {
             }
         }
         return Update(handled: handled, mode: japanese ? "kana" : "latin",
-                      preedit: candidates.isEmpty ? text.convertTarget : candidates[selected],
-                      candidates: candidates, selected: selected, commit: commit)
+                      preedit: preview, candidates: candidates.map(\.label), selected: selected, commit: commit)
     }
 }
 
