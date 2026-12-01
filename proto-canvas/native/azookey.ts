@@ -11,6 +11,7 @@ export interface ImeUpdate {
   candidates: string[];
   selected: number;
   candidateOffset?: number;
+  conversionID?: number;
   totalCandidates?: number;
   commit: string;
 }
@@ -77,5 +78,5 @@ export function candidateMenu(state: ImeUpdate | null, caret: Rect, width: numbe
     return { index: i, label: state.candidates[i], rect };
   });
   ops.push(['pop']);
-  return { state, ops, items };
+  return { state, ops, items, rect: { x, y, w, h } };
 }

@@ -250,9 +250,12 @@ let sentMenu: CandidateMenu | null = null;
 let presentedMenu: CandidateMenu | null = null;
 let pressedCandidate: { state: ImeUpdate; index: number; inside: boolean } | null = null;
 
+function currentCandidateMenu() {
+  return presentedMenu?.state === composition && textOwner === activeTarget() ? presentedMenu : null;
+}
+
 function candidateAt(x: number, y: number) {
-  if (!presentedMenu || presentedMenu.state !== composition || textOwner !== activeTarget()) return undefined;
-  return presentedMenu.items.find(({ rect }) => x >= rect.x && x < rect.x + rect.w && y >= rect.y && y < rect.y + rect.h);
+  return currentCandidateMenu()?.items.find(({ rect }) => x >= rect.x && x < rect.x + rect.w && y >= rect.y && y < rect.y + rect.h);
 }
 // Field identity includes the workspace and app instance. The check after
 // awaiting the converter also covers focus changes initiated by the desktop.
@@ -381,7 +384,7 @@ if (flag('--a11y')) {
     a11y = null;
   });
   createInterface({ input: a11y.stdout! }).on('line', (line) => {
-    let m: { t: string; app?: string; node?: string; action?: string; data?: string; message?: string; bus?: string; anchor?: number; cursor?: number };
+    let m: { t: string; app?: string; node?: string; action?: string; data?: string; message?: string; bus?: string; anchor?: number; cursor?: number; conversionID?: number; index?: number };
     try {
       m = JSON.parse(line);
     } catch {
@@ -394,7 +397,13 @@ if (flag('--a11y')) {
       schedule();
     } else if (m.t === 'error') log('AT-SPI:', m.message);
     else if (m.t === 'panel' && m.action) press(m.action);
-    else if (m.t === 'selection' && m.app && m.node && Number.isInteger(m.anchor) && Number.isInteger(m.cursor)) {
+    else if (m.t === 'ime-choice' && Number.isInteger(m.index)) {
+      const menu = currentCandidateMenu();
+      if (menu && m.conversionID !== undefined && m.conversionID === menu.state.conversionID) {
+        const slot = m.index! - (menu.state.candidateOffset ?? 0);
+        if (menu.items[slot]) void chooseCandidate(menu.state, slot);
+      }
+    } else if (m.t === 'selection' && m.app && m.node && Number.isInteger(m.anchor) && Number.isInteger(m.cursor)) {
       resetComposition();
       shell.setTextSelection(m.app, m.node, m.anchor!, m.cursor!);
     } else if (m.t === 'action' && m.app && m.node) {
@@ -411,6 +420,7 @@ if (flag('--a11y')) {
 function syncA11y() {
   if (!a11y?.stdin?.writable) return;
   const a = shell.accessibility();
+  const menu = currentCandidateMenu();
   const mergeResult = mergeDecisionLabel(platform.services.lastMergeDecision);
   const msg = JSON.stringify({
     t: 'tree',
@@ -418,6 +428,11 @@ function syncA11y() {
     rects: Object.fromEntries(a.rects),
     panel: presented.map((b) => ({ action: b.action, label: b.label, rect: b.rect, context: b.context ?? '' })),
     mergeResult,
+    candidates: menu && menu.state.conversionID !== undefined ? {
+      app: shell.textTarget()?.app, conversionID: menu.state.conversionID,
+      offset: menu.state.candidateOffset ?? 0, total: menu.state.totalCandidates ?? menu.items.length,
+      selected: menu.state.selected, rect: menu.rect, items: menu.items,
+    } : null,
     selection: ime.t === 'ime-enable' ? { ...shell.textTarget(), anchor: ime.anchor, cursor: ime.cursor } : null,
   });
   if (msg !== a11ySent) {
@@ -523,14 +538,7 @@ async function onInput(e: RendererEvent) {
         const press = pressedCandidate;
         if (e.x !== undefined && e.y !== undefined) press.inside = candidateAt(e.x, e.y)?.index === press.index;
         pressedCandidate = null;
-        // Wait for earlier physical keys before choosing from the displayed list.
-        const epoch = keyEpoch;
-        keysDone = keysDone.then(async () => {
-          if (press.inside && epoch === keyEpoch && press.state === composition && textOwner === activeTarget()) {
-            await applyImeKey(String(press.index + 1), false);
-          }
-        });
-        await keysDone;
+        if (press.inside) await chooseCandidate(press.state, press.index);
         break;
       }
       if (!pointerInPanel) {
@@ -597,6 +605,17 @@ async function onInput(e: RendererEvent) {
 // Mouse/focus changes invalidate queued keystrokes immediately.
 let keysDone = Promise.resolve();
 let keyEpoch = 0;
+// Both pointer and accessibility actions choose from the frame that was shown.
+function chooseCandidate(state: ImeUpdate, slot: number) {
+  const epoch = keyEpoch;
+  keysDone = keysDone.then(async () => {
+    if (epoch === keyEpoch && currentCandidateMenu()?.state === state) {
+      await applyImeKey(String(slot + 1), false);
+      schedule();
+    }
+  });
+  return keysDone;
+}
 function dispatchInput(e: RendererEvent) {
   if (appIme && e.t === 'key') {
     const epoch = keyEpoch;

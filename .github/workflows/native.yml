@@ -103,7 +103,7 @@ jobs:
           tar -xzf ../build/madobe-linux-x86_64.tar.gz -C "$RUNNER_TEMP/配布物"
           export MADOBE_EXECUTABLE="$RUNNER_TEMP/配布物/madobe/madobe"
           pnpm e2e:native
-          xvfb-run -a pnpm e2e:native-a11y
+          xvfb-run -a pnpm e2e:native-a11y --azookey
           pnpm e2e:native-window
           pnpm e2e:native-window --azookey
           pnpm e2e:native-window --mozc

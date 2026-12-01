@@ -49,7 +49,8 @@ await Promise.race([listenReady, sleep(10000).then(() => Promise.reject(new Erro
 
 const mcp = await startNativeMcp();
 const packaged = process.env.MADOBE_EXECUTABLE;
-const host = spawn(packaged ?? process.execPath, [...(packaged ? [] : [path.join(root, 'native', 'host.ts')]), '--headless', '1500x860', '--control', '--a11y', '--fresh', '--mcp', mcp.url,
+const azookey = process.argv.includes('--azookey');
+const host = spawn(packaged ?? process.execPath, [...(packaged ? [] : [path.join(root, 'native', 'host.ts')]), '--headless', '1500x860', '--control', '--a11y', ...(azookey ? ['--ime', 'azookey'] : []), '--fresh', '--mcp', mcp.url,
   '--kv', path.join(mkdtempSync(path.join(tmpdir(), 'a11y-')), 'kv.json')], { env, stdio: ['pipe', 'pipe', 'pipe'] }) as ChildProcessWithoutNullStreams;
 const stderr: string[] = [];
 host.stderr.on('data', (d) => stderr.push(String(d)));
@@ -85,6 +86,8 @@ interface Acc {
   children: Acc[];
 }
 const bridge = (...args: string[]) => JSON.parse(execFileSync('/usr/bin/python3.12', [path.join(root, 'legacy', 'atspi_bridge.py'), ...args], { encoding: 'utf8', timeout: 15000 }));
+const probePath = path.join(root, 'e2e', 'atspi-probe.py');
+const probe = (...args: string[]) => JSON.parse(execFileSync('/usr/bin/python3.12', ['-W', 'ignore::DeprecationWarning', probePath, ...args], { encoding: 'utf8', timeout: 15000 }));
 const dump = () => bridge('dump', 'AI-native desktop') as Acc;
 const find = (a: Acc, f: (x: Acc) => boolean): Acc | undefined => (f(a) ? a : a.children.map((c) => find(c, f)).find(Boolean));
 const until = async (f: () => Promise<boolean> | boolean, what: string) => {
@@ -116,6 +119,52 @@ await step('AT-SPI に「AI-native desktop」が出る。窓ごとの frame と�
   assert.equal(find(app, (x) => x.name === '利用状況を送信')!.role, 'toggle button');
 });
 
+if (azookey) await step('変換中の候補を AT-SPI のリストで読み、次のページの候補を確定する', async () => {
+  const { rects } = await cmd({ t: 'rects' }) as { rects: Record<string, { x: number; y: number; w: number; h: number }> };
+  const input = rects['notes/input'];
+  await cmd({ t: 'down', x: input.x + input.w / 2, y: input.y + input.h / 2, clicks: 1 });
+  await cmd({ t: 'up' });
+  const key = (key: string, code = key) => cmd({ t: 'key', key, code, alt: false, shift: false });
+  for (const ch of 'kouka') await key(ch, 'Key' + ch.toUpperCase());
+  await key(' ', 'Space');
+  const notes = () => find(dump(), x => x.role === 'frame' && x.name === 'Notes')!;
+  const menu = () => find(notes(), x => x.role === 'list' && x.name === '変換候補');
+  await until(() => menu()?.children.length === 9, '表示中の 9 件の候補');
+  const first = menu()!;
+  assert.ok(first.children.every(c => c.role === 'list item' && c.states.includes('selectable') && c.actions.includes('click')));
+  assert.ok(first.children[0].states.includes('selected'));
+  assert.ok(find(notes(), x => x.role === 'entry' && x.states.includes('focused')), '候補を表示しても入力欄にフォーカスが残る');
+  await key('ArrowDown');
+  await until(() => !!menu()?.children[1].states.includes('selected'), '次の候補の選択状態');
+  await until(() => events.some(e => e.type === 'object:state-changed:selected' && e.name === first.children[1].name), '選択状態の変更通知');
+  const holder = spawn('/usr/bin/python3.12', [probePath, 'hold-action', first.children[0].path], { timeout: 15000 });
+  const lines = createInterface({ input: holder.stdout })[Symbol.asyncIterator]();
+  try {
+    assert.equal((await lines.next()).value, 'ready');
+    await key('PageDown');
+    await until(() => {
+      const visible = menu();
+      return !!visible && visible.children[0].name !== first.children[0].name;
+    }, '次の候補ページ');
+    holder.stdin.end('click\n');
+    assert.equal((await lines.next()).value, 'false', '古いページの候補は選べない');
+  } finally {
+    holder.kill();
+  }
+  const second = menu()!;
+  const { composition } = await cmd({ t: 'state' }) as { composition: { candidates: string[]; candidateOffset: number; totalCandidates: number } };
+  assert.equal(composition.candidateOffset, 9);
+  assert.deepEqual(second.children.map(c => c.name), composition.candidates);
+  const choice = second.children[1];
+  assert.equal(probe('desc', choice.path).description, `候補 11 / ${composition.totalCandidates}`);
+  const { candidateRows } = await cmd({ t: 'state' }) as { candidateRows: { rect: { x: number; y: number; w: number; h: number } }[] };
+  const r = candidateRows[1].rect;
+  assert.deepEqual(probe('at-point', '', String(Math.round(r.x + r.w / 2)), String(Math.round(r.y + r.h / 2))), { name: choice.name });
+  assert.deepEqual(bridge('action', 'AI-native desktop', choice.path, 'click'), { ok: true });
+  await until(async () => (await tree('notes')).find(n => n.id === 'input')?.value === choice.name, 'AT-SPI で選んだ候補の確定');
+  await until(() => !menu(), '候補リストを閉じる');
+});
+
 await step('スクリーンリーダーの click は人の操作として shell に届く (Todo のチェック)', async () => {
   const i1 = find(dump(), (x) => x.name === '牛乳を買う')!;
   assert.deepEqual(bridge('action', 'AI-native desktop', i1.path, 'click'), { ok: true });
@@ -135,7 +184,6 @@ await step('文字の入力 (EditableText) と、フォーカスの移動がス�
 });
 
 await step('文字の境界 (文字・単語・行)、位置からの検索、位置と大きさ、長さ付きの挿入を AT-SPI の形で答える', async () => {
-  const probe = (...args: string[]) => JSON.parse(execFileSync('/usr/bin/python3.12', ['-W', 'ignore::DeprecationWarning', path.join(root, 'e2e', 'atspi-probe.py'), ...args], { encoding: 'utf8', timeout: 15000 }));
   // 入力欄に「buy 卵」と入れて、境界を問い合わせる
   let input = find(dump(), (x) => x.name === '新しいタスク')!;
   bridge('set-text', 'AI-native desktop', input.path, 'buy 卵');

@@ -26,3 +26,4 @@ macOS の Retina・VoiceOver と OS の日本語入力は、対象の端末で�
 - **Linux の配布物**　Ubuntu 24.04 x86_64 用アーカイブを日本語を含むパスに展開し、ビルド時の SDL3・SwiftPM の辞書を隠して検証した。ヘッドレス 14 項目、AT-SPI 7 項目、X11 のシステム入力・azooKey・Mozc の各 8 項目が通った。[起動方法](./README.md#linux-で日本語入力を試す)
 - **Wayland の日本語入力**　Xwayland を無効にした Sway とソフトウェア Vulkan で Linux 配布版を起動した。アプリ内 azooKey とシステムの Fcitx 5 / Mozc の両方で、Wayland のキー入力から「にほんご」を「日本語」に変換し、Enter を押した時点で Notes が更新されることを確認した。SDL 3.4.22 で Sway を 18 回作り直して両方式が毎回通り、配布用アーカイブの展開後にも再確認した。[Wayland の検証環境](./proto-canvas/e2e/wayland-session.sh)
 - **JIS キーと端末での確定**　Linux / X11 で「変換」から辞書候補を開き、「無変換」で読みを確定して英数に戻れる。端末の入力欄ではアプリ内 azooKey と IBus / Mozc の両方で「学校」「です」を順に確定し、次の Enter で初めて「学校です」が模擬シェルに送られた。[ネイティブ入力の検証](./proto-canvas/e2e/native-window.ts)
+- **スクリーンリーダーの変換候補**　Linux の AT-SPI に現在のページをリストとして公開した。入力欄のフォーカスを保ったまま選択変更を通知し、表示位置からの候補の検索、2 ページ目の選択・確定、ページを移る前の項目への操作が無効になることを AT-SPI クライアントで検証した。[候補リストの通し試験](./proto-canvas/e2e/native-a11y.ts)

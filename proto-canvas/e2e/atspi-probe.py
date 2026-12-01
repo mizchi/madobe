@@ -14,7 +14,7 @@ import sys
 import gi
 
 gi.require_version("Atspi", "2.0")
-from gi.repository import Atspi  # noqa: E402
+from gi.repository import Atspi, GLib  # noqa: E402
 
 
 def find_app(name):
@@ -41,6 +41,15 @@ if cmd == "text-at":
 elif cmd == "string-at":
     r = Atspi.Text.get_string_at_offset(n, int(sys.argv[3]), Atspi.TextGranularity(int(sys.argv[4])))
     print(json.dumps({"text": r.content, "start": r.start_offset, "end": r.end_offset}, ensure_ascii=False))
+elif cmd == "hold-action":
+    # Keep this exact accessible while the test switches candidate pages.
+    print("ready", flush=True)
+    if sys.stdin.readline().strip() == "click":
+        try:
+            result = Atspi.Action.do_action(n, 0)
+        except GLib.Error:
+            result = False
+        print(json.dumps(result))
 elif cmd == "at-point":
     c = Atspi.Component.get_accessible_at_point(n, int(sys.argv[3]), int(sys.argv[4]), Atspi.CoordType.WINDOW)
     print(json.dumps({"name": c.get_name() if c else None}, ensure_ascii=False))

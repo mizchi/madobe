@@ -17,6 +17,7 @@ struct Update: Encodable {
     let candidates: [String]
     let selected: Int
     let candidateOffset: Int
+    let conversionID: Int
     let totalCandidates: Int
     let commit: String
 }
@@ -35,6 +36,7 @@ final class InputMethod {
         let count: ComposingCount
     }
     private var candidates: [Choice] = []
+    private var conversionID = 0
     private static let pageSize = 9
     private var selected = 0
     private var pageStart: Int { selected / Self.pageSize * Self.pageSize }
@@ -66,6 +68,7 @@ final class InputMethod {
     }
 
     private func convert(prefixLength: Int? = nil) {
+        conversionID += 1
         let engine = converter ?? KanaKanjiConverter.withDefaultDictionary()
         converter = engine
         var target = text
@@ -232,7 +235,7 @@ final class InputMethod {
         let caret = prefix.unicodeScalars.count
         return Update(handled: handled, mode: japanese ? "kana" : "latin",
                       preedit: preview, cursor: caret, candidates: candidates.dropFirst(pageStart).prefix(Self.pageSize).map(\.label),
-                      selected: selected - pageStart, candidateOffset: pageStart, totalCandidates: candidates.count, commit: commit)
+                      selected: selected - pageStart, candidateOffset: pageStart, conversionID: conversionID, totalCandidates: candidates.count, commit: commit)
     }
 }
 

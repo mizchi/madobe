@@ -159,6 +159,10 @@ def emit(msg):
     sys.stdout.flush()
 
 
+def contains(rect, x, y):
+    return bool(rect and rect["x"] <= x < rect["x"] + rect["w"] and rect["y"] <= y < rect["y"] + rect["h"])
+
+
 class Node:
     """AT-SPI の 1 つの accessible。kind: app / frame / node / panel-button"""
 
@@ -172,6 +176,8 @@ class Node:
         self.value = None
         self.anchor = self.cursor = 0
         self.checked = None
+        self.selected = None
+        self.choice = None
         self.focused = False
         self.disabled = False
         self.sensitive = False
@@ -183,6 +189,7 @@ class Server:
     def __init__(self, conn, bus_name):
         self.conn, self.bus_name = conn, bus_name
         self.paths = {}  # key → path (同じノードは同じ path を保つ)
+        self.ime_menu = None
         self.objects = {}  # path → Node
         self.registered = {}  # path → [registration id]
         self.seq = 0
@@ -237,6 +244,7 @@ class Server:
         keep = {ROOT}
         frames = []
         focus_key = None
+        self.ime_menu = None
 
         def build(key, kind, role, name, parent):
             path = self.path_for(key)
@@ -283,6 +291,24 @@ class Server:
             f.children = root_node.children if root_node else []
             for c in f.children:
                 c.parent = f
+            candidates = msg.get("candidates")
+            if candidates and candidates["app"] == f.app:
+                menu = build("ime/list", "ime-list", R.LIST, "変換候補", f)
+                self.ime_menu = menu
+                menu.rect = candidates["rect"]
+                offset, total = candidates["offset"], candidates["total"]
+                menu.description = f"候補 {offset + 1}–{offset + len(candidates['items'])} / {total}"
+                for row in candidates["items"]:
+                    index = offset + row["index"]
+                    revision = candidates["conversionID"]
+                    item = build(f"ime/{revision}/{index}", "ime-choice", R.LIST_ITEM, row["label"], menu)
+                    item.description = f"候補 {index + 1} / {total}"
+                    item.selected = row["index"] == candidates["selected"]
+                    item.choice = (revision, index)
+                    item.rect = row["rect"]
+                    item.actions = ["click"]
+                    menu.children.append(item)
+                f.children.append(menu)
             frames.append(f)
         panel = msg.get("panel")
         if panel is not None:
@@ -312,6 +338,8 @@ class Server:
         for path in list(old):
             if path not in objects:
                 self.unregister(path)
+                if old[path].kind == "ime-choice":
+                    self.paths.pop(old[path].key, None)
         for path, n in objects.items():
             if path not in self.registered and n.kind != "cache":
                 self.register(n)
@@ -349,6 +377,8 @@ class Server:
                 self.signal(path, "Object", "PropertyChange", "accessible-name", 0, 0, GLib.Variant("s", n.name))
             if o.checked != n.checked and n.checked is not None:
                 self.signal(path, "Object", "StateChanged", "checked", 1 if n.checked else 0, 0, GLib.Variant("i", 0))
+            if o.selected != n.selected and n.selected is not None:
+                self.signal(path, "Object", "StateChanged", "selected", int(n.selected), 0, GLib.Variant("i", 0))
             if n.value is not None and n.focused:
                 if o.cursor != n.cursor:
                     self.signal(path, "Object", "TextCaretMoved", "", n.cursor, 0, GLib.Variant("i", 0))
@@ -379,8 +409,12 @@ class Server:
         s = {S.ENABLED, S.SENSITIVE, S.VISIBLE, S.SHOWING} if not n.disabled else {S.VISIBLE, S.SHOWING}
         if n.kind == "frame":
             s.add(S.ACTIVE)
-        if n.actions:
+        if n.actions and n.kind != "ime-choice":
             s.add(S.FOCUSABLE)
+        if n.selected is not None:
+            s.add(S.SELECTABLE)
+            if n.selected:
+                s.add(S.SELECTED)
         if n.focused:
             s.add(S.FOCUSED)
         if n.checked is not None:
@@ -442,7 +476,10 @@ class Server:
         return []
 
     def act(self, n, action, data=None):
-        if n.kind == "panel-button":
+        if n.kind == "ime-choice":
+            revision, index = n.choice
+            emit({"t": "ime-choice", "conversionID": revision, "index": index})
+        elif n.kind == "panel-button":
             emit({"t": "panel", "action": n.node})
         else:
             emit({"t": "action", "app": n.app, "node": n.node, "action": action, **({"data": data} if data is not None else {})})
@@ -453,12 +490,15 @@ class Server:
 
     def at_point(self, n, x, y):
         """n の子孫で (x, y) を含むいちばん深いもの"""
+        # The popup is painted over every tile, including an adjacent window.
+        menu = self.ime_menu
+        if menu and n in (self.root, menu.parent) and contains(menu.rect, x, y):
+            return self.at_point(menu, x, y) or menu
         for c in n.children:
-            r = c.rect
             hit = self.at_point(c, x, y)
             if hit:
                 return hit
-            if r and r["x"] <= x < r["x"] + r["w"] and r["y"] <= y < r["y"] + r["h"]:
+            if contains(c.rect, x, y):
                 return c
         return None
 
@@ -524,7 +564,7 @@ class Server:
         if method == "GetSize":
             return ret("ii", int(r["w"]), int(r["h"]))
         if method == "Contains":
-            return ret("b", r["x"] <= a[0] < r["x"] + r["w"] and r["y"] <= a[1] < r["y"] + r["h"])
+            return ret("b", contains(r, a[0], a[1]))
         if method == "GetAccessibleAtPoint":
             # 位置はどの座標系でも、ホストの窓の中の座標として見る (この試作は窓 1 枚で、窓の位置を知らない)
             return ret("(so)", self.ref(self.at_point(n, a[0], a[1])))

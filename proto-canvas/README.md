@@ -151,6 +151,8 @@ JIS キーボードでは「変換」でかな入力に入り、読みの入力�
 
 Shift+← / Shift+→ で変換する文節を 1 文字ずつ縮めたり伸ばしたりできる。確定すると後続の読みが残る。未確定中に F6 / F7 / F8 を押すと、ひらがな・全角カタカナ・半角カタカナで確定する。F9 / F10 は打鍵したローマ字を全角・半角で確定する。未確定文字がないときは F6 でホストのパネルへ移動する。
 
+`--ime azookey --a11y` で起動した Linux 版では、スクリーンリーダーから入力欄のあるウィンドウの「変換候補」リストを開ける。表示中の候補、選択状態、全件中の位置を確認し、項目の click アクションでその候補を確定できる。
+
 変換には macOS 版 azooKey と同じ Swift ライブラリを使い、Madobe 側が候補の表示、キー操作、フォーカスを担当する。候補を選んでいるあいだの文字はアプリに保存されない。[azooKey for macOS](https://github.com/azooKey/azooKey-Desktop) · [変換エンジン](https://github.com/azooKey/AzooKeyKanaKanjiConverter/tree/v0.11.2)
 
 `pnpm test:ime` は実辞書で変換・確定・取消を確認する。長文で先頭の文節だけを確定すると、残りの読みを続けて変換できる。`pnpm e2e:native-window --azookey` は Linux の X11 上で実際のキー入力と Notes の保存値を照合する。
