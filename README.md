@@ -1,6 +1,6 @@
 # Madobe（窓辺）
 
-Madobe は、人と AI エージェントが一緒に使うタイル型デスクトップ。ブラウザと Linux ネイティブで動き、人がエージェントの変更を確認して取り込める。ブラウザ版では Linux コンテナ内の Wayland 端末もタイルとして開ける。
+Madobe は、人と AI エージェントが一緒に使うタイル型デスクトップ。ブラウザ、Linux、Apple Silicon の Mac で動き、人がエージェントの変更を確認して取り込める。ブラウザ版では Linux コンテナ内の Wayland 端末もタイルとして開ける。
 
 [公開デモ](https://mizchi.github.io/madobe/) · [Odin/WebGPU で試す](https://mizchi.github.io/madobe/?backend=odin-gpu&font=fonts/ipaexg.ttf) · [開発ロードマップ](./ROADMAP.md)
 
@@ -20,10 +20,20 @@ pnpm dev
 
 GitHub Actions は PR と `main` で単体テスト・型チェックを実行し、静的サイトから Odin/WebGPU と Linux ターミナルを起動して入力・リサイズ・終了を確かめる。`main` の成功時には同じ成果物を GitHub Pages に配信する。Linux ターミナルには JSPI 対応の Chromium が必要で、Pages への初回アクセス時には共有メモリを有効にするため、一度自動で再読み込みする。
 
-検証したコミットに `vX.Y.Z` 形式のタグを付けて push すると、CI がリリースを作成し、静的サイト一式の `madobe-web.tar.gz` と `SHA256SUMS` を添付する。`vX.Y.Z-alpha.N` のようにハイフンを含むタグはプレリリースになる。展開したサイトは localhost または HTTPS の静的サーバーで動く。[ワークフロー](./.github/workflows/desktop.yml) · [リリース一覧](https://github.com/mizchi/madobe/releases)
+検証したコミットに `vX.Y.Z` 形式のタグを付けて push すると、CI がリリースを作成し、静的サイト `madobe-web.tar.gz`、Apple Silicon 向け `madobe-macos-arm64.zip`、両方の SHA-256 を記載した `SHA256SUMS` を添付する。`vX.Y.Z-alpha.N` のようにハイフンを含むタグはプレリリースになる。展開したサイトは localhost または HTTPS の静的サーバーで動く。[ワークフロー](./.github/workflows/desktop.yml) · [リリース一覧](https://github.com/mizchi/madobe/releases)
+
+### Mac で日本語入力を試す
+
+macOS 15 以降の Apple Silicon Mac では、Native desktop の Actions 実行から `madobe-macos-arm64` をダウンロードする。Actions の外側の ZIP を展開すると配布用の `madobe-macos-arm64.zip` がある。これを展開したディレクトリで起動する。Node、描画プロセス、変換辞書、フォントはアプリに同梱している。配布物には ad hoc 署名を使っており、Developer ID 署名と Apple の公証は未対応。[検証済みビルド](https://github.com/mizchi/madobe/actions/runs/46714656921) · [ネイティブ CI](https://github.com/mizchi/madobe/actions/workflows/native.yml)
+
+```sh
+open -n Madobe.app --args --ime azookey
+```
+
+Notes に `nihongo` と打ち、Space で「日本語」を選んで Enter で確定する。OS の IME を使う場合はアプリを通常起動するか、`--ime system` を指定する。[候補・文節・文字種の操作](./proto-canvas/README.md#ネイティブの日本語入力)
 
 - **目的**: Linux デスクトップの構成要素を理解したうえで、Canvas / wasm / Odin で UI 体験のプロトタイプを作る
-- **現在地**　ブラウザ版と Linux ネイティブ版が動く。Odin の窓で、人が agent の保存内容を確認して自分のワークスペースに取り込める。[実装状況とロードマップ](#7-実装状況とロードマップ) · [起動方法](./proto-canvas/README.md#ネイティブのホスト-ブラウザを使わない)
+- **現在地**　ブラウザ版と macOS / Linux のネイティブ版が動く。Odin の窓で、人が agent の保存内容を確認して自分のワークスペースに取り込める。[実装状況とロードマップ](#7-実装状況とロードマップ) · [起動方法](./proto-canvas/README.md#ネイティブのホスト-ブラウザを使わない)
 - **プロトコル**: a11y ツリーを正とするパイプラインとワイヤ形式は [`PROTOCOL.md`](./PROTOCOL.md)。こちらが最新で、WIT はこれが固まってから追従させる
 - **GUI プラットフォームとしての構成**: アプリの manifest・能力と許可・システムのサービス・セッション・アプリの例 (libghostty-vt のターミナル、カレンダー)・ライト / ダークのテーマと veriss のコントラスト検査は [`PLATFORM.md`](./PLATFORM.md)
 - **安全なレイアウト**: mizchi/veriss で、生成された view をタイルの幅の範囲全体で検証する設計は [`VERISS.md`](./VERISS.md)
@@ -231,7 +241,7 @@ clipboard_get/set / now() / request_frame()
 |---|---|---|
 | 1 | **完了 · 持ち込みの結果を表示する。** パネルに提案 ID と反映・却下・競合の結果を残し、Linux では AT-SPI にも通知する。 | Notes で 3 通りを再現し、パネル、AT-SPI の状態と通知、MCP の応答、保存値を照合した。競合時は人の追記が残る。 |
 | 2 | **文中のキャレット移動と範囲置換を実装。** Notes の選択範囲に未確定の読みを表示し、確定したときに一度だけ本文を書き換える。 | Chromium、SDL3 / X11 の azooKey、AT-SPI クライアントで確認済み。Linux デスクトップ実機での候補位置・HiDPI・Orca・窓の × は H14 で確認する。 |
-| 3 | **macOS の単体アプリを試せる形にする。** 最初に実機で同じ描画プロセスを Metal で起動し、その結果を基に Node・レンダラ・フォントの同梱と NSAccessibility を進める。 | Mac 上で配布物から起動し、Retina で Notes に日本語を入力できる。VoiceOver で変更内容を読み、承認した値が再起動後にも残る。 |
+| 3 | **macOS の単体アプリを試せる形にする。** Node・レンダラ・辞書・フォントを同梱した配布物は Metal の CI で検証済み。実機での Retina 表示と NSAccessibility を進める。 | Mac 上で配布物から起動し、Retina で Notes に日本語を入力できる。VoiceOver で変更内容を読み、承認した値が再起動後にも残る。 |
 | 4 | **実際の AI クライアントで共同作業を評価する。** Notes への追記とタイル変更を題材にする。SDK での自動確認から、人が結果を予測して承認できるかの評価へ進む。 | 各タスクの成否、提案・承認の回数、人が予想した結果と実際の差を H1・H10 に記録する。意味ツリーとスクリーンショットの費用・成功率の比較は H9 で扱う。 |
 
 実装順と検証結果は作業ロードマップで更新する。[開発ロードマップ](./ROADMAP.md)

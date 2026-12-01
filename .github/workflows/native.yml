@@ -3,9 +3,9 @@ name: Native desktop
 on:
   push:
     branches: [main]
-    paths: ['proto-canvas/**', '.github/workflows/native.yml', '.github/scripts/**']
+    paths: ['proto-canvas/**', 'scripts/package-macos.py', '.github/workflows/native.yml', '.github/scripts/**']
   pull_request:
-    paths: ['proto-canvas/**', '.github/workflows/native.yml', '.github/scripts/**']
+    paths: ['proto-canvas/**', 'scripts/package-macos.py', '.github/workflows/native.yml', '.github/scripts/**']
   workflow_dispatch:
   workflow_call:
 
