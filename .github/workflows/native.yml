@@ -58,6 +58,14 @@ jobs:
           codesign --verify --deep --strict "$RUNNER_TEMP/配布物/Madobe.app"
           export MADOBE_EXECUTABLE="$RUNNER_TEMP/配布物/Madobe.app/Contents/MacOS/Madobe"
           pnpm e2e:native --macos-window
+      - name: Measure input latency with the packaged converter
+        working-directory: proto-canvas
+        run: node native/ime/bench.ts "$RUNNER_TEMP/配布物/Madobe.app/Contents/Resources/app/native/ime/.build/release/madobe-ime" > "$RUNNER_TEMP/ime-macos-arm64.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ime-timings-macos-arm64
+          path: ${{ runner.temp }}/ime-macos-arm64.json
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: madobe-macos-arm64
@@ -108,6 +116,14 @@ jobs:
           pnpm e2e:native-window --azookey
           pnpm e2e:native-window --mozc
           dbus-run-session -- bash e2e/wayland-session.sh pnpm e2e:native --wayland-window
+      - name: Measure input latency with the packaged converter
+        working-directory: proto-canvas
+        run: node native/ime/bench.ts "$RUNNER_TEMP/配布物/madobe/app/native/ime/.build/release/madobe-ime" > "$RUNNER_TEMP/ime-linux-x86_64.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ime-timings-linux-x86_64
+          path: ${{ runner.temp }}/ime-linux-x86_64.json
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: madobe-linux-x86_64

@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import os from 'node:os';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openAzookey } from '../azookey.ts';
 
-const helper = fileURLToPath(new URL('./.build/release/madobe-ime', import.meta.url));
+const helper = process.argv[2] ? resolve(process.argv[2]) : fileURLToPath(new URL('./.build/release/madobe-ime', import.meta.url));
 const runs = Number(process.env.RUNS ?? 20);
 if (!Number.isSafeInteger(runs) || runs < 1) throw new Error('RUNS must be a positive integer');
 
@@ -42,6 +43,6 @@ const summary = Object.fromEntries((['firstPreeditMs', 'firstConversionMs', 'nex
   return [key, { median, p95: sorted[Math.ceil(runs * 0.95) - 1] }];
 }));
 console.log(JSON.stringify({
-  cpu: os.cpus()[0].model, os: os.release(), node: process.version,
+  platform: process.platform, arch: process.arch, cpu: os.cpus()[0].model, os: os.release(), node: process.version,
   helperSha256: createHash('sha256').update(readFileSync(helper)).digest('hex'), samples, summary,
 }, null, 2));
