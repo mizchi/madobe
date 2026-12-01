@@ -26,7 +26,10 @@ try {
     };
     const title = (prefix) =>
       frame.waitForFunction((prefix) => document.title.startsWith(prefix), prefix).then(() => frame.title());
-    await command('cd /tmp; export MARK=across; echo state >hand-off; printf "\\033]2;before-%s\\007" "$$"');
+    const verifyNetwork = url.searchParams.get("net") === "fetch"
+      ? "wget -qO /tmp/revisions http://madobe.test/boot-revisions.json && grep -q guest-kernel /tmp/revisions && "
+      : "";
+    await command(verifyNetwork + 'cd /tmp; export MARK=across; echo state >hand-off; printf "\\033]2;before-%s\\007" "$$"');
     const before = await title("before-");
     const pixels = () =>
       frame.evaluate(async () => {
@@ -60,7 +63,7 @@ try {
         prior.filter((v, index) => v === next[index]).length / prior.length > 0.97,
         "Restored terminal pixels changed",
       );
-      await command('printf "\\033]2;m' + i + '-%s-%s-%s-%s\\007" "$$" "$MARK" "$PWD" "$(cat hand-off)"');
+      await command(verifyNetwork + 'printf "\\033]2;m' + i + '-%s-%s-%s-%s\\007" "$$" "$MARK" "$PWD" "$(cat hand-off)"');
       assert.equal(await title("m" + i + "-"), "m" + i + "-" + pid + "-across-/tmp-state");
       times.push(
         await frame.evaluate(() => Math.round(performance.getEntriesByName("linux.handoff").at(-1).duration)),

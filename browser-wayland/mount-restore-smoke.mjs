@@ -73,6 +73,8 @@ try {
           console.debug("9p snapshot", i);
           state = await vm.snapshot({ commit: () => {} });
           const mounts = state.devices.vsock.mounts;
+          const port = mounts.mounts[0].export.conn.remotePort;
+          if (port !== port >>> 0) throw new Error("VSOCK port was serialized as a signed integer");
           if (mounts.mounts[0].export.fids.filter((f) => f.open).length < 2)
             throw new Error("missing open 9p fids");
           console.debug("9p checkpoint", i, mounts.mounts[0].export.fids.length);

@@ -50,7 +50,7 @@ RUNS=8 npm run bench -- "$BEFORE_URL" "$AFTER_URL"
 | VM の起動と入出力 | Odin/Wasm が Linux の起動引数、読み取り専用 initramfs、WASI の時計待ちと virtio-vsock の接続・転送・クレジット・切断を処理。ブラウザの Worker が WebAssembly JSPI、タイマー、乱数、メモリ間コピーを担当する。 |
 | プロセスと端末 | Madobe の kwtty クライアントが `exec` と `spawn`、stdin/stdout/stderr、PTY サイズ、シグナル、終了状態を扱う。ゲスト内では Odin で書いた静的 AArch64 ELF が fork/exec、Linux パイプ・PTY、シグナル、子の回収を担当する。このデモのゲストアカウントは root。 |
 | CPU、OS、アプリ | 共通の Wasm 版 Linux カーネルと kwemu の AArch64 実行器を使う。kwemu が生成したホットブロックの範囲と寿命を Odin 側で管理し、Worker で Wasm 関数として登録・解放する。`jit=0` でインタープリターに切り替えられる。Wayland の wland、foot、Alpine の ELF と initramfs は両ホストで共通。 |
-| VM の構成 | 1 CPU、タイルの設定は RAM 96 MiB、起動ごとに新しい rootfs。名前付き ext4 ディスクを任意で接続できる。外向き NIC、スナップショット、SMP は今後の対象。 |
+| VM の構成 | 1 CPU、タイルの設定は RAM 96 MiB、起動ごとに新しい rootfs。名前付き ext4 ディスクを任意で接続できる。NIC、共有ファイル、スナップショットに対応。SMP は今後の対象。 |
 
 ゲスト内のサービスも独立して選べる。`runtime=odin` は Odin ゲストを、`runtime=unkernel` は kwbox を既定とし、`agent=odin` または `agent=kwbox` で組み替えられる。Odin ゲストを選ぶと約 15.6 KB の圧縮 initramfs 層を追加する。[ゲスト内の実装](./odin-guest) · [クロスビルド](./build-guest-agent.py)
 
@@ -112,7 +112,7 @@ E2E は Odin → unkernel → Odin と毎回 VM を作り直す。311,297 B の�
 
 公開デモに `handoff=1` を付け、Linux ターミナルで `cd /tmp`、`export MARK=hello`、`echo $$` を実行する。「unkernel へ引き継ぐ」を押すと同じ Wayland ウィンドウが戻る。`echo "$$ $PWD $MARK"` でシェルの PID、作業場所、変数が残っていることを確認できる。「Odin へ引き継ぐ」で戻せる。UI はスナップショットに外側の PTY が記録された後に元の Worker を止める。ゲスト内の wlandr が新しいビューアへ画面を再送する。[引き継ぎデモ](https://mizchi.github.io/madobe/?runtime=odin&handoff=1) · [Wayland の往復試験](./wayland-handoff-smoke.mjs)
 
-Odin の `vm.snapshot({stop:true})` は Linux の全タスクが停止した時点で使用中のページ、時計、コンソール、VSOCK の設定、ディスク世代を保存する。`createKernel({kernel,restore:snapshot,...})` で同じカーネルの `kw_resume` から再開できる。対象は wasm32、1 CPU、VSOCK、任意の名前付き ext4 1 台。上流ホストで相互復元する際は `shm:false, net:false` と同じディスクを指定する。データを保存してから VM を止める場合は `snapshot({commit:save})` を使う。保存が失敗したときは元の VM が続行する。[メモリコピー](./odin-runtime/snapshot.odin) · [ホスト API](./odin-runtime/runtime.mjs)
+Odin の `vm.snapshot({stop:true})` は Linux の全タスクが停止した時点で使用中のページ、時計、コンソール、VSOCK の設定、ディスク世代を保存する。`createKernel({kernel,restore:snapshot,...})` で同じカーネルの `kw_resume` から再開できる。対象は wasm32、1 CPU、VSOCK、任意の ext4・共有メモリ・ネットワーク。上流ホストで復元する際は同じデバイス構成、ディスク、MAC アドレスとファイルツリーを指定する。データを保存してから VM を止める場合は `snapshot({commit:save})` を使う。保存が失敗したときは元の VM が続行する。[メモリコピー](./odin-runtime/snapshot.odin) · [ホスト API](./odin-runtime/runtime.mjs)
 
 試験では Odin → unkernel → Odin の順に移し、Linux の boot ID、パイプで待機していたプロセスの PID と開始時刻、`/tmp` の日本語ファイル、マウント中の ext4 を照合した。各復元後に同じプロセスに別の入力を渡して応答を確認する。ブラウザ側のストリームは復元後に接続し直す。保存後に書き変わったディスクや別ビルドのカーネルを渡すと復元を拒否する。[相互復元テスト](./snapshot-smoke.mjs)
 
@@ -267,3 +267,12 @@ WSL2 の同じ Chromium で変更前後を交互に 12 組ずつ測った。表�
 - Wayland 接続から初回描画までに、foot がキーバインドとキーコードを照合する時間を測る。初回描画と最初のキー入力の両方を測り、どちらが短くなったかを確認する。
 - 長い出力をスクロールさせ、表示面積ごとのフレーム間隔とブラウザ全体のメモリ使用量を測る。比較候補はページ側コンポジタがゲストの共有バッファを読む経路。[unkernel の GUI デモ](https://github.com/pithings/unkernel)
 - 現在の端末フォントは欧文向け。日本語フォント、IME、ゲストの AT-SPI は別途検証する。
+
+
+## Linux からブラウザの HTTP 配信に接続する
+
+[`?net=fetch` の端末](https://mizchi.github.io/madobe/?net=fetch) で `wget -qO- http://madobe.test/boot-revisions.json` を実行すると、そのデモに配信されたゲストイメージのハッシュが表示される。`net=fetch&handoff=1` では、同じシェルを移行した後にも接続できる。登録先の URL へのリクエストにはブラウザの Fetch と CORS が適用される。
+
+`createKernel({net:{routes:{"madobe.test":"https://example.com/files/"}}})` は Odin の Ethernet、ARP、IPv4、ICMP、DHCP、DNS、TCP を起動する。ゲストの DHCP クライアントは `10.0.2.15/24` を取得し、`10.0.2.2` がゲートウェイ、`10.0.2.3` が DNS になる。登録名の HTTP GET と HEAD を処理し、受信ウィンドウに合わせて本文を分割する。生の Ethernet を使う場合は `net:{mac,attach(device),send(frame),close()}` を渡し、受信フレームを `device.receiveFrame(frame)` に渡す。Wisp リレー、一般の外部 TCP/UDP と Tailscale は今後の対象。[ネットワーク実装](./odin-net/) · [上流のデバイス ABI](https://github.com/pithings/unkernel/blob/3ef745b6d1bbe3c0af1f96cb0ed5591bf7ea2d56/kernel/patches/linux/wasm-kwnet-an-Ethernet-device-backed-by-the-JavaScri.patch)
+
+実 Linux 2 台で ping と 1,048,613 バイトの転送を行い、クライアントを Odin → unkernel → Odin と移行して全回で同じ SHA-256 を確認した。ゲートウェイでは実際の `udhcpc`、`nslookup`、`wget` を実行し、2,990,663 バイトの配信物とブラウザで取得した原本を照合する。移行前には処理中のゲートウェイ接続を閉じる必要がある。[仮想 LAN の試験](./ethernet-smoke.mjs) · [ゲートウェイの試験](./gateway-smoke.mjs)

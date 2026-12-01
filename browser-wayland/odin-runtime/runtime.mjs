@@ -32,7 +32,9 @@ export async function createKernel({
   jit = true,
   cpu = "kwemu",
   cpuQuantum = 1024,
+  cpuProfile = false,
   shm,
+  net,
   mounts = {},
   disks = [],
   restore,
@@ -42,6 +44,23 @@ export async function createKernel({
 }) {
   if (typeof WebAssembly.Suspending !== "function")
     throw new Error("This browser needs WebAssembly JSPI to run Linux");
+  const rawNetwork = net && typeof net.send === "function" ? net : null;
+  if (
+    net &&
+    !rawNetwork &&
+    (net.tailscale ||
+      net.hostLoopback ||
+      (net.backend && (net.backend.kind !== "wisp" || net.backend.servers?.length)))
+  ) {
+    throw new Error("The Odin network host supports registered fetch routes and raw Ethernet devices");
+  }
+  const network = net
+    ? {
+        kind: rawNetwork ? "ethernet" : "gateway",
+        mac: net.mac,
+        routes: net.routes ?? net.backend?.routes ?? {},
+      }
+    : null;
   const packed = restore instanceof Uint8Array;
   let savedMounts = restore?.devices?.vsock?.mounts;
   if (packed) {
@@ -81,6 +100,7 @@ export async function createKernel({
     abort.abort(error);
     signal?.removeEventListener("abort", cancel);
     worker?.terminate();
+    rawNetwork?.close?.();
     started.reject(error);
     probed.reject(error);
     for (const promise of requests.values()) promise.reject(error);
@@ -123,6 +143,20 @@ export async function createKernel({
           break;
         case "vsock":
           probed.resolve();
+          break;
+        case "net-ready":
+          rawNetwork?.attach?.({
+            receiveFrame(frame) {
+              if (!abort.signal.aborted) worker.postMessage({ type: "net-receive", frame });
+            },
+          });
+          break;
+        case "net-transmit":
+          if (!abort.signal.aborted) rawNetwork?.send(data.frame);
+          break;
+        case "net-stats":
+          requests.get(data.request)?.resolve(data.stats);
+          requests.delete(data.request);
           break;
         case "mount-state":
           try {
@@ -208,7 +242,9 @@ export async function createKernel({
         jit,
         cpu,
         cpuQuantum,
+        cpuProfile,
         shm: !!shm,
+        network,
         disks,
         restore: saved,
       },
@@ -316,6 +352,7 @@ export async function createKernel({
           throw new RangeError("Invalid CPU observation range");
         return ask("cpu-watch", { start, end });
       },
+      netStats: () => ask("net-stats"),
       jitStats: () => ask("jit-stats"),
       async snapshot({
         stop: halt = false,

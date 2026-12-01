@@ -9,10 +9,11 @@ const params = new URLSearchParams(location.search);
 const cpu = params.get("cpu") ?? "kwemu";
 const bufferMode = params.get("buffers") ?? "session";
 const kwshm = bufferMode === "kwshm";
+const fetchNetwork = params.get("net") === "fetch";
 const share = params.get("share") === "1";
 const browserCompositor = kwshm || bufferMode === "copy";
 const kernelURL = cpu === "hybrid" ? hybridKernel : referenceKernel;
-let runtime = params.get("runtime") ?? (cpu === "hybrid" || kwshm || share ? "odin" : "unkernel");
+let runtime = params.get("runtime") ?? (cpu === "hybrid" || kwshm || share || fetchNetwork ? "odin" : "unkernel");
 status.dataset.cpu = cpu;
 const handoff = params.get("handoff") === "1";
 status.dataset.runtime = runtime;
@@ -74,7 +75,7 @@ async function readCheckpoint(initrd) {
   const inputs = [kernelURL.pathname.split("/").at(-1),initrd];
   if (agent === "odin") inputs.push("odin-guest/agent.cpio.gz");
   if (inputs.some(name => !versions[name])) return;
-  const key = [runtime,agent,bufferMode,params.get("jit") !== "0",...inputs.map(name => versions[name])].join("/");
+  const key = [runtime,agent,bufferMode,fetchNetwork,params.get("jit") !== "0",...inputs.map(name => versions[name])].join("/");
   const bytes = cache.readCheckpoint(key);
   return {cache,key,bytes:bytes && new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength)};
 }
@@ -94,9 +95,10 @@ async function boot(provider) {
     openGuestDisk(diskName, import.meta.url, lifetime.signal), checkpointEnabled ? undefined : image(),
   ]);
   const options = {
-    kernel, cpu, cpuQuantum:params.has("quantum") ? Number(params.get("quantum")) : undefined, disks:volume.disks, worker:true, cpus:1, jit:params.get("jit") !== "0", memoryMiB:96,
+    kernel, cpu, cpuProfile:params.get("profile")==="1", cpuQuantum:params.has("quantum") ? Number(params.get("quantum")) : undefined, disks:volume.disks, worker:true, cpus:1, jit:params.get("jit") !== "0", memoryMiB:96,
     memoryFallbackMiB:[], signal:lifetime.signal,
     ...(handoff ? {shm:false,net:false} : kwshm ? {shm:true} : {}),
+    ...(fetchNetwork ? {net:{kind:"net",backend:{kind:"wisp",servers:[],routes:{"madobe.test":new URL("./",import.meta.url).href}}}} : {}),
     onProgress(event) {
       if (event.stage === "download" && event.what === "initrd" && event.done)
         timing("assets", "VM 作成 → initramfs 受信完了", start);
@@ -228,6 +230,7 @@ async function runWayland(provider,bootTimes,resume,loadProvider) {
             status.dataset.cpuInstructions = String(stats.instructions);
             status.dataset.cpuFallbacks = String(stats.fallbacks);
             status.dataset.cpuReference = String(stats.referenceInstructions);
+            if(stats.fallbackOpcodes) status.dataset.cpuProfile=JSON.stringify(stats.fallbackOpcodes);
             append("初回描画までの AArch64 命令数　Odin " + stats.instructions + " · kwemu " + stats.referenceInstructions + "\n");
           }).catch(() => {});
         }
@@ -267,10 +270,15 @@ async function runWayland(provider,bootTimes,resume,loadProvider) {
       append("起動チェックポイントを作成できませんでした　" + error + "\n");
     }
   }
+  if (fetchNetwork && !resume) {
+    append("ゲストの HTTP 接続を試す　wget -qO- http://madobe.test/boot-revisions.json\n");
+    status.dataset.network="fetch";
+  }
   if (share && !resume) sharedTree=await (await import("./shared-files.js")).shareFiles(vm,lifetime.signal);
   if (!resume) launched = performance.now();
   const container = resume ? await vm.attach(resume.tty,{replay:false}) : await vm.spawn("/bin/sh", ["-ec", `
     ${diskName !== null ? "mkdir -p /opt/wayland/data && mount -t ext4 -o sync /dev/wda /opt/wayland/data" : ""}
+    ${fetchNetwork ? "ip link set eth0 up && ip addr replace 10.0.2.15/24 dev eth0 && ip route replace default via 10.0.2.2 && mkdir -p /opt/wayland/etc && echo nameserver 10.0.2.3 > /opt/wayland/etc/resolv.conf" : ""}
     cp /bin/busybox /opt/wayland/bin/
     echo "guest pidns=$(readlink /proc/self/ns/pid) mntns=$(readlink /proc/self/ns/mnt)"
     exec /bin/unshare -mupif /bin/chroot /opt/wayland /bin/busybox sh /init "$1" "$2"
@@ -292,10 +300,24 @@ async function runWayland(provider,bootTimes,resume,loadProvider) {
         const start = performance.now();
         const provider = await loadProvider(target);
         let tty;
-        const snapshot = await guest.snapshot({commit:state => {
+        const capture = () => guest.snapshot({commit:state => {
           tty = state.ttys?.find(entry => entry.id === container.sessionId);
           if (!tty) throw new Error("ゲストの端末を保存できませんでした");
         }});
+        let snapshot;
+        for (;;) {
+          try {
+            snapshot = await capture();
+            break;
+          } catch (error) {
+            // The reference host reports transient pre-commit blockers as text.
+            // Once committed the original VM has stopped and must never be retried.
+            if (runtime !== "unkernel" || tty || performance.now()-start > 7000 ||
+                !/snapshot: (?:errno 16\b|.* in flight\b)/i.test(error.message)) throw error;
+            await new Promise(resolve => setTimeout(resolve,70));
+            lifetime.signal.throwIfAborted();
+          }
+        }
         return {provider,target,snapshot,tty,identity,start};
       })();
       switching.then(changed.resolve,error => {

@@ -12,6 +12,15 @@ reference_quantum: u64
 @(export)
 cpu_configure :: proc "c" (quantum: u32) {reference_quantum = u64(quantum)}
 
+// Group by the leading 12 opcode bits and keep a representative instruction
+// for disassembly. Counts are exits from Odin, not a sample of all kwemu work.
+profile_fallbacks: bool
+profile_bins: [4096][2]u32
+@(export)
+cpu_profile :: proc "c" (enabled: bool) {profile_fallbacks = enabled}
+@(export)
+cpu_profile_buffer :: proc "c" () -> rawptr {return &profile_bins[0]}
+
 CPU_FALLBACK :: u32(0xffff_ffff)
 CPU_PC :: 256
 CPU_NZCV :: 264
@@ -306,7 +315,14 @@ cpu_prefix :: proc "contextless" (cpu, regs: u32) -> u32 {
 		next, step := integer_step(word, regs, pc)
 		if step == .Fallback {
 			memory, addr := memory_step(word, regs, pc, cpu, base, pgd, &read_page, &write_page)
-			if memory == .Unsupported do break
+			if memory == .Unsupported {
+				if profile_fallbacks {
+					bin := &profile_bins[word >> 20]
+					bin[0] += 1
+					bin[1] = word
+				}
+				break
+			}
 			if memory == .Read_Fault || memory == .Write_Fault {
 				event, access, fault_addr = 2, u32(memory == .Write_Fault), addr
 				cpu_stats.faults += 1

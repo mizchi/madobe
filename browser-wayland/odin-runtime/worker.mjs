@@ -12,7 +12,20 @@ self.onmessage = ({ data }) => {
 function failed(error) {
   postMessage({ type: "error", message: error?.stack || String(error) });
 }
-async function boot({ kernel, archive, cmdline, memoryMiB, jit, cpu, cpuQuantum, shm, disks, restore }) {
+async function boot({
+  kernel,
+  archive,
+  cmdline,
+  memoryMiB,
+  jit,
+  cpu,
+  cpuQuantum,
+  cpuProfile,
+  shm,
+  network,
+  disks,
+  restore,
+}) {
   const resuming = Boolean(restore);
   let packed;
   if (restore instanceof Uint8Array) {
@@ -123,8 +136,9 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, cpu, cpuQuantum,
         {
           type: event === 7 ? "adopted-stream" : "stream",
           id,
-          local,
-          remote,
+          // Wasm i32 returns a signed Number. AF_VSOCK ephemeral ports use all 32 bits.
+          local: local >>> 0,
+          remote: remote >>> 0,
           request: connecting.get(id),
           port: port2,
         },
@@ -180,7 +194,26 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, cpu, cpuQuantum,
         (event) => postMessage({ type: "shm-event", ...event }),
       )
     : undefined;
+  let nic, router;
+  if (network) {
+    const { ethernetDevice, macBytes } = await import("./ethernet.mjs");
+    const mac = macBytes(network.mac);
+    nic = ethernetDevice(
+      bytes,
+      mac,
+      () => raise(1 << 2),
+      (frame) => {
+        if (router) router.send(frame);
+        else postMessage({ type: "net-transmit", frame }, [frame.buffer]);
+      },
+    );
+    if (network.kind === "gateway") {
+      const { createGateway } = await import("./gateway.mjs");
+      router = await createGateway(nic, network.routes);
+    }
+  }
   const hostImports = {
+    ethernet: nic?.imports ?? { transmit_frame: () => {}, receive_length: () => 0, receive_frame: () => 0 },
     env: { memory },
     scalar_memory: scalarMemory,
     shm_transport: shared?.transport ?? { shm_run: () => {} },
@@ -220,6 +253,8 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, cpu, cpuQuantum,
   const host = await WebAssembly.instantiate(await hostModule, hostImports);
   const wasi = (hostCore = host.exports);
   hostBytes = new Uint8Array(wasi.memory.buffer);
+  wasi.net_configure(!!nic);
+  if (nic) hostBytes.set(nic.mac, wasi.net_mac_buffer());
   wasi.block_configure(BigInt(disk?.size ?? 0), bytes.length);
   const encodedCommand = new TextEncoder().encode(cmdline);
   if (wasi.boot_configure(encodedCommand.length, archive.length))
@@ -229,7 +264,11 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, cpu, cpuQuantum,
   const suspended = new Map();
   const dropped = Symbol("completed Linux task");
   dispatch = (data) => {
-    if (data.type === "mounts-ready") {
+    if (data.type === "net-receive") {
+      nic?.receiveFrame(data.frame);
+    } else if (data.type === "net-stats") {
+      postMessage({ type: "net-stats", request: data.request, stats: { ...nic?.stats, ...router?.stats } });
+    } else if (data.type === "mounts-ready") {
       restoredFiles.resolve();
     } else if (data.type === "mount-report") {
       if (data.message) mountReport?.reject(Object.assign(new Error(data.message), { code: data.code }));
@@ -296,6 +335,18 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, cpu, cpuQuantum,
         "referenceInstructions",
       ].entries()) {
         stats[name] = Number(wasi.cpu_stat(index));
+      }
+      if (cpuProfile && cpu === "hybrid") {
+        const bins = new Uint32Array(wasi.memory.buffer, wasi.cpu_profile_buffer(), 4096 * 2);
+        stats.fallbackOpcodes = [];
+        for (let i = 0; i < bins.length; i += 2) {
+          if (bins[i])
+            stats.fallbackOpcodes.push({
+              count: bins[i],
+              example: bins[i + 1].toString(16).padStart(8, "0"),
+            });
+        }
+        stats.fallbackOpcodes.sort((a, b) => b.count - a.count);
       }
       postMessage({ type: "cpu-stats", request: data.request, stats });
     } else if (data.type === "jit-stats") {
@@ -390,6 +441,8 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, cpu, cpuQuantum,
         throw Object.assign(new Error("A guest disk request is still in flight"), { code: "EBUSY" });
       if (packets.length || [...streams.values()].some((stream) => stream.write))
         throw Object.assign(new Error("A VSOCK transfer is still in flight"), { code: "EBUSY" });
+      if (nic?.busy || router?.busy)
+        throw Object.assign(new Error("Network traffic is still in flight"), { code: "EBUSY" });
       let mounts;
       if (pending.withMounts) {
         mountReport = Promise.withResolvers();
@@ -425,6 +478,7 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, cpu, cpuQuantum,
         devices: {
           vsock: mounts ? { ...socketConfig, mounts } : (socketConfig ?? null),
           ...(shared ? { shm: shared.save() } : {}),
+          ...(nic ? { network: { mac: [...nic.mac] } } : {}),
         },
         ...(pending.ttys?.length ? { ttys: pending.ttys } : {}),
       };
@@ -510,7 +564,14 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, cpu, cpuQuantum,
     wasm_driver_block_info: (dev, ptr) => wasi.block_info(dev, BigInt(ptr)),
     wasm_driver_block_submit: (ptr) => wasi.block_submit(BigInt(ptr)),
     wasm_driver_block_reap: wasi.block_reap,
-    wasm_driver_net_init: () => -19n,
+    wasm_driver_net_init: (p) => {
+      const result = wasi.net_init(BigInt(p));
+      if (result === 0n) postMessage({ type: "net-ready" });
+      return result;
+    },
+    wasm_driver_net_send: (p, n) => wasi.net_send(BigInt(p), BigInt(n)),
+    wasm_driver_net_rx_len: wasi.net_rx_len,
+    wasm_driver_net_recv: (p, n) => wasi.net_recv(BigInt(p), BigInt(n)),
   };
   // Nonexistent devices have no working data path. Fail clearly if a new kernel calls one.
   for (const { module, name } of WebAssembly.Module.imports(kernel)) {
@@ -533,6 +594,7 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, cpu, cpuQuantum,
     if (!linux.madobe_reference_cpu || !linux.madobe_code_store)
       throw new Error("Missing kwemu interoperation entries");
     wasi.cpu_configure(cpuQuantum);
+    wasi.cpu_profile(!!cpuProfile);
     linux.__indirect_function_table.set(linux.madobe_cpu_slot.value, wasi.cpu_run);
   }
   irq = Number(linux.wasm_host_irqs.value);
@@ -552,9 +614,15 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, cpu, cpuQuantum,
     if (
       !Object.hasOwn(devices, "vsock") ||
       Object.hasOwn(devices, "shm") !== !!shared ||
-      Object.keys(devices).some((key) => key !== "vsock" && key !== "shm")
+      Object.keys(devices).some((key) => key !== "vsock" && key !== "shm" && key !== "network")
     )
       throw new Error("Snapshot requires unsupported devices or host filesystem mounts");
+    if (
+      Object.hasOwn(devices, "network") !== !!nic ||
+      (nic && (devices.network?.mac?.length !== 6 || nic.mac.some((v, i) => v !== devices.network.mac[i])))
+    )
+      throw new Error("Snapshot network device or MAC address changed");
+    if (nic) postMessage({ type: "net-ready" });
     if (!Number.isFinite(restore.monotonicMs) || !(restore.input instanceof Uint8Array))
       throw new Error("Invalid snapshot clock or console input");
     if (packed) packed.copyMemory(bytes, Number(linux._end.value));

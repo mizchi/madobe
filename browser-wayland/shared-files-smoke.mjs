@@ -10,6 +10,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
 try {
   for (const runtime of ["odin", "unkernel"]) {
     const page = await browser.newPage({ viewport: { width: 1600, height: 920 } });
+    if (process.env.VERBOSE) page.on("console", (m) => console.log(m.text()));
     try {
       base.searchParams.set("runtime", runtime);
       await page.goto(base.href);
@@ -47,7 +48,7 @@ try {
       await guest.locator("#desktop").click();
       await typeShellCommand(
         page,
-        `echo after-switch >> /shared/result.txt && printf '\\033]2;shared-resumed\\007'`,
+        `printf '\\033]2;writing-shared\\007'; echo after-switch >> /shared/result.txt && printf '\\033]2;shared-resumed\\007'`,
       );
       await page.keyboard.press("Enter");
       await page.waitForFunction(
@@ -61,6 +62,28 @@ try {
       assert.equal(artifact.suggestedFilename(), "result.txt");
       assert.equal(await readFile(await artifact.path(), "utf8"), "ブラウザから\nfrom-linux\nafter-switch\n");
       console.log(JSON.stringify({ runtime, upload: "素材.in", download: artifact.suggestedFilename() }));
+    } catch (error) {
+      const ui = page.frameLocator("iframe.linux-surface");
+      console.error(
+        await ui
+          .locator("body")
+          .evaluate((el) => ({
+            title: el.ownerDocument.title,
+            focus: el.ownerDocument.activeElement?.outerHTML.slice(0, 160),
+          }))
+          .catch(() => ({})),
+      );
+      console.error(
+        await ui
+          .locator("#status")
+          .textContent({ timeout: 2000 })
+          .catch(() => ""),
+        await ui
+          .locator("#log")
+          .textContent({ timeout: 2000 })
+          .catch(() => ""),
+      );
+      throw error;
     } finally {
       await page.close();
     }
