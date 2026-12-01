@@ -86,7 +86,7 @@ bulk_loop :: proc "contextless" (c: Loop_Context, n: u32, at: u32) -> (count: u6
 		sp, mapped = data_address(c.base, c.pgd, source, 2, c.read_cache)
 		if !mapped || (u64(dp) < u64(sp) + u64(total) && u64(sp) < u64(dp) + u64(total)) do return 0, false
 	}
-	notify_store(u64(c.cpu), u64(dp), u64(total))
+	code_store(u64(c.cpu), u64(dp), u64(total))
 	if n == 3 {fill_guest(dp, u32(gpr(c.regs, rt)), total)} else {
 		last := sp + total - 16
 		vector_write(c.regs, rt, {read_u64(last), read_u64(last + 8)})

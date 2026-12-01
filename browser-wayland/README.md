@@ -49,7 +49,7 @@ RUNS=8 npm run bench -- "$BEFORE_URL" "$AFTER_URL"
 |---|---|
 | VM の起動と入出力 | Odin/Wasm が Linux の起動引数、読み取り専用 initramfs、WASI の時計待ちと virtio-vsock の接続・転送・クレジット・切断を処理。ブラウザの Worker が WebAssembly JSPI、タイマー、乱数、メモリ間コピーを担当する。 |
 | プロセスと端末 | Madobe の kwtty クライアントが `exec` と `spawn`、stdin/stdout/stderr、PTY サイズ、シグナル、終了状態を扱う。ゲスト内では Odin で書いた静的 AArch64 ELF が fork/exec、Linux パイプ・PTY、シグナル、子の回収を担当する。このデモのゲストアカウントは root。 |
-| CPU、OS、アプリ | 共通の Wasm 版 Linux カーネルと kwemu の AArch64 実行器を使う。kwemu が生成したホットブロックの範囲と寿命を Odin 側で管理し、Worker で Wasm 関数として登録・解放する。`jit=0` でインタープリターに切り替えられる。Wayland の wland、foot、Alpine の ELF と initramfs は両ホストで共通。 |
+| CPU、OS、アプリ | Wasm 版 Linux カーネルを使い、AArch64 実行器を `cpu=kwemu`、`cpu=hybrid`、`cpu=odin` から選べる。kwemu が生成したホットブロックの範囲と寿命を Odin 側で管理し、Worker で Wasm 関数として登録・解放する。`jit=0` でインタープリターに切り替えられる。Wayland の wland、foot、Alpine の ELF と initramfs は両ホストで共通。 |
 | VM の構成 | 1 CPU、タイルの設定は RAM 96 MiB、起動ごとに新しい rootfs。名前付き ext4 ディスクを任意で接続できる。NIC、共有ファイル、スナップショットに対応。SMP は今後の対象。 |
 
 ゲスト内のサービスも独立して選べる。`runtime=odin` は Odin ゲストを、`runtime=unkernel` は kwbox を既定とし、`agent=odin` または `agent=kwbox` で組み替えられる。Odin ゲストを選ぶと約 15.6 KB の圧縮 initramfs 層を追加する。[ゲスト内の実装](./odin-guest) · [クロスビルド](./build-guest-agent.py)
@@ -67,6 +67,8 @@ Odin ホストでは Linux の `sched_yield` を Worker のメッセージキュ
 公開 Pages の同一リビジョン（`8e1f189`、Worker の待ち時間を変更する前）でも 6 組を採取した。クリックからシェルまでの中央値は初回が上流 2,794 ms、Odin 2,417 ms、開き直しが 1,232 ms、1,447 ms。最初の Enter から応答までは初回が 33 ms、223 ms、2,000 行の描画は 265 ms、796 ms。いずれも実際の Wayland 端末での値。[公開ページの全試行](./benchmarks/2026-12-02-pages-runtimes.json)
 
 ゲストの `spawn` と `exec` はユーザー名または UID を受け取る。Odin のサービスはゲストの `/etc/passwd` と `/etc/group` からホーム、シェル、補助グループを読み、子プロセスの UID・GID と PTY の所有者を設定する。4 構成の試験では UID 1654 のユーザーを作り、名前と数値による起動、補助グループ 1998、ホームと端末権限 0620 を照合した。[ゲストのアカウント処理](./odin-guest/account.odin)
+
+現在のホストとゲストを一緒に切り替え、CPU を kwemu に固定して 7 組交互に測定した。Chromium 153、同じローカル静的サイト、Odin/WebGPU での中央値。初回のクリックからシェルまでは上流 SDK + kwbox が 1,528 ms、Odin ホスト + Odin ゲストが 1,479 ms。Enter から最初の応答は 27 / 117 ms、2,000 行目の描画は 202 / 526 ms。開き直しのシェル準備は 1,042 / 1,053 ms だった。[全 28 起動の記録](./benchmarks/2026-12-02-hosts-current.json)
 
 ### AArch64 命令を Odin で実行する
 
@@ -88,6 +90,14 @@ FPCR の 4 種の丸めモード、FPSR のフラグ、binary32 / binary64 の�
 
 同じ Linux ELF でレジスタ演算を 200 万回繰り返した 9 回の中央値は、Odin インタープリター 123.0 ms、Odin JIT 34.5 ms、kwemu 10.6 ms。Wayland 端末の初回描画では約 955 万命令を一括処理し、汎用ループのコンパイルによる実行は 0 命令だった。同一ビルドで有効・無効を交互に測った 5 組では、クリックからシェルまでの中央値が 5,781 → 6,710 ms、開き直しは 4,250 → 4,992 ms。既定の CPU は kwemu のまま。バックグラウンドでも負荷試験が動いていたので、比較にはこの組の測定値を使う。[端末の全測定値](./benchmarks/2026-12-02-cpu-loops.json) · [レジスタ演算の全測定値](./benchmarks/2026-12-02-cpu-loops-micro.json)
 
+
+### kwemu を外して Wayland を動かす
+
+デスクトップを `?cpu=odin` で開き、「Linux ターミナル」を選ぶ。専用の Wasm カーネルから kwemu のユーザーモード実行関数 `kw_run` の元の本体を取り除き、Linux から Odin の実行器を直接呼ぶ。圧縮カーネルは 2,799,136 バイト（通常版は 2,990,663 バイト）。別途 Odin の CPU ホストを読み込む。Linux カーネル、Alpine、wland、foot は共通で、上流 SDK の JavaScript はこの構成では読み込まない。[公開デモ](https://mizchi.github.io/madobe/?cpu=odin) · [カーネルの生成](./cpu_image.py)
+
+BusyBox のシェルと `sha256sum`、Wayland コンポジタ、端末のフォント処理と初回描画までを実行した。ARMv8.0 の基本機能をゲストに通知し、単一 CPU 上の排他的ロード／ストア、SIMD 構造体転送・シフト、浮動小数点の型変換、平方根、融合積和などを扱う。初回描画の一例は Odin 178,219,120 命令、kwemu 0 命令。未実装の命令・演算に遭遇したゲストプロセスには Linux が SIGILL を送る。`profile=1` でブラウザのコンソールにその PC と命令語を出せる。[Odin CPU](./odin-runtime/cpu.odin) · [実 Linux 上の差分試験](./cpu-smoke.mjs)
+
+独立 CPU のスナップショットは同じ専用カーネルで復元する。CI では PTY を開いたシェルの PID・出力履歴・端末サイズを引き継ぐ。上流ホストへの引き継ぎを試すには共通カーネルの `?handoff=1` を使う。デモ以外の Linux アプリを走らせるときは、対象の命令や例外処理を上流と比較できる `?cpu=hybrid` も用意している。[端末の復元試験](./terminal-restore-smoke.mjs) · [上流ホストとの引き継ぎ](https://mizchi.github.io/madobe/?handoff=1)
 
 ## Linux の共有メモリをホストで読む
 

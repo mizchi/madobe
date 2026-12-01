@@ -1,13 +1,18 @@
 // ARMv8-A user-mode integer execution against the pinned Linux kw_cpu ABI.
-// The guest kernel handles reported faults. kwemu handles unsupported instructions
-// and owns the exclusive monitor and its own cache of decoded instructions.
+// Linux handles faults and signals. Hybrid execution delegates unsupported
+// instructions to kwemu. The independent CPU returns architectural traps.
 package linux_host
 
 foreign import cpu_engine "cpu_engine"
 foreign cpu_engine {
+	illegal_instruction :: proc "c" (pc: u64, word: u32) ---
 	reference_run :: proc "c" (cpu, regs: u64) -> u32 ---
 	notify_store :: proc "c" (cpu, address, size: u64) ---
 }
+independent_cpu: bool
+@(export)
+cpu_independent :: proc "c" (enabled: bool) {independent_cpu = enabled}
+code_store :: proc "contextless" (cpu, address, size: u64) {if !independent_cpu do notify_store(cpu, address, size)}
 reference_quantum: u64
 @(export)
 cpu_configure :: proc "c" (quantum: u32) {reference_quantum = u64(quantum)}
@@ -182,6 +187,8 @@ Step :: enum {
 }
 // Update registers only once an entire encoding is known to be supported.
 integer_step :: proc "contextless" (w, regs: u32, pc: u64) -> (u64, Step) {
+	// Load/store encodings go directly to the MMU and memory decoder.
+	if w & 0x0a000000 == 0x08000000 do return pc, .Fallback
 	next := pc + 4
 	rd, rn, rm := w & 31, (w >> 5) & 31, (w >> 16) & 31
 	width := u32(64) if w >> 31 != 0 else u32(32)
@@ -189,7 +196,13 @@ integer_step :: proc "contextless" (w, regs: u32, pc: u64) -> (u64, Step) {
 	switch {
 	case w & 0xffe0001f == 0xd4000001:
 		return next, .Syscall
-	case w == 0xd503201f: // NOP
+	case w & 0xfffff01f == 0xd503201f: // HINT, including PAC and BTI hints on ARMv8.0
+	case w & 0xfffff09f == 0xd503309f || w == 0xd5033fdf: // DSB / DMB / ISB on the single-CPU host
+	case w & 0xffffffe0 == 0xd53b00e0:
+		set_gpr(regs, rd, 4) // DCZID_EL0 (64-byte DC ZVA)
+	case w & 0xffffffe0 == 0xd53b0020:
+		set_gpr(regs, rd, 0x8444c004) // CTR_EL0
+
 	case w & 0x1f800000 == 0x12800000:
 		// MOVN, MOVZ, MOVK
 		hw := (w >> 21) & 3
@@ -287,7 +300,7 @@ integer_step :: proc "contextless" (w, regs: u32, pc: u64) -> (u64, Step) {
 		if w & 0xfffffc1f == 0xd63f0000 do set_gpr(regs, 30, next)
 		next = target
 	case:
-		if !arithmetic_step(w, regs, width, mask) && !vector_step(w, regs) && !floating_step(w, regs) do return pc, .Fallback
+		if !arithmetic_step(w, regs, width, mask) && !vector_step(w, regs) && !floating_step(w, regs) && !neon_step(w, regs) && !convert_step(w, regs) && !fused_step(w, regs) do return pc, .Fallback
 	}
 	return next, .Next
 }
@@ -304,6 +317,7 @@ cpu_prefix :: proc "contextless" (cpu, regs: u32) -> u32 {
 	event := CPU_FALLBACK
 	access: u32
 	fault_addr: u64
+	fault_word: u32
 	for {
 		if retired := start - budget;
 		   retired % 64 == 0 &&
@@ -322,6 +336,11 @@ cpu_prefix :: proc "contextless" (cpu, regs: u32) -> u32 {
 		if step == .Fallback {
 			memory, addr := memory_step(word, regs, pc, cpu, base, pgd, &read_page, &write_page)
 			if memory == .Unsupported {
+				if independent_cpu {
+					event = 4 if word & 0xffe0001f == 0xd4200000 else 3
+					fault_addr, fault_word = pc, word
+					illegal_instruction(pc, word)
+				}
 				if profile_fallbacks {
 					bin := &profile_bins[word >> 20]
 					bin[0] += 1
@@ -329,6 +348,7 @@ cpu_prefix :: proc "contextless" (cpu, regs: u32) -> u32 {
 				}
 				break
 			}
+			if memory == .Misaligned {event, fault_addr = 5, addr; break}
 			if memory == .Read_Fault || memory == .Write_Fault {
 				event, access, fault_addr = 2, u32(memory == .Write_Fault), addr
 				cpu_stats.faults += 1
@@ -365,7 +385,7 @@ cpu_prefix :: proc "contextless" (cpu, regs: u32) -> u32 {
 		put_u32(cpu + CPU_EVENT, event)
 		put_u32(cpu + CPU_EVENT + 4, access)
 		write_u64(cpu + CPU_EVENT + 8, fault_addr)
-		write_u64(cpu + CPU_EVENT + 16, 0)
+		write_u64(cpu + CPU_EVENT + 16, u64(fault_word))
 	}
 	return event
 }
@@ -376,6 +396,7 @@ cpu_prefix :: proc "contextless" (cpu, regs: u32) -> u32 {
 cpu_run :: proc "c" (cpu_addr, regs_addr: u64) -> u32 {
 	if !in_ram(cpu_addr, 64) || !in_ram(regs_addr, 800) do return CPU_FALLBACK
 	cpu, regs := u32(cpu_addr), u32(regs_addr)
+	if independent_cpu {reservation.active = false; return cpu_prefix(cpu, regs)}
 	for {
 		event := cpu_prefix(cpu, regs)
 		if event != CPU_FALLBACK do return event

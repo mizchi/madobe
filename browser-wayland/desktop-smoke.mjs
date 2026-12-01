@@ -12,13 +12,15 @@ try {
   const context = await browser.newContext({ viewport: { width: 1600, height: 920 } });
   const page = await context.newPage();
   page.setDefaultTimeout(30000);
+  if (process.env.VERBOSE) page.on("console", m => console.log(m.text()));
   const errors = [];
   const archives = [];
   const guestResponses = [];
-  const hybrid = url.searchParams.get("cpu") === "hybrid";
-  const kernelName = hybrid ? "guest-kernel-cpu.wasm.gz" : "guest-kernel.wasm.gz";
+  const strict = url.searchParams.get("cpu") === "odin";
+  const hybrid = url.searchParams.get("cpu") === "hybrid" || url.searchParams.get("cpujit") === "1";
+  const kernelName = strict ? "guest-kernel-odin.wasm.gz" : hybrid ? "guest-kernel-cpu.wasm.gz" : "guest-kernel.wasm.gz";
   const kwshm = url.searchParams.get("buffers") === "kwshm";
-  const runtime = url.searchParams.get("runtime") ?? (hybrid || kwshm ? "odin" : "unkernel");
+  const runtime = url.searchParams.get("runtime") ?? (strict || hybrid || kwshm ? "odin" : "unkernel");
   const runtimePaths = new Set();
   const agent = url.searchParams.get("agent") ?? (runtime === "odin" ? "odin" : "kwbox");
   const checkpoint = url.searchParams.get("boot") === "checkpoint" && !url.searchParams.has("disk");
@@ -28,7 +30,7 @@ try {
     const path = new URL(req.url()).pathname;
     if (path.includes("/node_modules/unkernel/") || /\/odin-runtime\/host(?:-cpu)?\.wasm$/.test(path) || path.endsWith("/odin-guest/agent.cpio.gz")) runtimePaths.add(path);
     const name = path.split("/").at(-1);
-    if (/^(?:unkernel\.wasm|guest-kernel(?:-cpu)?\.wasm\.gz|(?:guest|foot)\.(?:cpio|tar)\.gz)$/.test(name)) archives.push(name);
+    if (/^(?:unkernel\.wasm|guest-kernel(?:-cpu|-odin)?\.wasm\.gz|(?:guest|foot)\.(?:cpio|tar)\.gz)$/.test(name)) archives.push(name);
   });
   context.on("response", response => {
     const req = response.request();
@@ -90,9 +92,10 @@ try {
     sharedBufferBytes = Number(await linux.locator("#status").getAttribute("data-buffer-bytes"));
     assert.ok(sharedBufferBytes > 4096, "Wayland must read the exported pixels from guest memory");
   }
-  if (hybrid && runtime === "odin") {
+  if ((hybrid || strict) && runtime === "odin") {
     await linux.locator("#status[data-cpu-instructions]").waitFor();
     assert.ok(Number(await linux.locator("#status").getAttribute("data-cpu-instructions"))>0);
+    if(strict) assert.equal(await linux.locator("#status").getAttribute("data-cpu-reference"),"0");
   }
   const kernelRequests = () => archives.filter(name => name === kernelName).length;
   const firstKernelRequests = kernelRequests();

@@ -1,11 +1,13 @@
 """Add a replaceable kw_run entry to the pinned wasm32 uniprocessor kernel.
 
-The existing function indices stay stable. The original body becomes the last
-defined function and a new table slot optionally holds the Odin implementation.
-A null slot or a return value of -1 selects the original CPU at the current PC.
+The hybrid image keeps the original runner as a fallback. The independent
+image replaces its body with a mandatory indirect call into Odin and prunes
+unreachable code. Existing function indices stay stable during patching.
 """
 import gzip
 import hashlib
+import subprocess
+import tempfile
 from pathlib import Path
 
 from boot_image import read_uleb, write_boot_revisions
@@ -57,7 +59,7 @@ def field(data):
     return leb(len(data)) + data
 
 
-def cpu_kernel(module):
+def cpu_kernel(module, *, independent=False):
     if module[:8] != b'\0asm\x01\0\0\0':
         raise ValueError("Invalid Wasm header")
     reader = Reader(module[8:])
@@ -142,9 +144,15 @@ def cpu_kernel(module):
     wrapper = (b'\x01\x01\x7f' + iconst(slot) + b'\x25\x00\xd1\x04\x7f' +
                call_ref + b'\x05\x20\x00\x20\x01' + iconst(slot) + b'\x11' + leb(signature) +
                b'\x00\x22\x02\x41\x7f\x46\x04\x7f' + call_ref + b'\x05\x20\x02\x0b\x0b\x0b')
-    bodies[run-imported_functions] = wrapper
-    bodies.append(original)
-    types.append(signature)
+    if independent:
+        # There is no original kw_run body or reference export in this image.
+        # Only an installed Odin CPU can execute userspace.
+        bodies[run-imported_functions] = (b'\x00\x20\x00\x20\x01' + iconst(slot) +
+                                        b'\x11' + leb(signature) + b'\x00\x0b')
+    else:
+        bodies[run-imported_functions] = wrapper
+        bodies.append(original)
+        types.append(signature)
     standard[3] = leb(len(types)) + b''.join(leb(t) for t in types)
     standard[10] = leb(len(bodies)) + b''.join(field(body) for body in bodies)
     # Publish the immutable slot number so the Worker never guesses at a
@@ -154,16 +162,25 @@ def cpu_kernel(module):
     standard[6] = leb(num_globals+1) + standard[6][globals_.pos:] + b'\x7f\x00' + iconst(slot) + b'\x0b'
     exports = Reader(standard[7])
     num_exports = exports.number()
-    standard[7] = (leb(num_exports+3) + standard[7][exports.pos:] +
-                   field(b'madobe_cpu_slot') + b'\x03' + leb(num_globals) +
-                   field(b'madobe_reference_cpu') + b'\x00' + leb(reference) +
-                   field(b'madobe_code_store') + b'\x00' + leb(notify))
+    added = [(b'madobe_cpu_slot', 3, num_globals)]
+    if not independent:
+        added += [(b'madobe_reference_cpu', 0, reference), (b'madobe_code_store', 0, notify)]
+    standard[7] = leb(num_exports+len(added)) + standard[7][exports.pos:] + b''.join(
+        field(name) + bytes([kind]) + leb(index) for name,kind,index in added)
     return module[:8] + b''.join(bytes([kind]) + field(standard[kind] if kind else body) for kind,body in sections)
 
 def write_kernel_images(root, kernel):
     exports = []
     for name, code, export in (("guest-kernel.wasm.gz", kernel, "export default"),
-                               ("guest-kernel-cpu.wasm.gz", cpu_kernel(kernel), "export const hybridKernel =")):
+                               ("guest-kernel-cpu.wasm.gz", cpu_kernel(kernel), "export const hybridKernel ="),
+                               ("guest-kernel-odin.wasm.gz", cpu_kernel(kernel, independent=True), "export const odinKernel =")):
+        if name == "guest-kernel-odin.wasm.gz":
+            # Prune functions only reachable from the removed kwemu runner.
+            with tempfile.TemporaryDirectory() as directory:
+                wasm = Path(directory) / "kernel.wasm"
+                wasm.write_bytes(code)
+                code = subprocess.check_output([root / "node_modules/.bin/wasm-opt", wasm,
+                    "--detect-features", "--remove-unused-module-elements", "--strip-debug", "-o", "-"])
         compressed = gzip.compress(code, mtime=0)
         (root / name).write_bytes(compressed)
         revision = hashlib.sha256(compressed).hexdigest()

@@ -33,7 +33,7 @@ if __name__ == "__main__":
     shutil.copytree(desktop / "www", site, ignore=shutil.ignore_patterns("*.map"))
     linux = site / "linux"
     linux.mkdir()
-    for name in ("demo.js", "sound-demo.js", "framebuffer-demo.js", "boot-revisions.json", "guest-agent.js", "wayland-buffers.js", "shared-files.js", "guest-disk.js", "kernel-asset.js", "guest-kernel.wasm.gz", "guest-kernel-cpu.wasm.gz", "guest-data.kwsparse.gz", "foot.cpio.gz", "guest.cpio.gz"):
+    for name in ("demo.js", "sound-demo.js", "framebuffer-demo.js", "boot-revisions.json", "guest-agent.js", "wayland-buffers.js", "shared-files.js", "guest-disk.js", "kernel-asset.js", "guest-kernel.wasm.gz", "guest-kernel-cpu.wasm.gz", "guest-kernel-odin.wasm.gz", "guest-data.kwsparse.gz", "foot.cpio.gz", "guest.cpio.gz"):
         copy(guest / name, linux / name)
     for name in ("host.wasm", "host-cpu.wasm", "runtime.mjs", "worker.mjs", "streams.mjs", "process.mjs", "jit.mjs", "disk.mjs", "snapshot.mjs", "shm-device.mjs", "shm-client.mjs", "mounts.mjs", "memory-fs.mjs", "p9.wasm", "ethernet.mjs", "gateway.mjs", "wisp.mjs", "gateway.wasm", "graphics-client.mjs", "graphics-device.mjs", "sound.wasm", "sound-client.mjs", "sound-device.mjs"):
         copy(guest / "odin-runtime" / name, linux / "odin-runtime" / name)

@@ -61,6 +61,7 @@ jobs:
           node runtime-smoke.mjs 'http://127.0.0.1:4182/site/linux/'
           node cpu-smoke.mjs 'http://127.0.0.1:4182/site/linux/'
           node desktop-smoke.mjs 'http://127.0.0.1:4182/site/?cpu=hybrid'
+          node desktop-smoke.mjs 'http://127.0.0.1:4182/site/?cpu=odin&boot=checkpoint'
           node sound-smoke.mjs 'http://127.0.0.1:4182/site/linux/'
           node sound-ui-smoke.mjs 'http://127.0.0.1:4182/site/'
           node framebuffer-smoke.mjs 'http://127.0.0.1:4182/site/linux/'

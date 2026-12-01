@@ -93,7 +93,8 @@ export async function createKernel({
   if (disks.length > 1) throw new RangeError("The Odin host supports one data disk");
   if (!Number.isSafeInteger(cpuQuantum) || cpuQuantum < 0 || cpuQuantum > 0xffffffff)
     throw new RangeError("Invalid CPU reference quantum");
-  if (cpu !== "kwemu" && cpu !== "hybrid") throw new RangeError("Unknown AArch64 CPU engine");
+  if (cpu !== "kwemu" && cpu !== "hybrid" && cpu !== "odin")
+    throw new RangeError("Unknown AArch64 CPU engine");
   if (cpus !== 1) throw new RangeError("The Odin browser host supports one CPU");
   if (!Number.isInteger(memoryMiB) || memoryMiB < 1 || memoryMiB > 2047)
     throw new RangeError("Invalid wasm32 guest memory size");

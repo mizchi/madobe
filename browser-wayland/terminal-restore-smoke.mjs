@@ -5,7 +5,11 @@ import { chromium } from "playwright-core";
 const base = new URL(process.argv[2] ?? "http://127.0.0.1:4173/desktop/linux/");
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
 try {
-  for (const agent of ["odin", "kwbox"]) {
+  for (const [agent, cpu] of [
+    ["odin", "kwemu"],
+    ["kwbox", "kwemu"],
+    ["odin", "odin"],
+  ]) {
     const page = await browser.newPage();
     page.on("console", (m) => {
       if (process.env.VERBOSE) console.log(m.text());
@@ -13,13 +17,16 @@ try {
     await page.goto(new URL("../", base).href);
     await page.waitForFunction(() => crossOriginIsolated);
     const result = await page.evaluate(
-      async ({ base, agent }) => {
+      async ({ base, agent, cpu }) => {
         const url = (file) => new URL(file, base);
         const odin = await import(url("odin-runtime/runtime.mjs"));
         const upstream = await import(url("node_modules/unkernel/dist/web.mjs"));
         const { guestBootImage } = await import(url("guest-agent.js"));
         const common = {
-          kernel: await odin.loadKernelModule(url("guest-kernel.wasm.gz")),
+          cpu,
+          kernel: await odin.loadKernelModule(
+            url(cpu === "odin" ? "guest-kernel-odin.wasm.gz" : "guest-kernel.wasm.gz"),
+          ),
           worker: true,
           cpus: 1,
           memoryMiB: 96,
@@ -61,8 +68,11 @@ try {
           const snap1 = await vm.snapshot({ stop: true });
           const recorded = snap1.ttys?.[0];
           if (recorded?.id !== id || recorded.pts !== pts) throw new Error("Missing saved terminal");
-          console.debug("migrate to upstream", id, pid, pts);
-          vm = await upstream.createKernel({ ...common, restore: snap1 });
+          const nextHost = cpu === "odin" ? odin : upstream;
+          if (cpu === "odin" && !snap1.fingerprint.endsWith(" [Odin A64]"))
+            throw new Error("Snapshot missing CPU identity");
+          console.debug("restore terminal", cpu, id, pid, pts);
+          vm = await nextHost.createKernel({ ...common, restore: snap1 });
           shell = await vm.attach(recorded, { cols: 90, rows: 30 });
           const replay1 = await until(shell, "初回");
           await shell.write("second\n");
@@ -136,7 +146,7 @@ try {
           await vm?.stop();
         }
       },
-      { base: base.href, agent },
+      { base: base.href, agent, cpu },
     );
     assert.equal(result.lost.type, "lost");
     assert.equal(result.missing, "ENOENT");
@@ -146,7 +156,7 @@ try {
     assert.deepEqual(result.end, { type: "exit", code: 17 });
     assert.ok(!result.reply2.includes("初回") && !result.reply2.includes("second"));
     assert.ok(result.replay2.includes("初回"));
-    console.log(JSON.stringify({ agent, ...result }));
+    console.log(JSON.stringify({ agent, cpu, ...result }));
     await page.close();
   }
 } finally {

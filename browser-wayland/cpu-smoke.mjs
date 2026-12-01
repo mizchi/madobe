@@ -19,6 +19,9 @@ try {
     "fault",
     "alias",
     "arithmetic",
+    "conversions",
+    "exclusives",
+    "structures",
     "vector",
     "bulk",
     "recompile",
@@ -56,10 +59,21 @@ try {
         const { guestBootImage } = await import(url("guest-agent.js"));
         const boot = await guestBootImage(url("guest.cpio.gz"), "odin");
         const out = {};
-        for (const engine of ["kwemu", "hybrid", "compiled"]) {
-          const cpu = engine === "kwemu" ? "kwemu" : "hybrid";
-          const api = cpu === "hybrid" ? odin : ref;
-          const kernel = url(cpu === "hybrid" ? "guest-kernel-cpu.wasm.gz" : "guest-kernel.wasm.gz");
+        for (const engine of ["kwemu", "hybrid", "compiled", "odin"]) {
+          const cpu = engine === "compiled" ? "hybrid" : engine;
+          const api = cpu === "kwemu" ? ref : odin;
+          const kernel = url(
+            cpu === "odin"
+              ? "guest-kernel-odin.wasm.gz"
+              : cpu === "hybrid"
+                ? "guest-kernel-cpu.wasm.gz"
+                : "guest-kernel.wasm.gz",
+          );
+          if (cpu === "odin") {
+            const mod = await odin.loadKernelModule(kernel);
+            if (WebAssembly.Module.exports(mod).some((e) => e.name === "madobe_reference_cpu"))
+              throw new Error("Independent kernel contains a fallback runner");
+          }
           const vm = await api.createKernel({
             kernel,
             ...boot,
@@ -77,12 +91,12 @@ try {
                 input: Uint8Array.from(bytes),
               });
               if (setup.exitCode) throw new Error(setup.stderr);
-              if (cpu === "hybrid") {
+              if (cpu !== "kwemu") {
                 const page = name === "alias" ? 0x23000000 : 0x21234000;
                 await vm.watchCpu(page, page + 4096);
               }
               const process = await vm.exec("/tmp/probe");
-              out[engine][name] = { process, stats: cpu === "hybrid" ? await vm.cpuStats() : null };
+              out[engine][name] = { process, stats: cpu !== "kwemu" ? await vm.cpuStats() : null };
             }
           } finally {
             await vm.stop();
@@ -96,6 +110,12 @@ try {
       for (const engine of ["hybrid", "compiled"]) {
         assert.deepEqual(results[engine][name].process, results.kwemu[name].process, engine + "/" + name);
       }
+      if (["alias", "simd"].includes(name)) {
+        assert.equal(results.odin[name].process.signal, 4, name);
+      } else assert.deepEqual(results.odin[name].process, results.kwemu[name].process, "odin/" + name);
+      assert.ok(results.odin[name].stats.instructions > 0);
+      assert.equal(results.odin[name].stats.referenceInstructions, 0);
+      assert.equal(results.odin[name].stats.fallbacks, 0);
       assert.equal(results.compiled[name].stats.watched, results.hybrid[name].stats.watched, name);
     }
     assert.deepEqual(results.kwemu.integer.process, {
@@ -110,6 +130,9 @@ try {
       fault: 57,
       alias: 53,
       arithmetic: 61,
+      conversions: 83,
+      exclusives: 89,
+      structures: 97,
       vector: 67,
       floating: 71,
       bulk: 73,

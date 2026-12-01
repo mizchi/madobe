@@ -1,4 +1,4 @@
-import referenceKernel, {hybridKernel} from "./kernel-asset.js";
+import referenceKernel, {hybridKernel,odinKernel} from "./kernel-asset.js";
 import { openGuestDisk } from "./guest-disk.js";
 import { guestBootImage } from "./guest-agent.js";
 import { createStreamLink, createWland, ROLE_TOPLEVEL } from "./node_modules/wland/dist/client.mjs";
@@ -16,8 +16,8 @@ const relayServers = wispNetwork ? params.getAll("relay") : [];
 const fetchNetwork = params.get("net") === "fetch" || wispNetwork;
 const share = params.get("share") === "1";
 const browserCompositor = kwshm || bufferMode === "copy";
-const kernelURL = cpu === "hybrid" ? hybridKernel : referenceKernel;
-let runtime = params.get("runtime") ?? (cpu === "hybrid" || kwshm || share || fetchNetwork || framebuffer || soundEnabled ? "odin" : "unkernel");
+const kernelURL = cpu==="odin" ? odinKernel : cpu === "hybrid" ? hybridKernel : referenceKernel;
+let runtime = params.get("runtime") ?? (cpu !== "kwemu" || kwshm || share || fetchNetwork || framebuffer || soundEnabled ? "odin" : "unkernel");
 status.dataset.cpu = cpu;
 const handoff = params.get("handoff") === "1";
 status.dataset.runtime = runtime;
@@ -155,7 +155,8 @@ async function main() {
   if (!crossOriginIsolated || typeof WebAssembly.Suspending !== "function") {
     throw new Error("cross-origin isolation と WebAssembly JSPI に対応したブラウザが必要です。");
   }
-  if (cpu !== "kwemu" && cpu !== "hybrid") throw new Error("Unknown AArch64 CPU: "+cpu);
+  if(cpu==="odin" && (handoff||runtime!=="odin"))throw new Error("独立 CPU は Odin 専用カーネルを使います。ホストの引き継ぎには共通カーネルを選択してください。");
+  if (cpu !== "kwemu" && cpu !== "hybrid" && cpu !== "odin") throw new Error("Unknown AArch64 CPU: "+cpu);
   if (runtime !== "unkernel" && runtime !== "odin") throw new Error("Unknown Linux runtime: " + runtime);
   const loadProvider = name => name === "odin"
     ? import("./odin-runtime/runtime.mjs")
@@ -250,7 +251,7 @@ async function runWayland(provider,bootTimes,resume,loadProvider) {
         timing("client", "Wayland 接続からアプリの初回描画まで", connected);
         status.dataset.firstFrameMs = String(timing("firstFrame", "ページ開始 → 初回描画"));
         status.textContent = identity + " · Wayland 接続済み" + (handoff ? " · " + runtime : "") + (diskName ? " · /data: " + diskName : "");
-        if (cpu === "hybrid" && runtime === "odin") {
+        if (cpu !== "kwemu" && runtime === "odin") {
           vm.cpuStats().then(stats => {
             status.dataset.cpuInstructions = String(stats.instructions);
             status.dataset.cpuFallbacks = String(stats.fallbacks);

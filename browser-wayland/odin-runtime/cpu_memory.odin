@@ -13,6 +13,7 @@ Memory_State :: enum {
 	Done,
 	Read_Fault,
 	Write_Fault,
+	Misaligned,
 }
 
 data_address :: proc "contextless" (
@@ -70,8 +71,8 @@ store_span :: proc "contextless" (
 ) {
 	// kwemu tracks decoded code by physical page, including writable aliases.
 	// Normal single-CPU stores leave its exclusive monitor open (kw_emu ABI v4).
-	notify_store(u64(cpu), u64(first), u64(first_bytes))
-	if first_bytes < total do notify_store(u64(cpu), u64(second), u64(total - first_bytes))
+	code_store(u64(cpu), u64(first), u64(first_bytes))
+	if first_bytes < total do code_store(u64(cpu), u64(second), u64(total - first_bytes))
 	if first_bytes == total {
 		for offset := u32(0); offset < total; offset += size {
 			value := values[offset / size]
@@ -113,12 +114,29 @@ memory_step :: proc "contextless" (
 	addr, updated: u64
 	signed_value, narrow, writeback, pair, store: bool
 	switch {
+	case w & 0xff000000 == 0xd8000000 ||
+	     w & 0xffc00000 == 0xf9800000 ||
+	     w & 0xffe00c00 == 0xf8800000 ||
+	     (w & 0xffe00c00 == 0xf8a00800 && w & (1 << 14) != 0):
+		// PRFM / PRFUM are non-faulting cache hints.
+		return .Done, 0
+	case w & 0xbf000000 == 0x0d000000:
+		return structure_lane(w, regs, cpu, base, pgd, read_cache, write_cache)
+	case w & 0xbf200000 == 0x0c000000:
+		return structure_access(w, regs, cpu, base, pgd, read_cache, write_cache)
+	case w & 0xffffffe0 == 0xd50b7420:
+		// DC ZVA always lies within one aligned page.
+		target := gpr(regs, rt) &~ u64(63)
+		p, ok := data_address(base, pgd, target, 4 | 128, write_cache)
+		if !ok do return .Write_Fault, target
+		code_store(u64(cpu), u64(p), 64); for i in u32(0) ..< 8 {write_u64(p + 8 * i, 0)}
+		return .Done, 0
 	case w & 0x3ffffc00 == 0x08dffc00 || w & 0x3ffffc00 == 0x089ffc00:
 		// Ordered loads/stores on the single CPU. kwemu raises the
 		// architectural alignment error before touching unaligned data.
 		store = w & (1 << 22) == 0
 		addr = gpr(regs, rn, true)
-		if addr & u64(size - 1) != 0 do return .Unsupported, 0
+		if addr & u64(size - 1) != 0 do return .Misaligned, addr
 	case encoding & 0x3f000000 == 0x18000000:
 		// LDR / LDRSW literal
 		op := w >> 30
@@ -178,7 +196,7 @@ memory_step :: proc "contextless" (
 			addr += offset
 		}
 	case:
-		return .Unsupported, 0
+		return exclusive_access(w, regs, cpu, base, pgd, read_cache, write_cache)
 	}
 	if !vector && writeback && rn != 31 && (rn == rt || (pair && rn == rt2)) do return .Unsupported, 0
 	if store {

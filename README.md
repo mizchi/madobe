@@ -4,6 +4,8 @@ Madobe は、人と AI エージェントが一緒に使うタイル型デスク
 
 [公開デモ](https://mizchi.github.io/madobe/) · [Odin/WebGPU で試す](https://mizchi.github.io/madobe/?backend=odin-gpu&font=fonts/ipaexg.ttf) · [Odin で Linux を起動する](https://mizchi.github.io/madobe/?runtime=odin&backend=odin-gpu&font=fonts/ipaexg.ttf) · [開発ロードマップ](./ROADMAP.md)
 
+Linux ターミナルの AArch64 実行器も切り替えられる。`?cpu=odin` は専用カーネルでゲストのユーザー命令を Odin がすべて実行する。`?cpu=hybrid` は未対応命令を kwemu に渡す。どちらも Odin のホストとゲスト起動サービスを使う。[Odin CPU で端末を開く](https://mizchi.github.io/madobe/?cpu=odin) · [対応範囲と測定条件](./browser-wayland/README.md#kwemu-を外して-wayland-を動かす)
+
 ネイティブ版の日本語入力は、起動時に OS 標準の IME（`--ime system`）と azooKey の辞書を使うアプリ内 IME（`--ime azookey`）から選べる。[ビルドと操作方法](./proto-canvas/README.md#ネイティブの日本語入力)
 
 初めて試すなら、Node.js 24 以降と pnpm を用意し、リポジトリ直下から次のコマンドでブラウザ版を起動する。

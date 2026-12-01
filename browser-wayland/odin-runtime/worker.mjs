@@ -176,7 +176,7 @@ async function boot({
   const absent = () => {
     throw new Error("No Linux block device mounted");
   };
-  const hostFile = cpu === "hybrid" ? "host-cpu.wasm" : "host.wasm";
+  const hostFile = cpu !== "kwemu" ? "host-cpu.wasm" : "host.wasm";
   const hostModule = WebAssembly.compileStreaming(fetch(new URL(hostFile, import.meta.url)));
   // The CPU build uses two Wasm memories. LLVM's ordinary Odin pointers use
   // the host's private RAM, while scalar CPU accessors read Linux RAM directly.
@@ -236,8 +236,12 @@ async function boot({
     scalar_memory: scalarMemory,
     shm_transport: shared?.transport ?? { shm_run: () => {} },
     cpu_engine: {
+      illegal_instruction: (pc, word) => {
+        if (cpuProfile) console.debug("Odin A64 trap", pc.toString(16), (word >>> 0).toString(16));
+      },
       reference_run: (cpu, regs) => linux.madobe_reference_cpu(cpu, regs),
-      notify_store: (cpu, address, size) => linux.madobe_code_store(cpu, address, size),
+      notify_store:
+        cpu === "odin" ? () => {} : (state, address, size) => linux.madobe_code_store(state, address, size),
     },
     snapshot_host: { copy_pages: (start, n) => snapshotMemory.set(bytes.subarray(start, start + n), start) },
     block_store: {
@@ -289,7 +293,9 @@ async function boot({
   wasi.net_configure(!!nic);
   if (nic) hostBytes.set(nic.mac, wasi.net_mac_buffer());
   wasi.block_configure(BigInt(disk?.size ?? 0), bytes.length);
-  const encodedCommand = new TextEncoder().encode(cmdline);
+  const encodedCommand = new TextEncoder().encode(
+    cpu === "odin" ? (cmdline ?? "") + " kw.isa=armv8" : cmdline,
+  );
   if (wasi.boot_configure(encodedCommand.length, archive.length))
     throw new Error("Kernel command line is too long");
   hostBytes.set(encodedCommand, wasi.boot_arguments());
@@ -379,7 +385,7 @@ async function boot({
       ].entries()) {
         stats[name] = Number(wasi.cpu_stat(index));
       }
-      if (cpuProfile && cpu === "hybrid") {
+      if (cpuProfile && cpu !== "kwemu") {
         const bins = new Uint32Array(wasi.memory.buffer, wasi.cpu_profile_buffer(), 4096 * 2);
         stats.fallbackOpcodes = [];
         for (let i = 0; i < bins.length; i += 2) {
@@ -646,13 +652,18 @@ async function boot({
       unkernel: hostAbi,
     })
   ).exports;
+  if (cpu === "kwemu" && linux.madobe_cpu_slot && !linux.madobe_reference_cpu)
+    throw new Error("This kernel image requires cpu=odin");
   engine.configure(wasi, linux.__indirect_function_table, jit);
-  if (cpu === "hybrid") {
+  if (cpu !== "kwemu") {
     if (linux.kw_abi_version?.() !== 4 || !(linux.madobe_cpu_slot instanceof WebAssembly.Global))
-      throw new Error("The hybrid CPU needs a Madobe CPU-enabled ABI v4 kernel");
-    if (!linux.madobe_reference_cpu || !linux.madobe_code_store)
+      throw new Error("The Odin CPU needs a Madobe CPU-enabled ABI v4 kernel");
+    if (cpu === "odin" && linux.madobe_reference_cpu)
+      throw new Error("The independent Odin CPU needs its own kernel image");
+    if (cpu === "hybrid" && (!linux.madobe_reference_cpu || !linux.madobe_code_store))
       throw new Error("Missing kwemu interoperation entries");
     wasi.cpu_configure(cpuQuantum);
+    wasi.cpu_independent(cpu === "odin");
     wasi.cpu_profile(!!cpuProfile);
     wasi.cpu_loops_enable(!!cpuJit);
     linux.__indirect_function_table.set(linux.madobe_cpu_slot.value, wasi.cpu_run);
@@ -660,7 +671,7 @@ async function boot({
   irq = Number(linux.wasm_host_irqs.value);
   if (Number(linux._end.value) + 32 * 1048576 + archive.length > bytes.length)
     throw new Error("Guest image exceeds its memory budget");
-  fingerprint = stringAt(linux.linux_banner.value, 512).trim();
+  fingerprint = stringAt(linux.linux_banner.value, 512).trim() + (cpu === "odin" ? " [Odin A64]" : "");
   let waitingForMounts = false;
   if (restore) {
     if (

@@ -65,7 +65,7 @@ async function sample(result, run) {
         ms.output2000Drawn = bulk.enterToPaint;
       }
       let cpu;
-      if (url.searchParams.get("cpu") === "hybrid" && url.searchParams.get("runtime") !== "unkernel") {
+      if (["hybrid", "odin"].includes(url.searchParams.get("cpu")) && url.searchParams.get("runtime") !== "unkernel") {
         await target.locator("#status[data-cpu-reference]").waitFor();
         cpu = await status.evaluate(node => ({
           odin:Number(node.dataset.cpuInstructions),kwemu:Number(node.dataset.cpuReference),

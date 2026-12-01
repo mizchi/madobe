@@ -88,6 +88,29 @@ floating_step :: proc "contextless" (w, regs: u32) -> bool {
 		   0 {put_u32(regs + 268, u32(gpr(regs, rd)) & 0x07c00000)} else {put_u32(regs + 272, u32(gpr(regs, rd)) & 0x0800009f)}
 		return true
 	}
+	// FABD (scalar and vector) computes the rounded difference first.
+	if w & 0x8fa0fc00 == 0x0ea0d400 && w & (1 << 29) != 0 {
+		scalar := w & (1 << 28) != 0; q := w & (1 << 30) != 0; double := w & (1 << 22) != 0
+		bits := u32(64) if double else 32
+		count := u32(1) if scalar else (128 if q else 64) / bits
+		if (!scalar && double && !q) || (scalar && !q) do return false
+		a, b := vector_read(regs, rn), vector_read(regs, rm)
+		result: Vector; flags: u32
+		for i in u32(0) ..< count {
+			v, inexact, ok := fp_compute(
+				lane(a, i, bits),
+				lane(b, i, bits),
+				3,
+				52 if double else 23,
+				11 if double else 8,
+				(get_u32(regs + 268) >> 22) & 3,
+			)
+			if !ok do return false
+			set_lane(&result, i, bits, v & ones(bits - 1)); if inexact do flags |= 16
+		}
+		vector_write(regs, rd, result); put_u32(regs + 272, get_u32(regs + 272) | flags)
+		return true
+	}
 	if typ > 1 || w & 0xff200000 != 0x1e200000 do return false
 	frac := u32(52) if typ == 1 else u32(23)
 	exp_bits := u32(11) if typ == 1 else u32(8)
@@ -96,7 +119,7 @@ floating_step :: proc "contextless" (w, regs: u32) -> bool {
 	a, b := read_u64(vector_register(regs, rn)) & mask, read_u64(vector_register(regs, rm)) & mask
 	value: u64
 	switch {
-	case w & 0xff20cc00 == 0x1e200800:
+	case w & 0xff20cc00 == 0x1e200800 || w & 0xff20fc00 == 0x1e208800:
 		// FMUL FDIV FADD FSUB
 		x, inexact, ok := fp_compute(
 			a,
@@ -109,9 +132,35 @@ floating_step :: proc "contextless" (w, regs: u32) -> bool {
 		if !ok do return false
 		if inexact do put_u32(regs + 272, get_u32(regs + 272) | 16)
 		value = x
-	case w & 0xff20fc07 == 0x1e202000:
+		if w & (1 << 15) != 0 do value ~= sign_bit // FNMUL negates the rounded product.
+	case w & 0xff20cc00 == 0x1e204800:
+		// FMAX/FMIN, FMAXNM/FMINNM
+		min_op := w & (1 << 12) != 0; numeric := w & (1 << 13) != 0
+		inf := ones(exp_bits) << frac; quiet := u64(1) << (frac - 1)
+		na, nb := a &~ sign_bit > inf, b &~ sign_bit > inf
+		if na || nb {
+			sa, sb := na && a & quiet == 0, nb && b & quiet == 0
+			if numeric && !(sa || sb) && na != nb {value = b if na else a} else {
+				value = a if sa || (!sb && na) else b
+				value |= quiet
+				if get_u32(regs + 268) & (1 << 25) != 0 do value = inf | quiet
+				if sa || sb do put_u32(regs + 272, get_u32(regs + 272) | 1)
+			}
+		} else {
+			if get_u32(regs + 268) & (1 << 24) != 0 &&
+			   ((a &~ sign_bit != 0 && a & inf == 0) ||
+					   (b &~ sign_bit != 0 && b & inf == 0)) {return false}
+			ka := (~a & mask) if a & sign_bit != 0 else a | sign_bit
+			kb := (~b & mask) if b & sign_bit != 0 else b | sign_bit
+			value = a if (ka < kb) == min_op else b
+		}
+	case w & 0xff20fc07 == 0x1e202000 || w & 0xff200c00 == 0x1e200400:
+		conditional := w & (1 << 10) != 0
+		if conditional && !condition(get_u32(regs + CPU_NZCV), (w >> 12) & 15) {
+			put_u32(regs + CPU_NZCV, (w & 15) << 28); return true
+		}
 		// FCMP / FCMPE
-		if w & 8 != 0 {
+		if !conditional && w & 8 != 0 {
 			if rm != 0 do return false
 			b = 0
 		}
