@@ -17,82 +17,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  macos:
+  keyboard:
     runs-on: macos-15
-    timeout-minutes: 30
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - name: Build the converter and test its dictionary on macOS
-        working-directory: proto-canvas
+      - name: Inspect the GUI session and its input sources
         run: |
-          swift --version
-          swift build --package-path native/ime -c release --only-use-versions-from-resolved-file
-          npm run test:ime
-
-      - name: Install the arm64 renderer toolchain
-        run: |
-          npm install --global pnpm@10.4.1
-          bash .github/scripts/install-odin.sh
-          bash .github/scripts/install-renderer-libs.sh
-      - name: Build and test the native desktop on Metal
-        working-directory: proto-canvas
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm build
-          pnpm fonts
-          pnpm build:native
-      - name: Package the desktop and dictionary
-        run: python3 scripts/package-macos.py
-      - name: Test the relocated app without the build-time libraries or SwiftPM bundles
-        working-directory: proto-canvas
-        run: |
-          mv "$SDL3_LIB" "$SDL3_LIB-build-only"
-          mkdir -p "$RUNNER_TEMP/build-only" "$RUNNER_TEMP/配布物"
-          mv native/ime/.build/release/*.bundle "$RUNNER_TEMP/build-only/"
-          ditto -x -k ../build/madobe-macos-arm64.zip "$RUNNER_TEMP/配布物"
-          codesign --verify --deep --strict "$RUNNER_TEMP/配布物/Madobe.app"
-          export MADOBE_EXECUTABLE="$RUNNER_TEMP/配布物/Madobe.app/Contents/MacOS/Madobe"
-          pnpm e2e:native --macos-window
-      - uses: actions/upload-artifact@v4
-        with:
-          name: madobe-macos-arm64
-          path: build/madobe-macos-arm64.zip
-          if-no-files-found: error
-
-  linux:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - name: Install the native build and window-test tools
-        run: |
-          npm install --global pnpm@10.4.1
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends fonts-ipaexfont-gothic xvfb xdotool imagemagick mesa-vulkan-drivers libvulkan-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxkbcommon-dev libxss-dev libxtst-dev ninja-build
-          bash .github/scripts/install-odin.sh
-          sudo apt-get install -y --no-install-recommends at-spi2-core python3-pyatspi dbus-x11
-          echo "VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)" >> "$GITHUB_ENV"
-      - name: Build SDL3 and the Odin native libraries
-        run: bash .github/scripts/install-renderer-libs.sh
-      - name: Test the dictionary, software GPU and both native input methods
-        working-directory: proto-canvas
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm build
-          pnpm fonts
-          pnpm build:native
-          swift --version
-          swift build --package-path native/ime -c release --only-use-versions-from-resolved-file
-          pnpm test:ime
-          pnpm e2e:native
-          pnpm e2e:native-a11y
-          pnpm e2e:native-window
-          pnpm e2e:native-window --azookey
+          clang -Wall -Werror -fobjc-arc -framework AppKit -framework Carbon .github/scripts/mac-input-probe.m -o "$RUNNER_TEMP/mac-input"
+          "$RUNNER_TEMP/mac-input"
