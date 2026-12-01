@@ -440,6 +440,8 @@ if (process.argv.includes('--macos-keyboard')) {
     let events = '';
     reference.stdout.on('data', d => { events += d.toString(); });
     try {
+      await new Promise(r => setTimeout(r, 600));
+      execFileSync('/usr/bin/open', ['-a', process.env.MADOBE_MAC_REFERENCE_APP!]);
       for (let i = 0; i < 50 && !events.includes('"active":true'); i++) await new Promise(r => setTimeout(r, 100));
       input('select', japanese);
       const pid = String(reference.pid);
@@ -453,8 +455,10 @@ if (process.argv.includes('--macos-keyboard')) {
       await new Promise(r => setTimeout(r, 550));
       input('keys', pid, '36');
       await new Promise(r => setTimeout(r, 450));
+    } catch (e) { console.log('Reference app input:', String(e)); } finally {
       console.log('NSTextView reference:', events);
-    } finally { reference.kill(); }
+      reference.kill();
+    }
     for (const backend of ['system', 'azookey']) await step(`macOS のキーから ${backend} で日本語を確定する`, async () => {
       const win = await startHost(['--fresh', '--ime', backend, '--renderer', process.env.MADOBE_TRACE_RENDERER!], path.join(tmp, 'keys-' + backend + '.json'), true);
       try {
@@ -495,7 +499,8 @@ if (process.argv.includes('--macos-keyboard')) {
         input('keys', pid, '45', '34', '4', '31', '45', '5', '31'); // nihongo
         await waitFor(s => s.texts.includes('にほんご') || s.texts.includes('日本語'), '未確定の入力');
         assert.equal(await value(), '');
-        input('keys', pid, '49'); // Space
+        const liveConverted = backend === 'system' && (await win.state()).texts.includes('日本語');
+        if (!liveConverted) input('keys', pid, '49'); // Space converts an unconverted reading.
         await waitFor(s => s.texts.includes('日本語'), '「日本語」へ変換');
         assert.equal(await value(), '');
         input('keys', pid, '36'); // Return
