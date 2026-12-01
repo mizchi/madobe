@@ -4,6 +4,14 @@ import type { Frame, Shell } from '../shell.ts';
 
 /** The iframe owns the guest Worker. Keep it mounted across layout changes, and remove it on close. */
 export function linuxTile(stage: HTMLElement, activeShell: () => Shell, focusShell: () => void) {
+  let compiled: { url: string; module: WebAssembly.Module } | undefined;
+  // Keep immutable Wasm code in this desktop's realm. A closed iframe and its VM can be collected.
+  const kernelCache = {
+    read: (url: string) => compiled?.url === url ? compiled.module : undefined,
+    write(url: string, module: WebAssembly.Module) {
+      compiled = { url, module: structuredClone(module) };
+    },
+  };
   const surfaces = new Map<string, HTMLIFrameElement>();
   const manifest: AppManifest = {
     id: 'linux', title: 'Linux ターミナル', kind: 'js', capabilities: [], multiInstance: false,
@@ -12,6 +20,7 @@ export function linuxTile(stage: HTMLElement, activeShell: () => Shell, focusShe
       const surface = document.createElement('iframe');
       surface.title = 'Linux ターミナル';
       surface.className = 'linux-surface';
+      Object.assign(surface, { madobeKernelCache: kernelCache });
       surface.src = 'linux/?app=foot&tile';
       surface.addEventListener('load', () => {
         surface.contentWindow?.addEventListener('keydown', e => {

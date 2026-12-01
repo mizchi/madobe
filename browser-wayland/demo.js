@@ -1,4 +1,5 @@
-import { createKernel } from "./node_modules/unkernel/dist/web.mjs";
+import kernelURL from "./kernel-asset.js";
+import { createKernel, loadKernelModule } from "./node_modules/unkernel/dist/web.mjs";
 import { createStreamLink, createWland, ROLE_TOPLEVEL } from "./node_modules/wland/dist/client.mjs";
 
 const status = document.querySelector("#status");
@@ -29,12 +30,32 @@ function dispose() {
   lifetime.abort();
 }
 
+async function kernelForLaunch() {
+  const cache = params.has("tile") && window.frameElement?.madobeKernelCache;
+  if (!cache) return kernelURL;
+  const start = performance.now();
+  const retained = cache.read(kernelURL.href);
+  if (retained) {
+    // The SDK tests instanceof in this iframe's realm.
+    const module = structuredClone(retained);
+    status.dataset.kernelCache = "hit";
+    timing("module", "コンパイル済みカーネルの再利用", start);
+    return module;
+  }
+  const module = await loadKernelModule(kernelURL, { signal: lifetime.signal });
+  lifetime.signal.throwIfAborted();
+  cache.write(kernelURL.href, module);
+  status.dataset.kernelCache = "miss";
+  timing("module", "カーネルの取得・コンパイル", start);
+  return module;
+}
+
 async function boot() {
   const start = performance.now();
   let kernelStart;
   const initrd = app === "foot" ? "foot.cpio.gz" : "guest.cpio.gz";
   vm = await createKernel({
-    kernel: new URL("guest-kernel.wasm.gz", import.meta.url),
+    kernel: await kernelForLaunch(),
     initrd: new URL(initrd, import.meta.url),
     cmdline: "console=hvc0 rdinit=/opt/wayland/vm-init",
     worker: true, cpus: 1, memoryMiB: 96, memoryFallbackMiB: [], signal: lifetime.signal,
