@@ -88,7 +88,8 @@ if (ibus) {
   }
 }
 
-const host = spawn(process.execPath, [path.join(root, 'native', 'host.ts'), '--control', '--fresh', '--kv', path.join(tmp, 'kv.json'),
+const packaged = process.env.MADOBE_EXECUTABLE;
+const host = spawn(packaged ?? process.execPath, [...(packaged ? [] : [path.join(root, 'native', 'host.ts')]), '--control', '--fresh', '--kv', path.join(tmp, 'kv.json'),
   ...(azookey ? ['--ime=azookey'] : [])], { env, stdio: ['pipe', 'pipe', 'pipe'] }) as ChildProcessWithoutNullStreams;
 const stderr: string[] = [];
 host.stderr.on('data', (d) => stderr.push(String(d)));

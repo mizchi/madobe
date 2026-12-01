@@ -48,7 +48,8 @@ createInterface({ input: listener.stdout }).on('line', (l) => {
 await Promise.race([listenReady, sleep(10000).then(() => Promise.reject(new Error('AT-SPI のイベントを聞き始められない')))]);
 
 const mcp = await startNativeMcp();
-const host = spawn(process.execPath, [path.join(root, 'native', 'host.ts'), '--headless', '1500x860', '--control', '--a11y', '--fresh', '--mcp', mcp.url,
+const packaged = process.env.MADOBE_EXECUTABLE;
+const host = spawn(packaged ?? process.execPath, [...(packaged ? [] : [path.join(root, 'native', 'host.ts')]), '--headless', '1500x860', '--control', '--a11y', '--fresh', '--mcp', mcp.url,
   '--kv', path.join(mkdtempSync(path.join(tmpdir(), 'a11y-')), 'kv.json')], { env, stdio: ['pipe', 'pipe', 'pipe'] }) as ChildProcessWithoutNullStreams;
 const stderr: string[] = [];
 host.stderr.on('data', (d) => stderr.push(String(d)));

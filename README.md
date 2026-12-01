@@ -20,7 +20,7 @@ pnpm dev
 
 GitHub Actions は PR と `main` で単体テスト・型チェックを実行し、静的サイトから Odin/WebGPU と Linux ターミナルを起動して入力・リサイズ・終了を確かめる。`main` の成功時には同じ成果物を GitHub Pages に配信する。Linux ターミナルには JSPI 対応の Chromium が必要で、Pages への初回アクセス時には共有メモリを有効にするため、一度自動で再読み込みする。
 
-検証したコミットに `vX.Y.Z` 形式のタグを付けて push すると、CI がリリースを作成し、静的サイト `madobe-web.tar.gz`、Apple Silicon 向け `madobe-macos-arm64.zip`、両方の SHA-256 を記載した `SHA256SUMS` を添付する。`vX.Y.Z-alpha.N` のようにハイフンを含むタグはプレリリースになる。展開したサイトは localhost または HTTPS の静的サーバーで動く。[ワークフロー](./.github/workflows/desktop.yml) · [リリース一覧](https://github.com/mizchi/madobe/releases)
+検証したコミットに `vX.Y.Z` 形式のタグを付けて push すると、CI がリリースを作成し、静的サイト `madobe-web.tar.gz`、Apple Silicon 向け `madobe-macos-arm64.zip`、Linux x86_64 向け `madobe-linux-x86_64.tar.gz`、各ファイルの SHA-256 を記載した `SHA256SUMS` を添付する。`vX.Y.Z-alpha.N` のようにハイフンを含むタグはプレリリースになる。展開したサイトは localhost または HTTPS の静的サーバーで動く。[ワークフロー](./.github/workflows/desktop.yml) · [リリース一覧](https://github.com/mizchi/madobe/releases)
 
 ### Mac で日本語入力を試す
 
@@ -31,6 +31,15 @@ open -n Madobe.app --args --ime azookey
 ```
 
 Notes に `nihongo` と打ち、Space で「日本語」を選んで Enter で確定する。OS の IME を使う場合はアプリを通常起動するか、`--ime system` を指定する。[候補・文節・文字種の操作](./proto-canvas/README.md#ネイティブの日本語入力)
+
+### Linux で日本語入力を試す
+
+Ubuntu 24.04 x86_64 向けの配布物には Node、SDL3、Swift の変換エンジンと辞書を同梱している。X11 または Xwayland と Vulkan ドライバーのある環境で、Native desktop の Actions 成果物 `madobe-linux-x86_64` に入ったアーカイブを展開して起動する。システムの日本語入力を使う場合は IBus などの IME を用意する。ターミナルはシステムの Python 3 とシェルを使用する。[ネイティブ CI](https://github.com/mizchi/madobe/actions/workflows/native.yml)
+
+```sh
+tar -xzf madobe-linux-x86_64.tar.gz
+./madobe/madobe --ime azookey
+```
 
 - **目的**: Linux デスクトップの構成要素を理解したうえで、Canvas / wasm / Odin で UI 体験のプロトタイプを作る
 - **現在地**　ブラウザ版と macOS / Linux のネイティブ版が動く。Odin の窓で、人が agent の保存内容を確認して自分のワークスペースに取り込める。[実装状況とロードマップ](#7-実装状況とロードマップ) · [起動方法](./proto-canvas/README.md#ネイティブのホスト-ブラウザを使わない)
