@@ -34,6 +34,9 @@ export async function createKernel({
   cpuQuantum = 1024,
   cpuProfile = false,
   shm,
+  display,
+  onDisplay,
+  onInput,
   net,
   mounts = {},
   disks = [],
@@ -133,6 +136,14 @@ export async function createKernel({
       name: "Madobe Odin Linux host",
     });
     worker.onerror = (event) => stop(new Error(event.message));
+    const graphicsModule = display ? await import("./graphics-client.mjs") : null;
+    const graphics = graphicsModule?.graphicsClient(
+      (data) => worker.postMessage(data),
+      () => ask("read-frame"),
+      onDisplay,
+      onInput,
+    );
+    const initialSize = graphicsModule?.displaySize(display);
     const adopted = new Map();
     let files, pendingFiles;
     worker.onmessage = ({ data }) => {
@@ -198,6 +209,16 @@ export async function createKernel({
           requests.get(data.request)?.resolve(data.snapshot);
           requests.delete(data.request);
           break;
+        case "display-mode":
+          graphics?.setMode(data.mode);
+          break;
+        case "evdev-mask":
+          graphics?.setMask(data.mask);
+          break;
+        case "frame-result":
+          requests.get(data.request)?.resolve(data.frame);
+          requests.delete(data.request);
+          break;
         case "shm-event":
           sharedMemory?.announce(data);
           break;
@@ -245,6 +266,7 @@ export async function createKernel({
         cpuProfile,
         shm: !!shm,
         network,
+        display: initialSize,
         disks,
         restore: saved,
       },
@@ -351,6 +373,14 @@ export async function createKernel({
         if (![start, end].every((n) => Number.isSafeInteger(n) && n >= 0 && n <= 2 ** 48) || end < start)
           throw new RangeError("Invalid CPU observation range");
         return ask("cpu-watch", { start, end });
+      },
+      display: graphics?.display,
+      evdev: graphics?.evdev,
+      frame: (out) => graphics?.frame(out) ?? null,
+      readFrame: (out) => graphics?.readFrame(out) ?? Promise.resolve(null),
+      requestFrame: () => graphics?.requestFrame(),
+      updateDisplaySize() {
+        if (graphics) worker.postMessage({ type: "display-size", size: graphicsModule.displaySize(display) });
       },
       netStats: () => ask("net-stats"),
       jitStats: () => ask("jit-stats"),

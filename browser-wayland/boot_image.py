@@ -79,7 +79,7 @@ def newc(files, empty_dirs=()):
 def write_boot_revisions(directory):
     """Identify the exact inputs to a diskless, pre-interaction VM checkpoint."""
     root = Path(directory)
-    names = ("guest-kernel.wasm.gz", "guest-kernel-cpu.wasm.gz", "guest.cpio.gz", "foot.cpio.gz", "odin-guest/agent.cpio.gz")
+    names = ("guest-kernel.wasm.gz", "guest-kernel-cpu.wasm.gz", "guest.cpio.gz", "foot.cpio.gz", "odin-guest/agent.cpio.gz", "odin-fb/demo.cpio.gz")
     revisions = {name: hashlib.sha256((root / name).read_bytes()).hexdigest()
                  for name in names if (root / name).is_file()}
     (root / "boot-revisions.json").write_text(json.dumps(revisions) + "\n")

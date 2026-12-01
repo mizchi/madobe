@@ -23,6 +23,7 @@ async function boot({
   cpuProfile,
   shm,
   network,
+  display,
   disks,
   restore,
 }) {
@@ -253,6 +254,16 @@ async function boot({
   const host = await WebAssembly.instantiate(await hostModule, hostImports);
   const wasi = (hostCore = host.exports);
   hostBytes = new Uint8Array(wasi.memory.buffer);
+  wasi.fb_enable(!!display);
+  const graphics = display
+    ? (await import("./graphics-device.mjs")).graphicsDevice(
+        wasi,
+        bytes,
+        display,
+        () => raise(1 << 5),
+        (data) => postMessage(data),
+      )
+    : null;
   wasi.net_configure(!!nic);
   if (nic) hostBytes.set(nic.mac, wasi.net_mac_buffer());
   wasi.block_configure(BigInt(disk?.size ?? 0), bytes.length);
@@ -264,7 +275,12 @@ async function boot({
   const suspended = new Map();
   const dropped = Symbol("completed Linux task");
   dispatch = (data) => {
-    if (data.type === "net-receive") {
+    if (data.type === "read-frame") {
+      const frame = graphics?.capture() ?? null;
+      postMessage({ type: "frame-result", request: data.request, frame }, frame ? [frame.data.buffer] : []);
+    } else if (data.type === "evdev") graphics?.apply(data);
+    else if (data.type === "display-size") graphics?.resize(data.size);
+    else if (data.type === "net-receive") {
       nic?.receiveFrame(data.frame);
     } else if (data.type === "net-stats") {
       postMessage({ type: "net-stats", request: data.request, stats: { ...nic?.stats, ...router?.stats } });
@@ -478,6 +494,7 @@ async function boot({
         devices: {
           vsock: mounts ? { ...socketConfig, mounts } : (socketConfig ?? null),
           ...(shared ? { shm: shared.save() } : {}),
+          ...graphics?.save(),
           ...(nic ? { network: { mac: [...nic.mac] } } : {}),
         },
         ...(pending.ttys?.length ? { ttys: pending.ttys } : {}),
@@ -552,10 +569,11 @@ async function boot({
     kw_host_jit_compile: (p, n, slot, flags) => wasi.jit_compile(BigInt(p), BigInt(n), slot, flags),
     kw_host_jit_free: wasi.jit_free,
     // These device probes have signed 64-bit results in the pinned guest ABI.
-    wasm_driver_fb_init: () => -19n,
+    wasm_driver_fb_init: wasi.fb_init,
     wasm_driver_sound_init: () => -19n,
     wasm_driver_camera_init: () => -19n,
-    wasm_driver_input_init: () => -19n,
+    wasm_driver_input_init: wasi.input_init,
+    ...graphics?.abi,
     wasm_driver_virtio_init: () => 0,
     wasm_driver_serial_init: () => -19,
     ...(shared?.imports ?? { wasm_driver_shm_init: () => -19 }),
@@ -614,7 +632,10 @@ async function boot({
     if (
       !Object.hasOwn(devices, "vsock") ||
       Object.hasOwn(devices, "shm") !== !!shared ||
-      Object.keys(devices).some((key) => key !== "vsock" && key !== "shm" && key !== "network")
+      Object.keys(devices).some(
+        (key) =>
+          key !== "vsock" && key !== "shm" && key !== "network" && key !== "display" && key !== "input",
+      )
     )
       throw new Error("Snapshot requires unsupported devices or host filesystem mounts");
     if (
@@ -622,6 +643,8 @@ async function boot({
       (nic && (devices.network?.mac?.length !== 6 || nic.mac.some((v, i) => v !== devices.network.mac[i])))
     )
       throw new Error("Snapshot network device or MAC address changed");
+    if (!!devices.display !== !!graphics || !!devices.input !== !!graphics)
+      throw new Error("Snapshot requires the same Linux display and input devices");
     if (nic) postMessage({ type: "net-ready" });
     if (!Number.isFinite(restore.monotonicMs) || !(restore.input instanceof Uint8Array))
       throw new Error("Invalid snapshot clock or console input");
@@ -629,6 +652,7 @@ async function boot({
     else bytes.set(restore.memory);
 
     view.setUint32(irq, 0, true);
+    graphics?.restore(devices);
     clockOffset = restore.monotonicMs - performance.now();
     consoleSize = restore.consoleSize >>> 0;
     if (devices.vsock && hostAbi.wasm_driver_vsock_init(devices.vsock.guestCid, devices.vsock.rxMax))

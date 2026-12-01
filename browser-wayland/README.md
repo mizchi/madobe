@@ -280,3 +280,10 @@ WSL2 の同じ Chromium で変更前後を交互に 12 組ずつ測った。表�
 `createKernel({net:{routes:{"madobe.test":"https://example.com/files/"}}})` は Odin の Ethernet、ARP、IPv4、ICMP、DHCP、DNS、TCP を起動する。ゲストの DHCP クライアントは `10.0.2.15/24` を取得し、`10.0.2.2` がゲートウェイ、`10.0.2.3` が DNS になる。登録名の HTTP GET と HEAD を処理し、受信ウィンドウに合わせて本文を分割する。生の Ethernet を使う場合は `net:{mac,attach(device),send(frame),close()}` を渡し、受信フレームを `device.receiveFrame(frame)` に渡す。Wisp リレー、一般の外部 TCP/UDP と Tailscale は今後の対象。[ネットワーク実装](./odin-net/) · [上流のデバイス ABI](https://github.com/pithings/unkernel/blob/3ef745b6d1bbe3c0af1f96cb0ed5591bf7ea2d56/kernel/patches/linux/wasm-kwnet-an-Ethernet-device-backed-by-the-JavaScri.patch)
 
 実 Linux 2 台で ping と 1,048,613 バイトの転送を行い、クライアントを Odin → unkernel → Odin と移行して全回で同じ SHA-256 を確認した。ゲートウェイでは実際の `udhcpc`、`nslookup`、`wget` を実行し、2,990,663 バイトの配信物とブラウザで取得した原本を照合する。移行前には処理中のゲートウェイ接続を閉じる必要がある。[仮想 LAN の試験](./ethernet-smoke.mjs) · [ゲートウェイの試験](./gateway-smoke.mjs)
+
+
+## Linux のフレームバッファと evdev
+
+[`?display=fb&handoff=1` のデモ](https://mizchi.github.io/madobe/?display=fb&handoff=1) を開き、Linux タイルの画面をクリックする。ポインターまたは矢印キーで印を動かし、クリックまたはスペースで色を切り替える。ゲストの AArch64 Odin プログラムが `/dev/fb0` を mmap し、`/dev/input/event0〜2` からキーボード・相対マウス・絶対座標タブレットのイベントを読む。通常の Wayland 端末はこのデモ専用の約 3.3 KB の initramfs を取得しない。[ゲストプログラム](./odin-fb/main.odin)
+
+`createKernel({display:{width:320,height:192,dpi:96}})` は Linux の kwfb と kwinput を有効にする。`await vm.readFrame()` は RGBA のコピーを返し、`vm.evdev.key()`、`move()`、`moveTo()` が実際の evdev デバイスに入力する。Odin ホストで XRGB8888 の変換、入力リング、SYN_REPORT、押下キーの解放を処理する。スナップショットはフレームバッファのアドレス・モード、未読イベントと押下キーを保存し、復元先のホストでキーを解放する。実 Linux の同じプロセスを Odin → unkernel → Odin と移行し、各段階で入力後の画素値と画面サイズを照合する。[デバイス試験](./framebuffer-smoke.mjs) · [公開画面と同じ操作の試験](./framebuffer-ui-smoke.mjs)

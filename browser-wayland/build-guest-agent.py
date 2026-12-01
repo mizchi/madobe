@@ -10,7 +10,7 @@ root = Path(__file__).resolve().parent
 source = root / "odin-guest"
 with tempfile.TemporaryDirectory() as directory:
     files = {"vm-init-odin": (root / "vm-init.sh").read_bytes()}
-    for name, package in (("madobe-agent", source), ("madobe-mount9p", root / "odin-mount")):
+    for name, package in (("madobe-agent", source), ("madobe-mount9p", root / "odin-mount"), ("madobe-fb", root / "odin-fb")):
         obj = Path(directory) / (name + ".o")
         elf = obj.with_suffix(".elf")
         subprocess.run([os.environ.get("ODIN", "odin"), "build", package, "-target:linux_arm64", "-build-mode:obj",
@@ -18,7 +18,10 @@ with tempfile.TemporaryDirectory() as directory:
                         f"-out:{obj}"], check=True)
         subprocess.run([os.environ.get("LD_LLD", "ld.lld"), "-m", "aarch64elf", "-static", "--gc-sections",
                         "--strip-all", "-o", elf, obj], check=True)
-        files[name] = elf.read_bytes()
+        if name == "madobe-fb":
+            (package / "demo.cpio.gz").write_bytes(gzip.compress(newc({name: elf.read_bytes()}), mtime=0))
+        else:
+            files[name] = elf.read_bytes()
     layer = newc(files)
     output = source / "agent.cpio.gz"
     output.write_bytes(gzip.compress(layer, mtime=0))

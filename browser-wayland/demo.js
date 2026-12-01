@@ -9,18 +9,19 @@ const params = new URLSearchParams(location.search);
 const cpu = params.get("cpu") ?? "kwemu";
 const bufferMode = params.get("buffers") ?? "session";
 const kwshm = bufferMode === "kwshm";
+const framebuffer = params.get("display") === "fb";
 const fetchNetwork = params.get("net") === "fetch";
 const share = params.get("share") === "1";
 const browserCompositor = kwshm || bufferMode === "copy";
 const kernelURL = cpu === "hybrid" ? hybridKernel : referenceKernel;
-let runtime = params.get("runtime") ?? (cpu === "hybrid" || kwshm || share || fetchNetwork ? "odin" : "unkernel");
+let runtime = params.get("runtime") ?? (cpu === "hybrid" || kwshm || share || fetchNetwork || framebuffer ? "odin" : "unkernel");
 status.dataset.cpu = cpu;
 const handoff = params.get("handoff") === "1";
 status.dataset.runtime = runtime;
 const diskName = params.get("disk");
 const agent = params.get("agent") ?? (runtime === "odin" ? "odin" : "kwbox");
 status.dataset.agent = agent;
-const app = params.get("app") === "foot" ? "foot" : "wev";
+const app = framebuffer ? "fb" : params.get("app") === "foot" ? "foot" : "wev";
 const lifetime = new AbortController();
 let viewer;
 let vm;
@@ -73,6 +74,7 @@ async function readCheckpoint(initrd) {
   if (!response.ok) return;
   const versions = await response.json();
   const inputs = [kernelURL.pathname.split("/").at(-1),initrd];
+  if (framebuffer) inputs.push("odin-fb/demo.cpio.gz");
   if (agent === "odin") inputs.push("odin-guest/agent.cpio.gz");
   if (inputs.some(name => !versions[name])) return;
   const key = [runtime,agent,bufferMode,fetchNetwork,params.get("jit") !== "0",...inputs.map(name => versions[name])].join("/");
@@ -89,7 +91,7 @@ async function boot(provider) {
     lifetime.signal.throwIfAborted();
     return undefined;
   }) : undefined;
-  const image = () => guestBootImage(new URL(initrd, import.meta.url), agent, lifetime.signal);
+  const image = () => guestBootImage(new URL(initrd, import.meta.url), agent, lifetime.signal, framebuffer?[new URL("odin-fb/demo.cpio.gz",import.meta.url)]:[]);
   const [kernel, checkpoint, volume, initialImage] = await Promise.all([
     kernelForLaunch(provider.loadKernelModule), loading,
     openGuestDisk(diskName, import.meta.url, lifetime.signal), checkpointEnabled ? undefined : image(),
@@ -98,6 +100,7 @@ async function boot(provider) {
     kernel, cpu, cpuProfile:params.get("profile")==="1", cpuQuantum:params.has("quantum") ? Number(params.get("quantum")) : undefined, disks:volume.disks, worker:true, cpus:1, jit:params.get("jit") !== "0", memoryMiB:96,
     memoryFallbackMiB:[], signal:lifetime.signal,
     ...(handoff ? {shm:false,net:false} : kwshm ? {shm:true} : {}),
+    ...(framebuffer ? {display:{width:320,height:192,dpi:96},shm:false,net:false} : {}),
     ...(fetchNetwork ? {net:{kind:"net",backend:{kind:"wisp",servers:[],routes:{"madobe.test":new URL("./",import.meta.url).href}}}} : {}),
     onProgress(event) {
       if (event.stage === "download" && event.what === "initrd" && event.done)
@@ -151,6 +154,19 @@ async function main() {
   let provider = await loadProvider(runtime);
   timing("modules", "ページと JS モジュール");
   const bootTimes = await boot(provider);
+  if(framebuffer){
+    if(bootTimes.checkpoint) {
+      const {cache,key}=bootTimes.checkpoint;
+      try {
+        await readIdentity(bootTimes);
+        const bytes=runtime==="odin"?await vm.snapshot({format:"bytes"}):provider.encodeSnapshot(await vm.snapshot());
+        lifetime.signal.throwIfAborted();
+        cache.writeCheckpoint(key,bytes);status.dataset.checkpoint="stored";
+      } catch(error) {lifetime.signal.throwIfAborted();append("起動チェックポイントを保存できませんでした　"+error+"\n");}
+    }
+    document.querySelector("h1").textContent="Linux フレームバッファ";
+    return (await import("./framebuffer-demo.js")).runFramebuffer({vm,options:bootTimes.options,runtime,loadProvider,handoff,signal:lifetime.signal,status,append});
+  }
   const desktop = document.querySelector("#desktop");
   if (embedded) {
     // Mapping a late first frame must not take focus back from Notes.
