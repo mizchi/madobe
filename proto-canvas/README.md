@@ -132,7 +132,7 @@ pnpm e2e:native-a11y     # AT-SPI (Linux のスクリーンリーダーの口) �
 
 #### ネイティブの日本語入力
 
-`--ime system`（既定）は SDL3 経由で OS の入力メソッドを使う。`--ime azookey` は Madobe の入力欄でローマ字をかなにし、azooKey の同梱辞書でかな漢字変換する。初回ビルドで依存と辞書を取得し、入力時の変換はローカルで完結する。追加ビルドには Swift 6.2.3 を使う。macOS 15 の CI は Xcode 26.2、arm64、SDL3、Metal で窓を開き、辞書の候補を描画・確定する。
+`--ime system`（既定）は SDL3 経由で OS の入力メソッドを使う。`--ime azookey` は Madobe の入力欄でローマ字をかなにし、azooKey の同梱辞書でかな漢字変換する。初回ビルドで依存と辞書を取得し、入力時の変換はローカルで完結する。追加ビルドには Swift 6.2.3 を使う。macOS 15 の CI では、配布版の SDL3 / Metal の窓へ Quartz からキーを送り、標準の日本語入力とアプリ内 azooKey の両方で「日本語」の確定を検証する。[Mac のキー入力試験](https://github.com/mizchi/madobe/actions/runs/46741084532)
 
 ```sh
 # proto-canvas/ で、上記のネイティブ描画プロセスをビルドしてから実行する

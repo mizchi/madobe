@@ -57,7 +57,9 @@ jobs:
           ditto -x -k ../build/madobe-macos-arm64.zip "$RUNNER_TEMP/配布物"
           codesign --verify --deep --strict "$RUNNER_TEMP/配布物/Madobe.app"
           export MADOBE_EXECUTABLE="$RUNNER_TEMP/配布物/Madobe.app/Contents/MacOS/Madobe"
-          pnpm e2e:native --macos-window
+          export MADOBE_MAC_INPUT_DRIVER="$RUNNER_TEMP/mac-input"
+          clang -Wall -Werror -fobjc-arc -framework AppKit -framework Carbon e2e/macos-input.m -o "$MADOBE_MAC_INPUT_DRIVER"
+          SDL_MAC_BACKGROUND_APP=0 pnpm e2e:native --macos-window --macos-keyboard
       - name: Measure input latency with the packaged converter
         working-directory: proto-canvas
         run: node native/ime/bench.ts "$RUNNER_TEMP/配布物/Madobe.app/Contents/Resources/app/native/ime/.build/release/madobe-ime" > "$RUNNER_TEMP/ime-macos-arm64.json"

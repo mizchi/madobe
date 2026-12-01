@@ -5,7 +5,7 @@
 | 項目 | 今できること | 次に確認すること |
 |---|---|---|
 | 配信とリリース | main から Pages を配信。CI でブラウザ版、Linux x86_64、Mac arm64 の配布物を作り、展開後に起動する。 | 最初のバージョンタグで 3 種の配布物と SHA256SUMS を公開する。 |
-| ネイティブ IME | OS の入力とアプリ内 azooKey をフラグで選択。Linux の X11 / Wayland と macOS の配布版でかな漢字変換を検証済み。 | Mac 標準の日本語入力でも未確定・候補・確定の境界を確認する。 |
+| ネイティブ IME | OS の入力とアプリ内 azooKey をフラグで選択。Linux の X11 / Wayland と macOS の配布版でかな漢字変換を検証済み。 | 実機で Mac の候補ウィンドウとキャレットの位置を確認する。 |
 | 長文レビューと承認 | 長い Notes を最後まで読み、承認・却下・競合の結果を画面と Linux の AT-SPI で確認できる。競合時は人の変更が残る。 | 物理端末で人が長文をレビューし、読み上げとスクロールの使い勝手を確かめる。 |
 | 文中の編集 | ブラウザと SDL3 の窓で選択範囲を置換し、日本語の確定時に本文を更新する。 | Retina の表示倍率、物理 JIS キーボード、VoiceOver / Orca の操作感を確かめる。 |
 | ブラウザ内 Linux | Pages で実際の Wayland 端末を開き、初回起動、最初のコマンド、2,000 行の描画までを測定。 | 同じページで繰り返し起動したときのメモリを追い、初回配信のうち削減できる部分を測る。 |
@@ -21,6 +21,7 @@
 - **文中の日本語編集**　Chromium で「昨日は雨です」の「雨」に IME 入力を重ね、「晴れ」に確定して前後の文が残ることを確認した。逆方向のドラッグ、全選択・削除、Linux の AT-SPI からの範囲指定も通った。SDL3 の窓では「日本語かな」の先頭を azooKey の「東京」に変換し「東京かな」が残った。[ブラウザ E2E](./proto-canvas/e2e/smoke.cjs) · [X11 E2E](./proto-canvas/e2e/native-window.ts)
 - **起動後の応答と描画**　公開ページの新規 Chromium 5 回で、最初のコマンドは Enter から応答まで中央値 70 ms。2,000 行を流して最後の行が Wayland の画面に描かれるまで中央値 620 ms（449〜1,122 ms）だった。同じ計測でクリックからシェル準備までの中央値は 4.99 秒。[条件と測定値](./browser-wayland/README.md#公開ページでの起動入力長い出力)
 - **macOS のネイティブ窓**　GitHub Actions の macOS 15 arm64 で通常の SDL3 窓（1024 × 653、1x）を開き、Apple の仮想 Metal デバイスで候補を描画し PNG に読み戻した。ホスト入力から「日本語」の確定と Notes の値を照合した。Linux の X11 では候補のマウス選択と F6 / F7 による文字種の確定も確認した。[macOS の実行結果](https://github.com/mizchi/madobe/actions/runs/46712463435/job/142875397792)
+- **Mac の日本語入力**　macOS 15 arm64 のテスト機 2 台で日本語入力ソースを選び、配布版の SDL3 窓に Quartz からキーを送った。標準入力とアプリ内 azooKey のどちらでも、未確定の間は Notes が空のまま、Return 後に「日本語」が入った。[両方の入力経路の試験](https://github.com/mizchi/madobe/actions/runs/46741084532)
 - **Mac の配布物**　macOS 15 arm64 の CI で同梱した Node、SDL3、変換辞書を使って起動した。ビルド元の SDL3 と Swift の辞書を移動してから、日本語を含むパスに ZIP を展開し、ヘッドレス 14 項目と Metal の通常の窓で「日本語」の確定を確認した。[起動方法](./README.md#mac-で日本語入力を試す) · [検証した成果物](https://github.com/mizchi/madobe/actions/runs/46714656921)
 - **Linux のシステム IME**　IBus / Mozc を使い、X11 のキー入力から「にほんご」の未確定表示、「日本語」の候補・確定、次の「かな」の取消まで 5 回続けて通った。Ubuntu 24.04 のテストは専用の D-Bus セッションで IBus の非同期モードを使用する。アプリ内入力では変換前の読みを ← / →、Home / End、Backspace、Delete で編集できる。[テストと操作方法](./proto-canvas/README.md#ネイティブの日本語入力)
 - **Linux の配布物**　Ubuntu 24.04 x86_64 用アーカイブを日本語を含むパスに展開し、ビルド時の SDL3・SwiftPM の辞書を隠して検証した。ヘッドレス 14 項目、AT-SPI 7 項目、X11 のシステム入力・azooKey・Mozc の各 8 項目が通った。[起動方法](./README.md#linux-で日本語入力を試す)

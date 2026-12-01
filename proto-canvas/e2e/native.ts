@@ -3,7 +3,7 @@
 // GPU はこの環境では lavapipe (ソフトウェアの Vulkan)。MCP のクライアントから AI としてつなぎ、人の承認はホストのパネルで行う。
 // 使い方: native/build.sh で描画プロセスを作ってから  node e2e/native.ts [--shots]
 import assert from 'node:assert/strict';
-import { execFile, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -508,5 +508,62 @@ if (process.argv.includes('--macos-window')) await step('macOS SDL3 の窓で Me
     await win.stop();
   }
 });
+if (process.argv.includes('--macos-keyboard')) {
+  const driver = process.env.MADOBE_MAC_INPUT_DRIVER;
+  assert.ok(driver, 'MADOBE_MAC_INPUT_DRIVER に macos-input のパスを指定する');
+  const input = (...args: string[]) => execFileSync(driver, args, { encoding: 'utf8', timeout: 10000 }).trim();
+  const romaji = 'com.apple.inputmethod.Kotoeri.RomajiTyping';
+  const japanese = romaji + '.Japanese';
+  const original = input('current');
+  const enabledHere: string[] = [];
+  try {
+    // The Japanese mode may report enabled while its parent input method is disabled.
+    for (const id of [romaji, japanese]) {
+      if (input('enabled', id) === 'true') continue;
+      input('enable', id);
+      enabledHere.push(id);
+    }
+    input('select', japanese);
+    for (const backend of ['system', 'azookey']) await step(`macOS のキー入力から ${backend} で「日本語」を確定する`, async () => {
+      const win = await startHost(['--fresh', '--ime', backend], path.join(tmp, 'mac-keys-' + backend + '.json'), true);
+      try {
+        const pid = execFileSync('pgrep', ['-P', String(win.p.pid), '-x', 'renderer'], { encoding: 'utf8' }).trim();
+        assert.match(pid, /^\d+$/);
+        await win.clickRect((await win.rects())['notes/input']);
+        await waitForState(win, s => s.ime === 'ime-enable', 'Notes にフォーカス');
+        input('select', japanese);
+        assert.equal(input('current'), japanese);
+        const keys = (...codes: string[]) => input('keys', pid, ...codes);
+        if (backend === 'system') {
+          keys('104'); // JIS Kana selects Hiragana for the active Cocoa input context.
+          await new Promise(r => setTimeout(r, 900));
+        }
+        keys('45', '34', '4', '31', '45', '5', '31'); // nihongo
+        await waitForState(win, s => s.texts.includes('にほんご') || s.texts.includes('日本語'), '未確定の読み');
+        assert.equal(await fieldValue(win, 'notes'), '');
+        // With macOS live conversion the marked text can already be in kanji.
+        if (backend === 'azookey' || !(await win.state()).texts.includes('日本語')) keys('49'); // Space
+        await waitForState(win, s => s.texts.includes('日本語'), '「日本語」へ変換');
+        assert.equal(await fieldValue(win, 'notes'), '');
+        keys('36'); // Return
+        if (backend === 'system') {
+          // When manual conversion opened a candidate panel, Return may first close it.
+          await new Promise(r => setTimeout(r, 700));
+          if (await fieldValue(win, 'notes') === '' && (await win.state()).texts.includes('日本語')) keys('36');
+        }
+        const deadline = Date.now() + 7000;
+        while (await fieldValue(win, 'notes') !== '日本語' && Date.now() < deadline)
+          await new Promise(r => setTimeout(r, 50));
+        assert.equal(await fieldValue(win, 'notes'), '日本語');
+      } finally {
+        await win.stop();
+      }
+    });
+  } finally {
+    try { input('select', original); } finally {
+      for (const id of enabledHere.reverse()) input('disable', id);
+    }
+  }
+}
 console.log(failures ? `${failures} failed` : 'all passed');
 process.exit(failures ? 1 : 0);
