@@ -24,6 +24,7 @@ import { mapKey } from '../src/backend/keys.ts';
 import type { CacheEntry, Storage } from '../src/cache.ts';
 import { connectMcp } from '../src/mcp-link.ts';
 import { createPlatform } from '../src/platform/platform.ts';
+import { mergeDecisionLabel } from '../src/platform/services.ts';
 import type { DrawOp, ImeToHost } from '../src/protocol.ts';
 import type { Shell, Step } from '../src/shell.ts';
 import { THEMES } from '../src/theme.ts';
@@ -290,6 +291,7 @@ function render() {
   const st = {
     workspace,
     merges: sv.merges.filter((m) => m.status === 'pending'),
+    mergeResult: mergeDecisionLabel(sv.lastMergeDecision),
     prompts: sv.prompts.filter((p) => p.status === 'pending').map((p) => ({ id: p.id, text: `${p.appTitle} が ${capLabel(p.capability)} の許可を求めている` })),
     intents: sv.intents.filter((i) => i.status === 'pending').map((i) => ({ id: i.id, text: `${i.fromTitle} が ${i.toTitle} に頼んでいる: ${i.summary}` })),
     proposals: platform.shell.proposals.filter((p) => p.status === 'pending').map((p) => ({ id: p.id, intent: p.intent, steps: p.steps.map(describeStep), sensitive: p.sensitive })),
@@ -332,6 +334,7 @@ function render() {
 let a11y: ReturnType<typeof spawn> | null = null;
 let a11ySent = '';
 const announced = { proposals: 0, prompts: 0, notes: 0, intents: 0 };
+let announcedDecision = '';
 if (flag('--a11y')) {
   a11y = spawn(process.env.ATSPI_PYTHON ?? '/usr/bin/python3.12', [here('./atspi/server.py')], { stdio: ['pipe', 'pipe', 'inherit'] });
   a11y.stdin!.on('error', () => {});
@@ -372,11 +375,13 @@ if (flag('--a11y')) {
 function syncA11y() {
   if (!a11y?.stdin?.writable) return;
   const a = shell.accessibility();
+  const mergeResult = mergeDecisionLabel(platform.services.lastMergeDecision);
   const msg = JSON.stringify({
     t: 'tree',
     windows: a.windows.map((w) => ({ ...w, focus: shell.tree(w.app).focus })),
     rects: Object.fromEntries(a.rects),
     panel: presented.map((b) => ({ action: b.action, label: b.label, rect: b.rect, context: b.context ?? '' })),
+    mergeResult,
   });
   if (msg !== a11ySent) {
     a11ySent = msg;
@@ -384,6 +389,10 @@ function syncA11y() {
   }
   // 提案・許可の要求・通知を読み上げる (ブラウザの aria-live と同じもの)
   const say = (text: string) => a11y!.stdin!.write(`${JSON.stringify({ t: 'announce', text })}\n`);
+  if (mergeResult && announcedDecision !== mergeResult) {
+    say(mergeResult);
+    announcedDecision = mergeResult;
+  }
   const sv = platform.services;
   for (const p of platform.shell.proposals.slice(announced.proposals)) say(`AI の提案 ${p.id}: ${p.intent}。${p.sensitive ? '承認が必要です。' : ''}`);
   announced.proposals = platform.shell.proposals.length;
@@ -406,7 +415,10 @@ function press(action: string) {
   const [kind, id, ok] = action.split(':');
   if (kind === 'ws') switchWorkspace(Number(id));
   else if (kind === 'grant') platform.services.answer(id, ok === '1', 'human');
-  else if (kind === 'merge') platform.services.answerMerge(id, ok === '1', 'human');
+  else if (kind === 'merge') {
+    platform.services.answerMerge(id, ok === '1', 'human');
+    panelScroll = 0;
+  }
   else if (kind === 'intent') platform.services.answerIntent(id, ok === '1', 'human');
   else if (kind === 'prop') ok === '1' ? platform.shell.approve(id) : platform.shell.reject(id);
   schedule();

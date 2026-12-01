@@ -43,6 +43,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends fonts-ipaexfont-gothic xvfb xdotool imagemagick mesa-vulkan-drivers libvulkan-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxkbcommon-dev libxss-dev libxtst-dev ninja-build
           bash .github/scripts/install-odin-linux.sh
+          sudo apt-get install -y --no-install-recommends at-spi2-core python3-pyatspi dbus-x11
           echo "VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)" >> "$GITHUB_ENV"
       - name: Build SDL3 and the Odin native libraries
         working-directory: ${{ runner.temp }}
@@ -69,5 +70,6 @@ jobs:
           swift build --package-path native/ime -c release --only-use-versions-from-resolved-file
           pnpm test:ime
           pnpm e2e:native
+          pnpm e2e:native-a11y
           pnpm e2e:native-window
           pnpm e2e:native-window --azookey

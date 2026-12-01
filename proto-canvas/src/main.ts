@@ -12,7 +12,7 @@ import { layout } from './layout.ts';
 import { LOWER_FONT, lower } from './lower.ts';
 import { connectMcp } from './mcp-link.ts';
 import { createPlatform } from './platform/platform.ts';
-import { memoryKeyValue } from './platform/services.ts';
+import { memoryKeyValue, mergeDecisionLabel } from './platform/services.ts';
 import type { KeyValue } from './platform/services.ts';
 import type { AppManifest } from './platform/types.ts';
 import { isLayoutStep } from './shell.ts';
@@ -382,6 +382,7 @@ const SAMPLE_BAD: ViewTemplate = { type: 'box', axis: 'vertical', children: [{ t
 panel.innerHTML = `
   <div class="row"><label>テーマ <select id="theme"><option value="system">システムに従う</option><option value="light">ライト</option><option value="dark">ダーク</option></select></label></div>
   <div class="row" role="group" aria-label="ワークスペース">ワークスペース <button data-ws="1" id="ws1">人 (Alt+1)</button><button data-ws="2" id="ws2">agent (Alt+2)</button></div>
+  <div id="merge-result" role="status"></div>
   <div id="merges"></div>
   <div id="intents"></div>
   <div id="prompts"></div>
@@ -563,6 +564,8 @@ function escapeHtml(s: string) {
 
 function renderPanel(frame: ReturnType<Shell['frame']>) {
   const sv = platform.services;
+  const mergeResult = mergeDecisionLabel(sv.lastMergeDecision);
+  if ($('merge-result').textContent !== mergeResult) $('merge-result').textContent = mergeResult;
   $('ws1').setAttribute('aria-pressed', String(workspace === 1));
   $('ws2').setAttribute('aria-pressed', String(workspace === 2));
   $('ws1').className = workspace === 1 ? 'primary' : '';

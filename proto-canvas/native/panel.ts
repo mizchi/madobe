@@ -17,6 +17,7 @@ export interface PanelState {
   intents: { id: string; text: string }[];
   proposals: { id: string; intent: string; steps: string[]; sensitive: boolean }[];
   status: string[];
+  mergeResult?: string;
 }
 
 export interface PanelButton {
@@ -125,6 +126,7 @@ export function drawPanel(s: PanelState, x0: number, h: number, measure: Measure
     { action: 'ws:1', label: '人 (Alt+1)', pressed: s.workspace === 1 },
     { action: 'ws:2', label: 'agent (Alt+2)', pressed: s.workspace === 2 },
   ]);
+  if (s.mergeResult) lines(s.mergeResult, 13, 'text', Infinity);
 
   if (s.merges.length) text('F6 → Page Up / Down で変更を読む', 12, 400, 'muted');
   for (const m of s.merges)

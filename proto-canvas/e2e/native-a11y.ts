@@ -9,6 +9,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
+import { startNativeMcp } from './native-mcp.ts';
 
 const root = path.join(import.meta.dirname, '..');
 // 自分を D-Bus のセッションの中で起こし直す (ホストもクライアントも、同じセッションの AT-SPI のバスを使う)
@@ -46,7 +47,9 @@ createInterface({ input: listener.stdout }).on('line', (l) => {
 // イベントを聞き始めてからホストを起こす (先に出たイベントを取りこぼさないように)
 await Promise.race([listenReady, sleep(10000).then(() => Promise.reject(new Error('AT-SPI のイベントを聞き始められない')))]);
 
-const host = spawn(process.execPath, [path.join(root, 'native', 'host.ts'), '--headless', '1500x860', '--control', '--a11y', '--fresh', '--kv', path.join(mkdtempSync(path.join(tmpdir(), 'a11y-')), 'kv.json')], { env, stdio: ['pipe', 'pipe', 'pipe'] }) as ChildProcessWithoutNullStreams;
+const mcp = await startNativeMcp();
+const host = spawn(process.execPath, [path.join(root, 'native', 'host.ts'), '--headless', '1500x860', '--control', '--a11y', '--fresh', '--mcp', mcp.url,
+  '--kv', path.join(mkdtempSync(path.join(tmpdir(), 'a11y-')), 'kv.json')], { env, stdio: ['pipe', 'pipe', 'pipe'] }) as ChildProcessWithoutNullStreams;
 const stderr: string[] = [];
 host.stderr.on('data', (d) => stderr.push(String(d)));
 const replies = new Map<number, (v: Record<string, unknown>) => void>();
@@ -173,9 +176,47 @@ await step('AI の提案は announcement のイベントで届き、パネルの
   await until(async () => ((await cmd({ t: 'state' })) as { proposals: { id: string; status: string }[] }).proposals.find((x) => x.id === id)?.status === 'done', '提案が実行される');
 });
 
+await step('Notes の持ち込みの反映・却下・競合は画面と AT-SPI の通知と保存内容が一致する', async () => {
+  const opened = await mcp.call('workspace_launch', { app: 'notes' });
+  assert.equal(opened.isError, false, opened.text);
+  const agentNotes = (opened.value.windows as { id: string }[]).at(-1)!.id;
+  const named = (name: string, role: string) => find(dump(), a => a.name === name && a.role === role);
+  const activate = (a: Acc) => bridge('action', 'AI-native desktop', a.path, 'click');
+  for (const status of ['applied', 'rejected', 'stale']) {
+    const note = `agent のメモ ${status}`;
+    const edit = await mcp.call('workspace_act', { app: agentNotes, target: 'input', action: 'setValue', data: note });
+    assert.equal(edit.isError, false, edit.text);
+    const save = await mcp.call('workspace_act', { app: agentNotes, target: 'save', action: 'click' });
+    assert.equal(save.isError, false, save.text);
+    const proposal = await mcp.call('propose_merge', { intent: 'Notes に追記する' });
+    assert.equal(proposal.isError, false, proposal.text);
+    const id = proposal.value.id;
+    if (status === 'stale') {
+      const field = named('メモ', 'entry');
+      assert.ok(field);
+      bridge('set-text', 'AI-native desktop', field.path, '人の追記');
+      await until(async () => (await tree('notes')).find(n => n.id === 'input')?.value === '人の追記', '人の編集');
+      activate(named('保存', 'push button')!);
+    }
+    const label = status === 'rejected' ? '却下' : '人のワークスペースに書く';
+    await until(() => !!named(label, 'push button'), 'パネルのボタン');
+    activate(named(label, 'push button')!);
+    const done = await mcp.call('wait_merge', { id, timeout_s: 5 });
+    assert.equal(done.value.status, status);
+    const result = `持ち込み ${id}` + ({ applied: ' を反映しました（1 件）', rejected: ' を却下しました', stale: ' は競合しました。人のワークスペースの変更を保持しました' } as Record<string, string>)[status];
+    assert.ok(((await cmd({ t: 'state' })).texts as string[]).join('').includes(result));
+    await until(() => !!named(result, 'status bar'), '結果が AT-SPI ツリーに残る');
+    await until(() => events.some(e => e.type === 'object:announcement' && e.text === result), '結果の読み上げ');
+    const saved = (await tree('notes')) as { label?: string }[];
+    assert.equal(saved.some(n => n.label === note), status === 'applied');
+    if (status === 'stale') assert.ok(saved.some(n => n.label === '人の追記'));
+  }
+});
+
 host.stdin.write(`${JSON.stringify({ t: 'quit' })}\n`);
 await Promise.race([new Promise((r) => host.on('exit', r)), sleep(5000)]);
 listener.kill();
 bus.kill();
+await mcp.close();
 console.log(failures ? `${failures} failed` : 'all passed');
 process.exit(failures ? 1 : 0);

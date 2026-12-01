@@ -9,8 +9,7 @@ import { existsSync, mkdtempSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { startNativeMcp } from './native-mcp.ts';
 
 const root = path.join(import.meta.dirname, '..');
 const shots = process.argv.includes('--shots');
@@ -334,20 +333,9 @@ await step('アプリどうしの依頼: Terminal の cal add がパネルに「
 
 // ---- MCP: AI のクライアント → MCP サーバ → ネイティブのホスト。承認はホストのパネル (人) ----
 await host.stop();
-const wsPort = 8300 + Math.floor(Math.random() * 500);
-const client = new Client({ name: 'e2e-native', version: '0.0.1' });
-await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(root, 'mcp', 'server.ts')], env: { ...env, MCP_WS_PORT: String(wsPort) } as Record<string, string> }));
-const call = async (name: string, args: Record<string, unknown> = {}) => {
-  const r = (await client.callTool({ name, arguments: args })) as { content: { text: string }[]; isError?: boolean };
-  let value: Record<string, unknown> = {};
-  try {
-    value = JSON.parse(r.content[0].text) as Record<string, unknown>;
-  } catch {
-    /* エラーの文字列 */
-  }
-  return { isError: !!r.isError, value, text: r.content[0].text };
-};
-host = await startHost(['--fresh', '--mcp', `ws://127.0.0.1:${wsPort}`]);
+const client = await startNativeMcp();
+const { call } = client;
+host = await startHost(['--fresh', '--mcp', client.url]);
 
 await step('MCP: AI はネイティブのホストの画面を読み、提案はホストのパネルで人が承認する', async () => {
   for (let i = 0; i < 50 && (await call('list_apps')).isError; i++) await new Promise((r) => setTimeout(r, 100));
@@ -402,6 +390,7 @@ await step('MCP: agent のワークスペースでは承認なしで動かし、
   await host.press(`merge:${mid}:1`);
   const w = await call('wait_merge', { id: mid, timeout_s: 5 });
   assert.equal(w.value.status, 'applied');
+  assert.ok((await host.state()).texts.join('').includes(`持ち込み ${mid} を反映しました（1 件）`));
   assert.ok((await host.state()).texts.includes('agent のメモ'), '人のワークスペースの Notes に出る');
 });
 

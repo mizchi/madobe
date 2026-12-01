@@ -38,6 +38,16 @@ export const memoryKeyValue = (): KeyValue => {
 /** 依頼の説明の長さの上限 (文字)。パネルでは切らずに全部出す */
 export const INTENT_SUMMARY_MAX = 200;
 
+export function mergeDecisionLabel(merge: MergeRequest | null): string {
+  if (!merge || merge.status === 'pending') return '';
+  const prefix = `持ち込み ${merge.id}`;
+  switch (merge.status) {
+    case 'applied': return `${prefix} を反映しました（${merge.changes.length} 件）`;
+    case 'rejected': return `${prefix} を却下しました`;
+    case 'stale': return `${prefix} は競合しました。人のワークスペースの変更を保持しました`;
+  }
+}
+
 export class ServiceHost {
   readonly audit: ServiceAudit[] = [];
   readonly prompts: GrantPrompt[] = [];
@@ -49,6 +59,7 @@ export class ServiceHost {
   /** ホストの擬似端末の口 (main.ts が ?pty= のときに差し込む) */
   pty: PtyConnector | null = null;
   readonly merges: MergeRequest[] = [];
+  lastMergeDecision: MergeRequest | null = null;
   /** 書き込みの依頼 (頼むたびに人が答える) */
   readonly intents: IntentRequest[] = [];
   private intentDone = new Map<string, (r: ServiceResult<unknown>) => void>();
@@ -333,13 +344,13 @@ export class ServiceHost {
     if (!m || m.status !== 'pending') return '提案が無い';
     if (by !== 'human') return '持ち込みに答えられるのは人だけ';
     if (!approve) {
-      m.status = 'rejected';
+      this.finishMerge(m, 'rejected');
       this.onOverlayChange();
       this.onChange();
       return '';
     }
     if (m.changes.some((c) => this.kv.get(`app.${c.app}.${c.key}`) !== c.before)) {
-      m.status = 'stale';
+      this.finishMerge(m, 'stale');
       this.onOverlayChange();
       this.onChange();
       return '提案のあとに人のワークスペースの値が変わったので、書かなかった';
@@ -354,11 +365,16 @@ export class ServiceHost {
       } else this.overlayBase.set(key, c.after);
       this.audit.push({ at: Date.now(), app: c.app, window: '(持ち込み)', capability: 'storage', op: `merge ${c.key} (${m.id})`, result: 'ok' });
     }
-    m.status = 'applied';
+    this.finishMerge(m, 'applied');
     for (const c of m.changes) for (const cb of this.storageListeners.get(c.app) ?? []) cb(c.key);
     this.onOverlayChange();
     this.onChange();
     return '';
+  }
+
+  private finishMerge(merge: MergeRequest, status: Exclude<MergeRequest['status'], 'pending'>) {
+    merge.status = status;
+    this.lastMergeDecision = merge;
   }
 
   /** agent のワークスペースの変更を捨てる (人だけ) */
@@ -366,7 +382,7 @@ export class ServiceHost {
     if (by !== 'human') return '変更を捨てられるのは人だけ';
     const dropped = [...this.overlay.keys()];
     // 待っている持ち込みは、捨てた層から作ったもの。承認で捨てた値を書かないように却下にする
-    for (const m of this.merges) if (m.status === 'pending') m.status = 'rejected';
+    for (const m of this.merges) if (m.status === 'pending') this.finishMerge(m, 'rejected');
     this.overlay.clear();
     this.overlayBase.clear();
     // agent の窓は、捨てた変更を手元に持ったまま。読み直させないと、次の保存で層に戻ってしまう

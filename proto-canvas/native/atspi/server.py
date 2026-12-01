@@ -275,6 +275,8 @@ class Server:
         if panel is not None:
             p = build("panel", "frame", R.FRAME, "システム (ホストの UI)", self.root)
             p.description = "許可の要求・AI の提案・持ち込みに、人が答える"
+            if msg.get("mergeResult"):
+                p.children.append(build("panel/merge-result", "status", R.STATUS_BAR, msg["mergeResult"], p))
             for b in panel:
                 n = build(f"panel/{b['action']}", "panel-button", R.PUSH_BUTTON, b["label"], p)
                 n.node = b["action"]
