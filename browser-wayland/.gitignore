@@ -3,5 +3,6 @@ guest.tar.gz
 foot.tar.gz
 __pycache__/
 guest-kernel.wasm.gz
+kernel-asset.js
 *.cpio.gz
 http-gzip/

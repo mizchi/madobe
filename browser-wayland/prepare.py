@@ -83,7 +83,10 @@ if __name__ == "__main__":
     kernel, base = split_kernel(Path("node_modules/unkernel/dist/unkernel.wasm").read_bytes())
     common = base + bytes(-len(base) % 4) + newc(common_files(), ("bin", "dev", "proc", "run", "tmp"))
     foot = newc(foot_files())
-    Path("guest-kernel.wasm.gz").write_bytes(gzip.compress(kernel, mtime=0))
+    compressed = gzip.compress(kernel, mtime=0)
+    Path("guest-kernel.wasm.gz").write_bytes(compressed)
+    revision = hashlib.sha256(compressed).hexdigest()
+    Path("kernel-asset.js").write_text(f'export default new URL("guest-kernel.wasm.gz?v={revision}", import.meta.url);\n')
     Path("guest.cpio.gz").write_bytes(gzip.compress(common, mtime=0))
     Path("foot.cpio.gz").write_bytes(gzip.compress(common + foot, mtime=0))
     # The browser imports these large SDK files on the first launch of a Linux tile.

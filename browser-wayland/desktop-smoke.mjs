@@ -68,6 +68,9 @@ try {
   await iframe.waitFor();
   await waitShell();
   assert.deepEqual([...new Set(archives)].sort(), ["foot.cpio.gz", "guest-kernel.wasm.gz"]);
+  const kernelRequests = () => archives.filter(name => name === "guest-kernel.wasm.gz").length;
+  const firstKernelRequests = kernelRequests();
+  assert.equal(await linux.locator("#status").getAttribute("data-kernel-cache"), "miss");
   const frame = page.frames().find(f => f.parentFrame() && f.url().includes("app=foot"));
   assert.ok(frame);
   const kernelWorkers = page.workers();
@@ -130,10 +133,12 @@ try {
   await iframe.waitFor({ state: "detached" });
   await launch.click();
   await waitShell();
+  assert.equal(await linux.locator("#status").getAttribute("data-kernel-cache"), "hit");
+  assert.equal(kernelRequests(), firstKernelRequests, "Reopening a guest reuses compiled code without a kernel request");
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ backend: url.searchParams.get("backend") || "canvas", shellReadyMs: Math.round(readyMs), launchToShellMs,
     linuxHttpBodyBytes, output2000DrawnMs: largeOutput.enterToPaint, initialGrid: first, resizedGrid: resized, offlineShell: true, notesFocus: true,
-    guestReleased: true, freshBoot: true, shellExited: true, reopenAfterCancel: true }));
+    guestReleased: true, compiledKernelReused: true, freshBoot: true, shellExited: true, reopenAfterCancel: true }));
 } finally {
   await browser.close();
 }

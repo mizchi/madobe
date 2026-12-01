@@ -33,7 +33,7 @@ if __name__ == "__main__":
     shutil.copytree(desktop / "www", site, ignore=shutil.ignore_patterns("*.map"))
     linux = site / "linux"
     linux.mkdir()
-    for name in ("demo.js", "guest-kernel.wasm.gz", "foot.cpio.gz", "guest.cpio.gz"):
+    for name in ("demo.js", "kernel-asset.js", "guest-kernel.wasm.gz", "foot.cpio.gz", "guest.cpio.gz"):
         copy(guest / name, linux / name)
     modules = guest / "node_modules"
     for name, patterns in (("unkernel", ("web.mjs", "_chunks/*.mjs")), ("wland", ("*.mjs", "wland.wasm"))):
