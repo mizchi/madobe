@@ -75,6 +75,12 @@ XML = """
   <interface name="org.a11y.atspi.Text">
     <property name="CharacterCount" type="i" access="read"/>
     <property name="CaretOffset" type="i" access="read"/>
+    <method name="SetCaretOffset"><arg direction="in" type="i"/><arg direction="out" type="b"/></method>
+    <method name="GetNSelections"><arg direction="out" type="i"/></method>
+    <method name="GetSelection"><arg direction="in" type="i"/><arg direction="out" type="i"/><arg direction="out" type="i"/></method>
+    <method name="AddSelection"><arg direction="in" type="i"/><arg direction="in" type="i"/><arg direction="out" type="b"/></method>
+    <method name="SetSelection"><arg direction="in" type="i"/><arg direction="in" type="i"/><arg direction="in" type="i"/><arg direction="out" type="b"/></method>
+    <method name="RemoveSelection"><arg direction="in" type="i"/><arg direction="out" type="b"/></method>
     <method name="GetText"><arg direction="in" type="i"/><arg direction="in" type="i"/><arg direction="out" type="s"/></method>
     <method name="GetTextAtOffset"><arg direction="in" type="i"/><arg direction="in" type="u"/><arg direction="out" type="s"/><arg direction="out" type="i"/><arg direction="out" type="i"/></method>
     <method name="GetTextBeforeOffset"><arg direction="in" type="i"/><arg direction="in" type="u"/><arg direction="out" type="s"/><arg direction="out" type="i"/><arg direction="out" type="i"/></method>
@@ -164,6 +170,7 @@ class Node:
         self.node = None  # 意味ツリーのノード id
         self.actions = []
         self.value = None
+        self.anchor = self.cursor = 0
         self.checked = None
         self.focused = False
         self.disabled = False
@@ -253,6 +260,12 @@ class Server:
                 n.app, n.node = w["app"], nid
                 n.actions = [a for a in x.get("actions", []) if a in ("click", "focus", "setValue")]
                 n.value = x.get("value")
+                if n.value is not None:
+                    sel = msg.get("selection") or {}
+                    if sel.get("app") == n.app and sel.get("node") == n.node:
+                        n.anchor, n.cursor = sel["anchor"], sel["cursor"]
+                    else:
+                        n.anchor = n.cursor = len(n.value)
                 n.checked = x.get("checked")
                 n.disabled = bool(x.get("disabled"))
                 n.sensitive = bool(x.get("sensitive"))
@@ -336,6 +349,11 @@ class Server:
                 self.signal(path, "Object", "PropertyChange", "accessible-name", 0, 0, GLib.Variant("s", n.name))
             if o.checked != n.checked and n.checked is not None:
                 self.signal(path, "Object", "StateChanged", "checked", 1 if n.checked else 0, 0, GLib.Variant("i", 0))
+            if n.value is not None and n.focused:
+                if o.cursor != n.cursor:
+                    self.signal(path, "Object", "TextCaretMoved", "", n.cursor, 0, GLib.Variant("i", 0))
+                if (o.anchor != o.cursor or n.anchor != n.cursor) and (o.anchor, o.cursor) != (n.anchor, n.cursor):
+                    self.signal(path, "Object", "TextSelectionChanged", "", 0, 0, GLib.Variant("i", 0))
             if o.disabled != n.disabled:
                 for st in ("enabled", "sensitive"):
                     self.signal(path, "Object", "StateChanged", st, 0 if n.disabled else 1, 0, GLib.Variant("i", 0))
@@ -408,7 +426,7 @@ class Server:
         if prop == "CharacterCount":
             return GLib.Variant("i", len(n.value or ""))
         if prop == "CaretOffset":
-            return GLib.Variant("i", len(n.value or ""))
+            return GLib.Variant("i", n.cursor)
         return None
 
     def on_set(self, conn, sender, path, iface, prop, value):
@@ -522,6 +540,29 @@ class Server:
                 return ret("b", True)
             return ret("b", False)
         # Text / EditableText
+        if method == "GetNSelections":
+            return ret("i", int(n.anchor != n.cursor))
+        if method == "GetSelection":
+            if a[0] == 0 and n.anchor != n.cursor:
+                return ret("ii", min(n.anchor, n.cursor), max(n.anchor, n.cursor))
+            return ret("ii", -1, -1)
+        if method in ("SetCaretOffset", "AddSelection", "SetSelection", "RemoveSelection"):
+            if "setValue" not in n.actions or n.disabled:
+                return ret("b", False)
+            if method in ("SetSelection", "RemoveSelection") and (a[0] != 0 or n.anchor == n.cursor):
+                return ret("b", False)
+            if method == "AddSelection" and n.anchor != n.cursor:
+                return ret("b", False)
+            if method == "SetCaretOffset":
+                anchor = cursor = a[0]
+            elif method == "RemoveSelection":
+                anchor = cursor = n.cursor
+            else:
+                anchor, cursor = a[-2:]
+            if not (0 <= anchor <= len(n.value or "") and 0 <= cursor <= len(n.value or "")):
+                return ret("b", False)
+            emit({"t": "selection", "app": n.app, "node": n.node, "anchor": anchor, "cursor": cursor})
+            return ret("b", True)
         if method == "GetText":
             v = n.value or ""
             start, end = a

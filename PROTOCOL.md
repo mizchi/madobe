@@ -162,12 +162,13 @@ Wayland の `text-input-v3` を手本にした最小の形。
 
 ```json
 {"t":"ime-enable","node":"n2","surrounding":"","cursor":0,"anchor":0,"caret":{"x":120,"y":300,"w":1,"h":18}}  // shell → host
-{"t":"ime-preedit","text":"たまご","cursorBegin":9,"cursorEnd":9}   // host → shell (表示だけ、tree には入れない)
-{"t":"ime-commit","text":"卵"}                                      // host → shell → P2 replaceSelectedText
+{"t":"ime-preedit","text":"たまご"}                                  // host → shell (表示だけ、tree には入れない)
+{"t":"ime-commit","text":"卵"}                                      // host → shell → P2
 {"t":"ime-disable"}
 ```
 
 - **確定文字列だけを action にする**。preedit は view の一時状態で、tree にも AI にも見せない
+- `cursor` は動かす端、`anchor` は固定する端で、どちらも Unicode コードポイントで数える。キーボードとポインタの移動は書記素の境界に揃える。末尾への入力は P2 の `replaceSelectedText` を使い、文中の置換・削除は選択した位置を反映した全文を `setValue` で渡す。既存の WIT アプリにも同じ形で届く。
 - **未対応: キャレットの前後を消す操作**。`text-input-v3` の `delete_surrounding_text` に当たるものがまだ無い (IME が直前の文字を消して確定し直す場合)。足すときは `{"t":"ime-delete-surrounding","before":n,"after":m}` (文字数は Unicode のコードポイント) とし、同じ確定の組の中では「消す → commit」の順に当てる。P2 では `setValue` (消したあとの値) に写す
 - `caret` を送るのは、変換候補ウィンドウを OS が正しい位置に出すため
 

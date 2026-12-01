@@ -47,6 +47,14 @@ elif cmd == "at-point":
 elif cmd == "insert":
     ok = Atspi.EditableText.insert_text(n, int(sys.argv[3]), sys.argv[4], int(sys.argv[5]))
     print(json.dumps({"ok": ok}))
+elif cmd == "select":
+    ok = Atspi.Text.add_selection(n, int(sys.argv[3]), int(sys.argv[4]))
+    print(json.dumps({"ok": ok}))
+elif cmd == "range":
+    count = Atspi.Text.get_n_selections(n)
+    selection = Atspi.Text.get_selection(n, 0) if count else None
+    print(json.dumps({"cursor": Atspi.Text.get_caret_offset(n), "count": count,
+                      "range": [selection.start_offset, selection.end_offset] if selection else None}))
 elif cmd == "desc":
     print(json.dumps({"name": n.get_name(), "description": n.get_description()}, ensure_ascii=False))
 elif cmd == "size":

@@ -322,6 +322,12 @@ code_name :: proc(sc: sdl.Scancode) -> string {
 		return "Escape"
 	case .BACKSPACE:
 		return "Backspace"
+	case .DELETE:
+		return "Delete"
+	case .HOME:
+		return "Home"
+	case .END:
+		return "End"
 	case .TAB:
 		return "Tab"
 	case .SPACE:
@@ -353,7 +359,7 @@ code_name :: proc(sc: sdl.Scancode) -> string {
 /// 文字キーは使用中の配列と Shift を反映する (物理位置は code で別に送る)。
 key_name :: proc(code: string, sc: sdl.Scancode, mods: sdl.Keymod) -> string {
 	switch code {
-	case "Enter", "Escape", "Backspace", "Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "PageUp", "PageDown", "F6", "KanaMode", "Alphanumeric":
+	case "Enter", "Escape", "Backspace", "Delete", "Home", "End", "Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "PageUp", "PageDown", "F6", "KanaMode", "Alphanumeric":
 		return code
 	}
 	key := u32(sdl.GetKeyFromScancode(sc, mods, false))

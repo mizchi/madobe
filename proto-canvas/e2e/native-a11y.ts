@@ -140,6 +140,9 @@ await step('文字の境界 (文字・単語・行)、位置からの検索、�
   bridge('set-text', 'AI-native desktop', input.path, 'buy 卵');
   await until(async () => (await tree('todo')).find((n) => n.id === 'input')!.value === 'buy 卵', '入力欄');
   assert.deepEqual(probe('text-at', input.path, '1', '0'), { text: 'u', start: 1, end: 2 });
+  assert.deepEqual(probe('select', input.path, '0', '3'), { ok: true });
+  await until(() => probe('range', input.path).count === 1, 'AT-SPI の選択範囲');
+  assert.deepEqual(probe('range', input.path), { cursor: 3, count: 1, range: [0, 3] });
   assert.deepEqual(probe('text-at', input.path, '5', '1'), { text: '卵', start: 4, end: 5 });
   assert.deepEqual(probe('string-at', input.path, '0', '1'), { text: 'buy', start: 0, end: 3 });
   assert.deepEqual(probe('text-at', input.path, '2', '5'), { text: 'buy 卵', start: 0, end: 5 });

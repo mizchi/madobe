@@ -226,7 +226,7 @@ let inputMode = 'kana';
 // awaiting the converter also covers focus changes initiated by the desktop.
 function activeTarget() {
   const target = panelFocus === null ? shell.textTarget() : null;
-  return target ? JSON.stringify([workspace, target.app, target.node]) : '';
+  return target ? JSON.stringify([workspace, target.app, target.node, target.generation]) : '';
 }
 function resetComposition() {
   if (!appIme) return;
@@ -348,7 +348,7 @@ if (flag('--a11y')) {
     a11y = null;
   });
   createInterface({ input: a11y.stdout! }).on('line', (line) => {
-    let m: { t: string; app?: string; node?: string; action?: string; data?: string; message?: string; bus?: string };
+    let m: { t: string; app?: string; node?: string; action?: string; data?: string; message?: string; bus?: string; anchor?: number; cursor?: number };
     try {
       m = JSON.parse(line);
     } catch {
@@ -361,7 +361,10 @@ if (flag('--a11y')) {
       schedule();
     } else if (m.t === 'error') log('AT-SPI:', m.message);
     else if (m.t === 'panel' && m.action) press(m.action);
-    else if (m.t === 'action' && m.app && m.node) {
+    else if (m.t === 'selection' && m.app && m.node && Number.isInteger(m.anchor) && Number.isInteger(m.cursor)) {
+      resetComposition();
+      shell.setTextSelection(m.app, m.node, m.anchor!, m.cursor!);
+    } else if (m.t === 'action' && m.app && m.node) {
       // 届くまでの間にワークスペースを切り替えた・窓を閉じた、なら捨てる (今の shell に無い窓は操作しない)
       if (!shell.windows().some((w) => w.id === m.app)) return;
       // スクリーンリーダーの操作は、人の意味的な操作 (ブラウザの ARIA のミラーと同じ)
@@ -382,6 +385,7 @@ function syncA11y() {
     rects: Object.fromEntries(a.rects),
     panel: presented.map((b) => ({ action: b.action, label: b.label, rect: b.rect, context: b.context ?? '' })),
     mergeResult,
+    selection: ime.t === 'ime-enable' ? { ...shell.textTarget(), anchor: ime.anchor, cursor: ime.cursor } : null,
   });
   if (msg !== a11ySent) {
     a11ySent = msg;
@@ -626,6 +630,7 @@ if (control)
           windows: shell.windows().map((w) => ({ id: w.id, title: w.title })),
           focused: shell.accessibility().windows.find((w) => w.focused)?.app ?? null,
           ime: ime.t,
+          selection: ime.t === 'ime-enable' ? { anchor: ime.anchor, cursor: ime.cursor, caret: ime.caret } : null,
           imeBackend: appIme ? 'azookey' : 'system',
           composition: appIme ? composition : null,
           buttons: presented.map((b) => ({ action: b.action, label: b.label, rect: b.rect, visible: b.visible })),

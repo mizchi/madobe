@@ -145,7 +145,9 @@ Notes の入力欄に `nihongo` と打つと「にほんご」が未確定で表
 
 変換には macOS 版 azooKey と同じ Swift ライブラリを使い、Madobe 側が候補の表示、キー操作、フォーカスを担当する。候補を選んでいるあいだの文字はアプリに保存されない。[azooKey for macOS](https://github.com/azooKey/azooKey-Desktop) · [変換エンジン](https://github.com/azooKey/AzooKeyKanaKanjiConverter/tree/v0.11.2)
 
-`pnpm test:ime` は実辞書で変換・確定・取消を確認する。`pnpm e2e:native-window --azookey` は Linux の X11 上で実際のキー入力と Notes の保存値を照合する。
+`pnpm test:ime` は実辞書で変換・確定・取消を確認する。長文で先頭の文節だけを確定すると、残りの読みを続けて変換できる。`pnpm e2e:native-window --azookey` は Linux の X11 上で実際のキー入力と Notes の保存値を照合する。
+
+テキスト欄をクリックすると、その位置にキャレットが移る。← / → は 1 書記素ずつ、Home / End は行頭と行末へ移動する。Shift を押して移動するか、ポインタをドラッグすると範囲を選択できる。Ctrl+A または Command+A は全選択。選択中に変換を始めると、その場に候補が表示され、確定時にその範囲だけを置き換える。
 
 ### AI (MCP クライアント) からつなぐ
 
@@ -183,7 +185,6 @@ Node 24 以上が必要 (`.node-version`)。veriss がそれを要求する。�
 
 ## 簡略化していること
 
-- textbox のキャレットは常に末尾にある (選択範囲がない)
 - 文字はすべて 1 行で、折り返さない。幅は Canvas の `measureText` で測る (veriss と統合するときは、shell 側の font metrics に移す。[VERISS.md](../VERISS.md))
 - 空の list は、件数のある list と別のシグネチャになる
 - LLM はまだ繋いでいない。template はパネルに貼る

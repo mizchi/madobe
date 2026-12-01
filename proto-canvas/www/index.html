@@ -2,6 +2,7 @@
 <html lang="ja">
   <head>
     <meta charset="utf-8" />
+    <link rel="icon" href="data:," />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Madobe（窓辺）</title>
     <style>
@@ -65,7 +66,7 @@
       /* IME の受け口。見えないがキャレットの位置に置く */
       #sink {
         position: absolute; width: 1px; height: 18px; padding: 0; border: 0; outline: 0;
-        opacity: 0; resize: none; overflow: hidden; caret-color: transparent; left: 0; top: 0;
+        opacity: 0; pointer-events: none; resize: none; overflow: hidden; caret-color: transparent; left: 0; top: 0;
       }
       /* スクリーンリーダー向けのミラー DOM: 見えないが、アクセシビリティツリーには出る。位置は widget に重ねる */
       #a11y { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }

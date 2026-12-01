@@ -31,7 +31,7 @@ async function step(name, fn) {
 (async () => {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${server.address().port}/`;
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: shots ? 2 : 1 });
   const page = await context.newPage();
   const errors = [];
@@ -98,6 +98,45 @@ async function step(name, fn) {
     const items = (await tree('todo')).filter((n) => n.role === 'checkbox').map((n) => n.label);
     assert.deepEqual(items, ['牛乳を買う', '請求書を送る', 'PR をレビューする', '卵を買う']);
     assert.equal((await nodeOf('todo', 'input')).value, '');
+  });
+
+  await step('Notes の選択範囲を CDP の実 IME で置換し、未確定時の本文とキャレットを確認する', async () => {
+    const box = await page.locator('#a11y-notes-input').boundingBox();
+    assert.ok(box);
+    await page.mouse.click(box.x + 6, box.y + box.height / 2);
+    await page.keyboard.insertText('昨日は雨です');
+    await page.keyboard.press('Home');
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Shift+ArrowRight');
+    const selection = () => page.evaluate(() => {
+      const c = document.getElementById('screen').getBoundingClientRect();
+      return window.shell.frame(c.width, c.height).ime;
+    });
+    const before = await selection();
+    assert.deepEqual([before.anchor, before.cursor], [3, 4]);
+    await cdp.send('Input.imeSetComposition', { text: 'はれ', selectionStart: 2, selectionEnd: 2 });
+    assert.equal((await nodeOf('notes', 'input')).value, '昨日は雨です');
+    assert.ok((await selection()).caret.x > before.caret.x);
+    await cdp.send('Input.insertText', { text: '晴れ' });
+    assert.equal((await nodeOf('notes', 'input')).value, '昨日は晴れです');
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Backspace');
+    assert.equal((await nodeOf('notes', 'input')).value, '');
+    await page.keyboard.type('abcdef');
+    await page.keyboard.press('Home');
+    await page.keyboard.press('ArrowRight');
+    const left = (await selection()).caret;
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight');
+    const right = (await selection()).caret;
+    const canvas = await page.locator('#screen').boundingBox();
+    await page.mouse.move(canvas.x + right.x, canvas.y + right.y + right.h / 2);
+    await page.mouse.down();
+    await page.mouse.move(canvas.x + left.x, canvas.y + left.y + left.h / 2, { steps: 4 });
+    await page.mouse.up();
+    const dragged = await selection();
+    assert.deepEqual([dragged.anchor, dragged.cursor], [4, 1], 'drag backward across three characters');
+    await page.keyboard.insertText('窓');
+    assert.equal((await nodeOf('notes', 'input')).value, 'a窓ef');
   });
 
   await step('agent: 承認なしの直接操作は拒否、提案はプレビューされ、承認で実行', async () => {

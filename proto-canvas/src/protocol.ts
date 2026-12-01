@@ -104,12 +104,14 @@ export interface ActionRequest {
 
 /** P5: host <-> shell */
 export type ImeToHost =
-  | { t: 'ime-enable'; node: NodeId; surrounding: string; cursor: number; caret: Rect }
+  | { t: 'ime-enable'; node: NodeId; surrounding: string; cursor: number; anchor: number; caret: Rect }
   | { t: 'ime-disable' };
+export type TextMotion = 'left' | 'right' | 'home' | 'end' | 'all';
 export type ImeFromHost =
   | { t: 'ime-preedit'; text: string }
   | { t: 'ime-commit'; text: string }
-  | { t: 'key'; key: 'Tab' | 'ShiftTab' | 'Space' | 'Enter' | 'Backspace' | 'Escape' | LayoutKey };
+  | { t: 'text-motion'; motion: TextMotion; extend: boolean }
+  | { t: 'key'; key: 'Tab' | 'ShiftTab' | 'Space' | 'Enter' | 'Backspace' | 'Delete' | 'Escape' | LayoutKey };
 /** レイアウトのキー操作 (Alt + 方向キー / Enter / M / E) */
 export type LayoutKey = 'MoveLeft' | 'MoveRight' | 'MoveUp' | 'MoveDown' | 'Zoom' | 'Minimize' | 'Equalize' | 'Launcher' | 'Workspace1' | 'Workspace2';
 

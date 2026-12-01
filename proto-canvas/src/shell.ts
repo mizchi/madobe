@@ -1,5 +1,6 @@
 // Shell: 入力の振り分け (actor 付き)、ポリシー、提案と承認、タイル配置、描画のまとめ。DOM に依存しない。
 import type { App } from './apps/app.ts';
+import { TextEditor } from './text-edit.ts';
 import { TemplateCache } from './cache.ts';
 import type { Storage } from './cache.ts';
 import { defaultTemplate } from './catalog.ts';
@@ -193,6 +194,9 @@ export class Shell {
   private pendingTitles = new Map<AppId, string>();
   private focusedWin = 0;
   private preedit = '';
+  private editor: { app: AppId; node: NodeId; text: TextEditor } | null = null;
+  private selectingText = false;
+  private editGeneration = 0;
   private hits: { app: AppId; hit: HitRegion }[] = [];
   private dividers: Divider[] = [];
   private dividerDrag: Divider | null = null;
@@ -246,6 +250,15 @@ export class Shell {
   private receive(w: Win, u: TreeUpdate) {
     if (u.app !== w.app.id) throw new Error(`app ${w.app.id} sent update as ${u.app}`);
     w.tree.apply(u);
+    if (this.editor?.app === w.app.id) {
+      const field = w.tree.get(this.editor.node);
+      if (w.tree.focus !== this.editor.node || field?.role !== 'textbox') this.clearEditor();
+      else if (this.editor.text.receive(field.value ?? '')) {
+        // A programmatic replacement ends the old IME session.
+        this.preedit = '';
+        this.editGeneration++;
+      }
+    }
     this.onChange();
   }
 
@@ -295,6 +308,7 @@ export class Shell {
 
   // ---- 人間の入力 (意味的な入力に変換する) ----
   pointerDown(x: number, y: number): void {
+    this.selectingText = false;
     // 通知は窓より上にあるので先に見る。× で閉じる。本文を押すと、出した窓へフォーカスして閉じる
     const note = this.noticeRects.find((n) => inside(n.rect, x, y));
     if (note) {
@@ -340,7 +354,9 @@ export class Shell {
     this.focusApp(h.app);
     this.preedit = '';
     this.dispatch({ app: h.app, target: h.hit.node, action: 'focus', by: 'human' });
-    if (h.hit.action) this.dispatch({ app: h.app, target: h.hit.node, action: h.hit.action, by: 'human' });
+    if (h.hit.textOrigin !== undefined) {
+      this.selectingText = this.placeTextCursor(x, h.hit, false);
+    } else if (h.hit.action) this.dispatch({ app: h.app, target: h.hit.node, action: h.hit.action, by: 'human' });
     else if (h.hit.widget !== 'textField') this.dispatch({ app: h.app, target: h.hit.node, action: 'click', by: 'human' });
   }
 
@@ -358,6 +374,11 @@ export class Shell {
   }
 
   pointerMove(x: number, y: number): void {
+    if (this.selectingText && this.editor) {
+      const h = this.hits.find(h => h.app === this.editor?.app && h.hit.node === this.editor.node);
+      if (h) this.placeTextCursor(x, h.hit, true);
+      return;
+    }
     this.hover = { x, y };
     if (this.dividerDrag) {
       const d = this.dividerDrag;
@@ -399,6 +420,7 @@ export class Shell {
   }
 
   pointerUp(): void {
+    this.selectingText = false;
     this.dividerDrag = null;
     const g = this.drag;
     this.drag = null;
@@ -536,6 +558,7 @@ export class Shell {
   }
 
   private focusApp(app: AppId) {
+    if (this.editor?.app !== app) this.clearEditor();
     this.focusedWin = this.wins.findIndex((w) => w.app.id === app);
   }
 
@@ -669,10 +692,47 @@ export class Shell {
   }
 
   /** The live text target can change between frames, including while an IME request is pending. */
-  textTarget(): { app: AppId; node: NodeId } | null {
+  textTarget(): { app: AppId; node: NodeId; generation: number } | null {
     const w = this.wins[this.focusedWin];
     const node = w?.tree.focus;
-    return node && w.tree.get(node)?.role === 'textbox' ? { app: w.app.id, node } : null;
+    return node && w.tree.get(node)?.role === 'textbox' ? { app: w.app.id, node, generation: this.editGeneration } : null;
+  }
+
+  private clearEditor() {
+    this.editGeneration++;
+    this.editor = null;
+    this.preedit = '';
+    this.selectingText = false;
+  }
+
+  private activeEditor() {
+    const target = this.textTarget();
+    if (!target) return null;
+    if (!this.editor || this.editor.app !== target.app || this.editor.node !== target.node) {
+      const field = this.tree(target.app).get(target.node)!;
+      this.editor = { ...target, text: new TextEditor(field.value ?? '') };
+    }
+    return this.editor.text;
+  }
+
+  private placeTextCursor(x: number, hit: HitRegion, extend: boolean) {
+    const editor = this.activeEditor();
+    const field = this.wins[this.focusedWin]?.tree.get(hit.node);
+    if (!editor || !field?.actions?.includes('setValue') || hit.textOrigin === undefined) return false;
+    const offset = editor.offsetAt(x - hit.textOrigin, s => s ? this.measure(s, M.fontSize, 400) : 0);
+    editor.setRange(extend ? editor.anchor : offset, offset);
+    this.onChange();
+    return true;
+  }
+
+  /** Set the focused range on behalf of a native accessibility client. */
+  setTextSelection(app: AppId, node: NodeId, anchor: number, cursor: number) {
+    const w = this.wins.find(w => w.app.id === app);
+    const field = w?.tree.get(node);
+    if (field?.role !== 'textbox' || field.disabled || !field.actions?.includes('setValue')) return;
+    this.activate(app, node);
+    this.activeEditor()?.setRange(anchor, cursor);
+    this.onChange();
   }
 
   input(msg: ImeFromHost): void {
@@ -680,6 +740,14 @@ export class Shell {
     if (!w) return;
     const focus = w.tree.focus ? w.tree.get(w.tree.focus) : undefined;
     const app = w.app.id;
+    const editor = this.activeEditor();
+    if (msg.t === 'text-motion') {
+      if (editor && focus?.actions?.includes('setValue') && !this.preedit) {
+        editor.move(msg.motion, msg.extend);
+        this.onChange();
+      }
+      return;
+    }
     if (msg.t === 'ime-preedit') {
       if (focus?.role === 'textbox') this.preedit = msg.text;
       this.onChange();
@@ -688,7 +756,8 @@ export class Shell {
     if (msg.t === 'ime-commit') {
       this.preedit = '';
       // 確定した文字列だけを action にする
-      if (focus?.role === 'textbox' && msg.text) this.dispatch({ app, target: focus.id, action: 'replaceSelectedText', data: msg.text, by: 'human' });
+      const edit = editor && focus && !focus.disabled && msg.text ? editor.replace(msg.text, focus.actions ?? []) : null;
+      if (edit && focus) this.dispatch({ app, target: focus.id, ...edit, by: 'human' });
       else this.onChange();
       return;
     }
@@ -718,9 +787,11 @@ export class Shell {
         break;
       }
       case 'Backspace':
-        if (focus?.role === 'textbox' && !this.preedit)
-          this.dispatch({ app, target: focus.id, action: 'setValue', data: [...(focus.value ?? '')].slice(0, -1).join(''), by: 'human' });
+      case 'Delete': {
+        const edit = editor && focus && !focus.disabled && !this.preedit ? editor.replace('', focus.actions ?? [], msg.key === 'Delete' ? 'forward' : 'backward') : null;
+        if (edit && focus) this.dispatch({ app, target: focus.id, ...edit, by: 'human' });
         break;
+      }
       case 'Escape':
         this.preedit = '';
         if (this.drag) {
@@ -990,7 +1061,8 @@ export class Shell {
       // 窓が止まっていれば、端末の画面に使える桁と行を知らせる (アニメーション中・ドラッグ中は知らせない)
       if (settled && app !== dragging && w.app.onResize) gridFits(lo.root, content.h - lo.height, (node, cols, rows) => resizes.push({ w, node, cols, rows }));
       const focused = i === this.focusedWin;
-      const pt = paint(lo.root, { focus: focused ? w.tree.focus : null, preedit: focused ? this.preedit : '', ghosts: ghosts.get(app) ?? new Map() }, this.measure, content);
+      const edit = focused ? this.activeEditor() : null;
+      const pt = paint(lo.root, { focus: focused ? w.tree.focus : null, edit, preedit: focused ? this.preedit : '', ghosts: ghosts.get(app) ?? new Map() }, this.measure, content);
       const title = this.titleOf(app);
 
       const dim = app === dragging;
@@ -1059,9 +1131,8 @@ export class Shell {
           const r = intersect(hit.rect, content);
           if (r) this.hits.push({ app, hit: { ...hit, rect: r } });
         }
-      if (focused && pt.caret && w.tree.focus && !hidden) {
-        const f = w.tree.get(w.tree.focus);
-        ime = { t: 'ime-enable', node: w.tree.focus, surrounding: f?.value ?? '', cursor: [...(f?.value ?? '')].length, caret: pt.caret };
+      if (edit && pt.caret && w.tree.focus && !hidden) {
+        ime = { t: 'ime-enable', node: w.tree.focus, surrounding: edit.value, cursor: edit.cursor, anchor: edit.anchor, caret: pt.caret };
       }
       windows.push({ app, title, tile, content: hidden ? null : content, minWidth: lo.minWidth, overflow: settled && this.zoomed !== app ? lo.overflow : [], issues });
     }

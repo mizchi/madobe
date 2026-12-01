@@ -50,6 +50,10 @@ const schedule = () => {
 
 let measureImpl: Measure = () => 0;
 const backend = createCanvasBackend(canvas, sink, {
+  textTarget: () => {
+    const target = shell.textTarget();
+    return target ? JSON.stringify([workspace, target.app, target.node, target.generation]) : null;
+  },
   pointerDown: (x, y) => shell.pointerDown(x, y),
   pointerMove: (x, y) => shell.pointerMove(x, y),
   pointerUp: () => shell.pointerUp(),

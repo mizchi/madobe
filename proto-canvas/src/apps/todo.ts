@@ -68,7 +68,7 @@ export function createTodoApp(opts: { id?: string; items?: number; services?: Ap
       if (req.action === 'focus') focus = req.target;
       else if (req.target === 'input') {
         if (req.action === 'setValue') draft = req.data ?? '';
-        if (req.action === 'replaceSelectedText') draft += req.data ?? ''; // キャレットは常に末尾 (試作の簡略化)
+        if (req.action === 'replaceSelectedText') draft += req.data ?? ''; // 文中の置換は shell が setValue に写す
       } else if (req.target === 'add' && req.action === 'click') {
         const text = draft.trim();
         if (text) items = [...items, { id: `i${seq++}`, text, done: false }];

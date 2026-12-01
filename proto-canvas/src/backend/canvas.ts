@@ -26,6 +26,7 @@ export interface BackendEvents {
   doubleClick(x: number, y: number): void;
   wheel(x: number, y: number, dy: number): void;
   input(msg: ImeFromHost): void;
+  textTarget(): string | null;
   resize(): void;
 }
 
@@ -34,8 +35,8 @@ export function createCanvasBackend(canvas: HTMLCanvasElement, sink: HTMLTextAre
   const mctx = document.createElement('canvas').getContext('2d')!;
   const widths = new Map<string, number>();
   let colors = readColors();
-  let imeEnabled = false;
   let composing = false;
+  let compositionTarget: string | null = null;
 
   function readColors(): Record<ColorToken, string> {
     const s = getComputedStyle(document.documentElement);
@@ -105,11 +106,17 @@ export function createCanvasBackend(canvas: HTMLCanvasElement, sink: HTMLTextAre
   });
 
   // ---- IME: OS の IME はブラウザの textarea に任せ、結果だけを P5 で shell に渡す ----
-  sink.addEventListener('compositionstart', () => (composing = true));
-  sink.addEventListener('compositionupdate', (e) => ev.input({ t: 'ime-preedit', text: e.data }));
+  sink.addEventListener('compositionstart', () => {
+    composing = true;
+    compositionTarget = ev.textTarget();
+  });
+  sink.addEventListener('compositionupdate', (e) => {
+    if (compositionTarget && compositionTarget === ev.textTarget()) ev.input({ t: 'ime-preedit', text: e.data });
+  });
   sink.addEventListener('compositionend', (e) => {
     composing = false;
-    ev.input({ t: 'ime-commit', text: e.data });
+    if (compositionTarget && compositionTarget === ev.textTarget()) ev.input({ t: 'ime-commit', text: e.data });
+    compositionTarget = null;
     sink.value = '';
   });
   sink.addEventListener('input', (e) => {
@@ -122,7 +129,7 @@ export function createCanvasBackend(canvas: HTMLCanvasElement, sink: HTMLTextAre
   sink.addEventListener('keydown', (e) => {
     if (e.isComposing || composing || e.keyCode === 229) return;
     // レイアウトのキー操作・Tab・Enter など (ネイティブのホストと同じ対応。src/backend/keys.ts)
-    const m = mapKey({ code: e.code, key: e.key, alt: e.altKey, shift: e.shiftKey }, imeEnabled);
+    const m = mapKey({ code: e.code, key: e.key, alt: e.altKey, shift: e.shiftKey, ctrl: e.ctrlKey, meta: e.metaKey }, ev.textTarget() !== null);
     if (m) {
       e.preventDefault();
       ev.input(m);
@@ -146,7 +153,6 @@ export function createCanvasBackend(canvas: HTMLCanvasElement, sink: HTMLTextAre
       if (canvas.style.cursor !== c) canvas.style.cursor = c;
     },
     ime(state) {
-      imeEnabled = state.t === 'ime-enable';
       // 変換候補ウィンドウを OS が正しい位置に出せるよう、textarea をキャレットに重ねる
       if (state.t === 'ime-enable') {
         sink.style.left = `${state.caret.x}px`;

@@ -4,6 +4,7 @@ import { M } from './layout.ts';
 import type { LaidOut } from './layout.ts';
 import type { ActionName, DrawOp, NodeId, Rect } from './protocol.ts';
 import { stepperValue } from './layout.ts';
+import type { TextRange } from './text-edit.ts';
 
 export interface HitRegion {
   rect: Rect;
@@ -11,12 +12,15 @@ export interface HitRegion {
   widget: WidgetKind;
   /** 押したときの action (ステッパーの [−] [+] など)。無ければ click */
   action?: ActionName;
+  /** X position of the first character, including horizontal scrolling. */
+  textOrigin?: number;
 }
 
 export interface PaintState {
   focus: NodeId | null;
   /** 確定前の IME 文字列 (tree には入れない) */
   preedit: string;
+  edit?: (TextRange & { value: string }) | null;
   /** agent の提案のプレビュー: ノード -> 手順番号 */
   ghosts: Map<NodeId, number>;
 }
@@ -55,6 +59,7 @@ export function paint(root: LaidOut, state: PaintState, measure: (s: string, siz
     const label = n.label ?? '';
     const cy = r.y + r.h / 2;
     let hitRect: Rect = r;
+    let textOrigin: number | undefined;
     switch (v.widget) {
       case 'checkbox': {
         const box = { x: r.x, y: cy - M.check / 2, w: M.check, h: M.check };
@@ -101,20 +106,35 @@ export function paint(root: LaidOut, state: PaintState, measure: (s: string, siz
       case 'textField': {
         const focused = state.focus === n.id;
         ops.push(['rect', { ...r, radius: 6, fill: 'surface', stroke: focused ? 'accent' : 'border', lineWidth: focused ? 2 : 1 }]);
-        const value = n.value ?? '';
-        // 入力が欄より長いときは、キャレット (末尾) が見えるように文字を左へ送る
-        const endW = (value ? measure(value, M.fontSize, 400) : 0) + (focused && state.preedit ? measure(state.preedit, M.fontSize, 400) : 0);
-        const tx = r.x + 10 - Math.max(0, endW - (r.w - 22));
+        const edit = focused ? state.edit : null;
+        const value = edit?.value ?? n.value ?? '';
+        const chars = [...value];
+        const anchor = edit?.anchor ?? chars.length;
+        const cursor = edit?.cursor ?? chars.length;
+        const before = chars.slice(0, Math.min(anchor, cursor)).join('');
+        const selected = chars.slice(Math.min(anchor, cursor), Math.max(anchor, cursor)).join('');
+        const after = chars.slice(Math.max(anchor, cursor)).join('');
+        const preedit = focused ? state.preedit : '';
+        const width = (s: string) => s ? measure(s, M.fontSize, 400) : 0;
+        const beforeW = width(before);
+        const activeW = preedit ? beforeW + width(preedit) : width(chars.slice(0, cursor).join(''));
+        const tx = r.x + 10 - Math.max(0, activeW - (r.w - 22));
+        textOrigin = tx;
         ops.push(['clip', { x: r.x + 2, y: r.y, w: r.w - 4, h: r.h }]);
-        if (value === '' && !(focused && state.preedit)) ops.push(['text', { x: tx, y: cy, str: label, size: M.fontSize, color: 'muted' }]);
-        else ops.push(['text', { x: tx, y: cy, str: value, size: M.fontSize, color: 'text' }]);
-        let cx = tx + (value ? measure(value, M.fontSize, 400) : 0);
-        if (focused && state.preedit) {
-          ops.push(['text', { x: cx, y: cy, str: state.preedit, size: M.fontSize, color: 'accent', underline: true }]);
-          cx += measure(state.preedit, M.fontSize, 400);
+        if (!value && !preedit) ops.push(['text', { x: tx, y: cy, str: label, size: M.fontSize, color: 'muted' }]);
+        else if (preedit) {
+          if (before) ops.push(['text', { x: tx, y: cy, str: before, size: M.fontSize, color: 'text' }]);
+          ops.push(['text', { x: tx + beforeW, y: cy, str: preedit, size: M.fontSize, color: 'accent', underline: true }]);
+          if (after) ops.push(['text', { x: tx + activeW, y: cy, str: after, size: M.fontSize, color: 'text' }]);
+        } else {
+          if (focused && selected) {
+            ops.push(['layer', { alpha: 0.27 }]);
+            ops.push(['rect', { x: tx + beforeW, y: cy - 10, w: width(before + selected) - beforeW, h: 20, fill: 'accent' }], ['pop']);
+          }
+          ops.push(['text', { x: tx, y: cy, str: value, size: M.fontSize, color: 'text' }]);
         }
         if (focused) {
-          caret = { x: cx, y: cy - 9, w: 1.5, h: 18 };
+          caret = { x: tx + activeW, y: cy - 9, w: 1.5, h: 18 };
           ops.push(['rect', { ...caret, fill: 'text' }]);
         }
         ops.push(['pop']);
@@ -170,7 +190,7 @@ export function paint(root: LaidOut, state: PaintState, measure: (s: string, siz
       ops.push(['rect', { x: hitRect.x + hitRect.w - 4, y: hitRect.y - 10, w: 18, h: 18, radius: 9, fill: 'ghost' }]);
       ops.push(['text', { x: hitRect.x + hitRect.w + 1, y: hitRect.y - 1, str: String(step), size: 11, weight: 700, color: 'accentText' }]);
     }
-    if (v.widget !== 'stepper') hits.push({ rect: hitRect, node: n.id, widget: v.widget });
+    if (v.widget !== 'stepper') hits.push({ rect: hitRect, node: n.id, widget: v.widget, textOrigin });
   };
   visit(root);
   return { ops, hits, caret };
