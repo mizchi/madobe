@@ -143,7 +143,9 @@ try {
   await page.locator("#ws1").click();
   await iframe.waitFor({ state: "visible" });
   assert.equal(await guestTitle(), resized);
-  await page.locator('[data-close-win="linux"]').click();
+  // Frame removal and Worker.close arrive as separate browser protocol events.
+  const stopped = Promise.all(kernelWorkers.filter(w => page.workers().includes(w)).map(w => w.waitForEvent("close", { timeout: 5000 })));
+  await Promise.all([stopped, page.locator('[data-close-win="linux"]').click()]);
   await iframe.waitFor({ state: "detached" });
   assert.equal(page.frames().includes(frame), false);
   assert.ok(kernelWorkers.every(w => !page.workers().includes(w)), "Guest Workers survived close");

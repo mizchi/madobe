@@ -62,6 +62,8 @@ jobs:
           node cpu-smoke.mjs 'http://127.0.0.1:4182/site/linux/'
           node desktop-smoke.mjs 'http://127.0.0.1:4182/site/?cpu=hybrid'
           node disk-smoke.mjs 'http://127.0.0.1:4182/site/linux/'
+          node mount-smoke.mjs 'http://127.0.0.1:4182/site/linux/'
+          node shared-files-smoke.mjs 'http://127.0.0.1:4182/site/'
           node shm-smoke.mjs 'http://127.0.0.1:4182/site/linux/'
           node desktop-smoke.mjs 'http://127.0.0.1:4182/site/?buffers=kwshm'
           node snapshot-smoke.mjs 'http://127.0.0.1:4182/site/linux/'

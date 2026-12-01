@@ -9,9 +9,10 @@ const params = new URLSearchParams(location.search);
 const cpu = params.get("cpu") ?? "kwemu";
 const bufferMode = params.get("buffers") ?? "session";
 const kwshm = bufferMode === "kwshm";
+const share = params.get("share") === "1";
 const browserCompositor = kwshm || bufferMode === "copy";
 const kernelURL = cpu === "hybrid" ? hybridKernel : referenceKernel;
-let runtime = params.get("runtime") ?? (cpu === "hybrid" || kwshm ? "odin" : "unkernel");
+let runtime = params.get("runtime") ?? (cpu === "hybrid" || kwshm || share ? "odin" : "unkernel");
 status.dataset.cpu = cpu;
 const handoff = params.get("handoff") === "1";
 status.dataset.runtime = runtime;
@@ -135,6 +136,7 @@ async function main() {
   document.querySelector("#foot-help").hidden = app !== "foot";
   document.querySelector("#wev-help").hidden = app === "foot";
   document.querySelector("h1").textContent = app === "foot" ? "Linux ターミナル" : "Linux / Wayland 入力デモ";
+  if (share && handoff) throw new Error("共有フォルダーを開いている VM のホスト引き継ぎには未対応です。");
   if (browserCompositor && handoff) throw new Error("ホスト引き継ぎを使うには、リレーが画面を保持する session モードを選択してください。");
   if (!crossOriginIsolated || typeof WebAssembly.Suspending !== "function") {
     throw new Error("cross-origin isolation と WebAssembly JSPI に対応したブラウザが必要です。");
@@ -264,6 +266,7 @@ async function runWayland(provider,bootTimes,resume,loadProvider) {
       append("起動チェックポイントを作成できませんでした　" + error + "\n");
     }
   }
+  if (share && !resume) await (await import("./shared-files.js")).shareFiles(vm,provider,runtime,lifetime.signal);
   if (!resume) launched = performance.now();
   const container = resume ? await vm.attach(resume.tty,{replay:false}) : await vm.spawn("/bin/sh", ["-ec", `
     ${diskName !== null ? "mkdir -p /opt/wayland/data && mount -t ext4 -o sync /dev/wda /opt/wayland/data" : ""}

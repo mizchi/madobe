@@ -33,6 +33,7 @@ export async function createKernel({
   cpu = "kwemu",
   cpuQuantum = 1024,
   shm,
+  mounts = {},
   disks = [],
   restore,
   signal,
@@ -264,8 +265,27 @@ export async function createKernel({
       }
       return session;
     }
-    return {
+    let files, pendingFiles;
+    const machine = {
       memoryMiB,
+      get mounts() {
+        return new Map(files?.mounts);
+      },
+      async mount(path, source, options) {
+        if (capturing) throw new Error("Cannot add a filesystem during a VM snapshot");
+        pendingFiles ??= import("./mounts.mjs")
+          .then(({ mountService }) => mountService(machine, abort.signal))
+          .then(
+            (service) => (files = service),
+            (error) => {
+              pendingFiles = undefined;
+              throw error;
+            },
+          );
+        const service = await pendingFiles;
+        if (capturing) throw new Error("Cannot add a filesystem during a VM snapshot");
+        return service.mount(path, source, options);
+      },
       vsock,
       shm: sharedMemory?.api,
       stop: () => stop(),
@@ -292,6 +312,10 @@ export async function createKernel({
         if (!Number.isSafeInteger(commitTimeoutMs) || commitTimeoutMs < 0)
           throw new RangeError("Invalid snapshot commit timeout");
         if (capturing) throw new Error("A snapshot is already in progress");
+        if (files?.mounts.size)
+          throw Object.assign(new Error("Unmount host filesystems before taking a snapshot"), {
+            code: "EBUSY",
+          });
         capturing = true;
         try {
           const ttys = [...terminals].map(({ sessionId: id, pid, pts, rows, cols }) => ({
@@ -353,6 +377,14 @@ export async function createKernel({
       spawn: (file, args, opts) => trackTerminal(spawnProcess(agent, file, args, opts)),
       attach: (session, opts) => trackTerminal(attachProcess(agent, session, opts)),
     };
+    for (const [path, spec] of Object.entries(mounts)) {
+      const wrapped =
+        spec?.fs &&
+        typeof spec.fs === "object" &&
+        Object.keys(spec).every((k) => k === "fs" || k === "readOnly");
+      await machine.mount(path, wrapped ? spec.fs : spec, wrapped ? { readOnly: spec.readOnly } : {});
+    }
+    return machine;
   } catch (error) {
     stop(error);
     throw error;

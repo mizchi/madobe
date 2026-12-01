@@ -20,6 +20,9 @@
   #bar { position: relative; }
   .tile #timings { position: absolute; z-index: 1; margin: 0; background: #141820; padding: .5em .5em .5em 2em; }
   .tile #status[data-error] { color: #ffacac; }
+  #shared-files .controls { padding: .5rem; background: #141820; }
+  .tile #shared-files[open] .controls { position: absolute; z-index: 2; max-width: 100%; }
+  #shared-files output { display: block; overflow-wrap: anywhere; }
   a { color: #a9dad5; }
 </style>
 <header><h1>Linux / Wayland 入力デモ</h1>
@@ -27,6 +30,10 @@
 <p id="foot-help" hidden>端末をクリックすると、コンテナ内の BusyBox シェルでコマンドを実行できます。</p>
 <nav><a href="?app=foot">Linux ターミナル</a> · <a href="./">入力デモ</a> · <a href="/desktop/">デスクトップ</a></nav></header>
 <div id="bar"><p id="status" role="status">Linux を起動中…</p>
+<details id="shared-files" hidden><summary>共有フォルダー /shared</summary><div class="controls">
+<label>ゲストへコピー <input type="file" multiple></label>
+<form><label>/shared/<input name="path" placeholder="result.txt" required></label> <button>ファイルを保存</button></form>
+<output aria-live="polite"></output></div></details>
 <button id="handoff" type="button" hidden></button>
 <button id="restart" hidden>再起動</button><details><summary>起動時間</summary><ul id="timings"></ul></details></div>
 <div id="desktop" aria-label="ゲストの Wayland 画面"></div>

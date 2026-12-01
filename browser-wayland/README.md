@@ -78,11 +78,21 @@ Odin ホストでは Linux の `sched_yield` を Worker のメッセージキュ
 
 端末の初回描画までに実行したユーザーモード命令をログに表示する。Odin と Linux のメモリを別々に保持したまま Wasm 内で直接読み書きすると、同じ 5 組の中央値で初回起動が 1,914 → 1,493 ms、開き直しが 1,656 → 1,353 ms になった。この設定では初回描画までの約 26% を Odin が実行した。`quantum=128` なら未対応命令を処理したあと早く Odin に戻る。`quantum=0` なら次の Linux イベントまで kwemu が続ける。[条件と全測定値](./benchmarks/2026-12-02-cpu-memory.json)
 
+128 命令設定で Odin の割合は約 41%。5 組の中央値で従来の kwemu と比べ、初回起動は 1,047 → 2,015 ms、2,000 行描画は 274 → 698 ms だった。CPU の既定値は kwemu を維持している。[CPU の割合と所要時間](./benchmarks/2026-12-02-cpu-coverage.json)
+
 ### Linux の共有メモリをホストで読む
 
 `?buffers=kwshm` でブラウザ側に Wayland コンポジタを置き、`foot` が提供するピクセル領域を ID で読む。Odin が Linux のページ一覧を検査・連結し、Worker が 1 回のメッセージでそのフレームの変更領域をコピーする。`?buffers=copy&runtime=odin` は同じコンポジタへピクセルを VSOCK で送る比較用。通常のデモとホスト引き継ぎにはゲスト側のコンポジタを使う。[共有メモリ版の端末](https://mizchi.github.io/madobe/?buffers=kwshm) · [ピクセルの読み込み](./wayland-buffers.js)
 
 `createKernel({shm:true, ...})` では `vm.shm.open/create/openId`、ハンドルの読み書き・サイズ変更後の `refresh`・解放が使える。Odin → unkernel → Odin の間で 16,391 B のファイルを開いたまま復元し、各ホストとゲスト内の SHA-256 が一致した。読み出しは Worker 経由の非同期コピー。[相互運用テスト](./shm-smoke.mjs) · [Odin のデバイス処理](./odin-runtime/shm.odin)
+
+6 組の交互試験で、シェル初回描画時点の VSOCK 受信量は 20,899 → 5,188 B、クリックからシェルまでの中央値は 1,140 → 1,027 ms。共有メモリから Worker 経由で読んだピクセルは 1,903,496 B だった。2,000 行出力の描画は初回 182 → 162 ms、開き直しは 150 → 152 ms。[測定値](./benchmarks/2026-12-02-wayland-buffers.json)
+
+### ブラウザと Linux でファイルを共有する
+
+`?share=1` で Linux ターミナルを開く。「共有フォルダー /shared」でファイルを選ぶと、ゲストの `/shared` に現れる。端末で編集し、同じメニューに相対パスを入れると保存できる。ファイルツリーは実行中の VM に付属するブラウザのメモリ上に置く。[共有フォルダーのデモ](https://mizchi.github.io/madobe/?share=1) · [ブラウザでの往復試験](./shared-files-smoke.mjs)
+
+Odin の 9P2000.L サーバーが VSOCK 564 で Linux の v9fs に応答する。`vm.mount(path, tree, {readOnly})` と起動時の `mounts` をサポートする。通常ファイルの読み書き・追記、ディレクトリ、名前変更、削除、権限変更を実装した。AArch64 の Odin ヘルパーが Linux の `mount(2)` を呼ぶ。上流のヘルパーを退避して、日本語名と 1 MiB 超のバイナリ、名前変更・削除後のファイル記述子を照合した。ホストファイルシステム付き VM は共有をアンマウントしてからスナップショットを作れる。[プロトコル](./p9-server/server.odin) · [相互運用テスト](./mount-smoke.mjs)
 
 ### ゲスト内の TCP サービスに接続する
 
