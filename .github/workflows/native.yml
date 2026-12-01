@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 jobs:
-  macos-ime:
+  macos:
     runs-on: macos-15
     timeout-minutes: 30
     env:
@@ -29,6 +29,20 @@ jobs:
           swift build --package-path native/ime -c release --only-use-versions-from-resolved-file
           npm run test:ime
 
+      - name: Install the arm64 renderer toolchain
+        run: |
+          npm install --global pnpm@10.4.1
+          bash .github/scripts/install-odin.sh
+          bash .github/scripts/install-renderer-libs.sh
+      - name: Build and test the native desktop on Metal
+        working-directory: proto-canvas
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          pnpm fonts
+          pnpm build:native
+          pnpm e2e:native --macos-window
+
   linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -42,23 +56,11 @@ jobs:
           npm install --global pnpm@10.4.1
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends fonts-ipaexfont-gothic xvfb xdotool imagemagick mesa-vulkan-drivers libvulkan-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxkbcommon-dev libxss-dev libxtst-dev ninja-build
-          bash .github/scripts/install-odin-linux.sh
+          bash .github/scripts/install-odin.sh
           sudo apt-get install -y --no-install-recommends at-spi2-core python3-pyatspi dbus-x11
           echo "VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)" >> "$GITHUB_ENV"
       - name: Build SDL3 and the Odin native libraries
-        working-directory: ${{ runner.temp }}
-        run: |
-          curl -fL --retry 3 -o SDL3.tar.gz https://github.com/libsdl-org/SDL/releases/download/release-3.2.22/SDL3-3.2.22.tar.gz
-          echo "f29d00cbcee273c0a54f3f32f86bf5c595e8823a96b1d92a145aac40571ebfcc  SDL3.tar.gz" | sha256sum --check
-          tar -xf SDL3.tar.gz
-          cmake -S SDL3-3.2.22 -B sdl-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSDL_WAYLAND=OFF -DSDL_TEST_LIBRARY=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF
-          cmake --build sdl-build
-          echo "SDL3_LIB=$RUNNER_TEMP/sdl-build" >> "$GITHUB_ENV"
-          curl -fL --retry 3 -o wgpu.zip https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip
-          echo "95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a  wgpu.zip" | sha256sum --check
-          unzip -q -o wgpu.zip -d "$RUNNER_TEMP/odin/vendor/wgpu/lib/wgpu-linux-x86_64-release"
-          cd "$RUNNER_TEMP/odin/vendor/stb/src"
-          sh build_stb.sh
+        run: bash .github/scripts/install-renderer-libs.sh
       - name: Test the dictionary, software GPU and both native input methods
         working-directory: proto-canvas
         run: |
