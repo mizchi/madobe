@@ -43,6 +43,7 @@ jobs:
         run: |
           npm ci
           npm run prepare:guest
+          npm run build:odin-runtime
           npx playwright-core install --with-deps chromium
       - name: Test the static site under a project subpath
         run: |
@@ -54,6 +55,9 @@ jobs:
           cd browser-wayland
           export CHROMIUM="$(node --input-type=module -e 'import { chromium } from "playwright-core"; console.log(chromium.executablePath())')"
           node desktop-smoke.mjs 'http://127.0.0.1:4182/site/?backend=odin-gpu&font=fonts/ipaexg.ttf'
+          node desktop-smoke.mjs 'http://127.0.0.1:4182/site/?backend=odin-gpu&font=fonts/ipaexg.ttf&runtime=odin'
+          node smoke.mjs 'http://127.0.0.1:4182/site/linux/?runtime=odin'
+          node runtime-smoke.mjs 'http://127.0.0.1:4182/site/linux/'
           pnpm --dir ../proto-canvas e2e
       - name: Package the tested site
         run: |

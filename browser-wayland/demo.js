@@ -1,10 +1,11 @@
 import kernelURL from "./kernel-asset.js";
-import { createKernel, loadKernelModule } from "./node_modules/unkernel/dist/web.mjs";
 import { createStreamLink, createWland, ROLE_TOPLEVEL } from "./node_modules/wland/dist/client.mjs";
 
 const status = document.querySelector("#status");
 const log = document.querySelector("#log");
 const params = new URLSearchParams(location.search);
+const runtime = params.get("runtime") ?? "unkernel";
+status.dataset.runtime = runtime;
 const app = params.get("app") === "foot" ? "foot" : "wev";
 const lifetime = new AbortController();
 let viewer;
@@ -30,7 +31,7 @@ function dispose() {
   lifetime.abort();
 }
 
-async function kernelForLaunch() {
+async function kernelForLaunch(loadKernelModule) {
   const cache = params.has("tile") && window.frameElement?.madobeKernelCache;
   if (!cache) return kernelURL;
   const start = performance.now();
@@ -50,12 +51,12 @@ async function kernelForLaunch() {
   return module;
 }
 
-async function boot() {
+async function boot({ createKernel, loadKernelModule }) {
   const start = performance.now();
   let kernelStart;
   const initrd = app === "foot" ? "foot.cpio.gz" : "guest.cpio.gz";
   vm = await createKernel({
-    kernel: await kernelForLaunch(),
+    kernel: await kernelForLaunch(loadKernelModule),
     initrd: new URL(initrd, import.meta.url),
     cmdline: "console=hvc0 rdinit=/opt/wayland/vm-init",
     worker: true, cpus: 1, memoryMiB: 96, memoryFallbackMiB: [], signal: lifetime.signal,
@@ -90,8 +91,12 @@ async function main() {
   if (!crossOriginIsolated || typeof WebAssembly.Suspending !== "function") {
     throw new Error("cross-origin isolation と WebAssembly JSPI に対応したブラウザが必要です。");
   }
+  if (runtime !== "unkernel" && runtime !== "odin") throw new Error("Unknown Linux runtime: " + runtime);
+  const provider = await (runtime === "odin"
+    ? import("./odin-runtime/runtime.mjs")
+    : import("./node_modules/unkernel/dist/web.mjs"));
   timing("modules", "ページと JS モジュール");
-  const bootTimes = await boot();
+  const bootTimes = await boot(provider);
   const listener = vm.vsock.listen(1023);
   const startViewer = performance.now();
   let launched;

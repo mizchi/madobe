@@ -1,0 +1,173 @@
+import { byteStream, listen } from "./streams.mjs";
+import { execProcess, spawnProcess } from "./process.mjs";
+
+export async function loadKernelModule(url, { signal } = {}) {
+  const response = await fetch(url, { signal });
+  if (!response.ok) throw new Error("Kernel download failed: HTTP " + response.status);
+  const unpacked = response.body.pipeThrough(new DecompressionStream("gzip"));
+  return WebAssembly.compileStreaming(
+    new Response(unpacked, { headers: { "Content-Type": "application/wasm" } }),
+  );
+}
+
+export async function createKernel({
+  kernel,
+  initrd,
+  cmdline,
+  memoryMiB = 96,
+  cpus = 1,
+  signal,
+  onProgress = () => {},
+  onConsole,
+}) {
+  if (typeof WebAssembly.Suspending !== "function")
+    throw new Error("This browser needs WebAssembly JSPI to run Linux");
+  if (cpus !== 1) throw new RangeError("The Odin browser host supports one CPU");
+  if (!Number.isInteger(memoryMiB) || memoryMiB < 1 || memoryMiB > 2047) throw new RangeError("Invalid wasm32 guest memory size");
+  signal?.throwIfAborted();
+  const abort = new AbortController();
+  const listeners = new Map();
+  const connections = new Map();
+  const started = Promise.withResolvers();
+  const probed = Promise.withResolvers();
+  // A boot failure can arrive before a consumer requests the first socket.
+  started.promise.catch(() => {});
+  probed.promise.catch(() => {});
+  let worker;
+  let sequence = 0;
+  const stop = (error = new Error("Linux VM stopped")) => {
+    if (abort.signal.aborted) return;
+    abort.abort(error);
+    signal?.removeEventListener("abort", cancel);
+    worker?.terminate();
+    started.reject(error);
+    probed.reject(error);
+    for (const promise of connections.values()) promise.reject(error);
+    connections.clear();
+    for (const subscription of [...listeners.values()]) subscription.close();
+  };
+  const cancel = () => stop(signal.reason);
+  signal?.addEventListener("abort", cancel, { once: true });
+  try {
+    const [module, archive] = await Promise.all([
+      kernel instanceof WebAssembly.Module ? kernel : loadKernelModule(kernel, { signal: abort.signal }),
+      fetch(initrd, { signal: abort.signal }).then(async (res) => {
+        if (!res.ok) throw new Error("Initramfs download failed: HTTP " + res.status);
+        const data = new Uint8Array(await res.arrayBuffer());
+        onProgress({ stage: "download", what: "initrd", done: true });
+        return data;
+      }),
+    ]);
+    abort.signal.throwIfAborted();
+    worker = new Worker(new URL("worker.mjs", import.meta.url), {
+      type: "module",
+      name: "Madobe Odin Linux host",
+    });
+    worker.onerror = (event) => stop(new Error(event.message));
+    worker.onmessage = ({ data }) => {
+      switch (data.type) {
+        case "start":
+          onProgress({ stage: "start" });
+          started.resolve();
+          break;
+        case "vsock":
+          probed.resolve();
+          break;
+        case "stream": {
+          const stream = byteStream(data.port, abort.signal);
+          if (data.request !== undefined) {
+            const pending = connections.get(data.request);
+            connections.delete(data.request);
+            if (pending) pending.resolve(stream);
+            else stream.close();
+          } else {
+            const listener = listeners.get(data.local);
+            if (listener) listener.push(stream);
+            else stream.close();
+          }
+          break;
+        }
+        case "refused":
+          connections
+            .get(data.request)
+            ?.reject(Object.assign(new Error("Guest port is not listening"), { code: "ECONNREFUSED" }));
+          connections.delete(data.request);
+          break;
+        case "console":
+          onConsole?.(data.text);
+          break;
+        case "error":
+          stop(new Error(data.message));
+          break;
+        case "halt":
+          stop(new Error("Linux halted with status " + data.code));
+          break;
+      }
+    };
+    worker.postMessage({ type: "boot", kernel: module, archive, cmdline, memoryMiB }, [archive.buffer]);
+    await started.promise;
+    const vsock = {
+      async connect(port, signal) {
+        if (!Number.isInteger(port) || port < 1 || port > 0xffffffff)
+          throw new RangeError("Invalid vsock port");
+        abort.signal.throwIfAborted();
+        signal?.throwIfAborted();
+        const request = ++sequence;
+        const pending = Promise.withResolvers();
+        const cancel = () => pending.reject(signal.reason);
+        signal?.addEventListener("abort", cancel, { once: true });
+        // Linux probes VSOCK during boot. A late connection after cancellation
+        // is closed by the message handler when it finds no waiting caller.
+        probed.promise.then(() => {
+          if (abort.signal.aborted) {
+            pending.reject(abort.signal.reason);
+            return;
+          }
+          if (signal?.aborted) return;
+          connections.set(request, pending);
+          worker.postMessage({ type: "connect", request, port });
+        }, pending.reject);
+        try {
+          return await pending.promise;
+        } finally {
+          connections.delete(request);
+          signal?.removeEventListener("abort", cancel);
+        }
+      },
+      listen(port) {
+        abort.signal.throwIfAborted();
+        if (!Number.isInteger(port) || port < 1 || port > 0xffffffff || listeners.has(port))
+          throw new Error("Invalid or duplicate vsock port");
+        if (listeners.size >= 16) throw new Error("No free vsock listeners");
+        const subscription = listen(() => {
+          listeners.delete(port);
+          if (!abort.signal.aborted) worker.postMessage({ type: "listen", port, on: false });
+        });
+        listeners.set(port, subscription);
+        worker.postMessage({ type: "listen", port, on: true });
+        return subscription;
+      },
+    };
+    async function agent(port, signal) {
+      for (;;) {
+        try {
+          return await vsock.connect(port, signal);
+        } catch (error) {
+          if (error.code !== "ECONNREFUSED") throw error;
+          signal.throwIfAborted();
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+      }
+    }
+    return {
+      memoryMiB,
+      vsock,
+      stop: () => stop(),
+      exec: (file, args, opts) => execProcess(agent, file, args, opts),
+      spawn: (file, args, opts) => spawnProcess(agent, file, args, opts),
+    };
+  } catch (error) {
+    stop(error);
+    throw error;
+  }
+}

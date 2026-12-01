@@ -21,7 +21,10 @@ export function linuxTile(stage: HTMLElement, activeShell: () => Shell, focusShe
       surface.title = 'Linux ターミナル';
       surface.className = 'linux-surface';
       Object.assign(surface, { madobeKernelCache: kernelCache });
-      surface.src = 'linux/?app=foot&tile';
+      const guestURL = new URL('linux/?app=foot&tile', document.baseURI);
+      const runtime = new URLSearchParams(location.search).get('runtime');
+      if (runtime !== null) guestURL.searchParams.set('runtime', runtime);
+      surface.src = guestURL.href;
       surface.addEventListener('load', () => {
         surface.contentWindow?.addEventListener('keydown', e => {
           if (!e.altKey) return;

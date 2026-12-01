@@ -2,7 +2,7 @@
 
 Madobe は、人と AI エージェントが一緒に使うタイル型デスクトップ。ブラウザ、Linux、Apple Silicon の Mac で動き、人がエージェントの変更を確認して取り込める。ブラウザ版では Linux コンテナ内の Wayland 端末もタイルとして開ける。
 
-[公開デモ](https://mizchi.github.io/madobe/) · [Odin/WebGPU で試す](https://mizchi.github.io/madobe/?backend=odin-gpu&font=fonts/ipaexg.ttf) · [開発ロードマップ](./ROADMAP.md)
+[公開デモ](https://mizchi.github.io/madobe/) · [Odin/WebGPU で試す](https://mizchi.github.io/madobe/?backend=odin-gpu&font=fonts/ipaexg.ttf) · [Odin で Linux を起動する](https://mizchi.github.io/madobe/?runtime=odin&backend=odin-gpu&font=fonts/ipaexg.ttf) · [開発ロードマップ](./ROADMAP.md)
 
 ネイティブ版の日本語入力は、起動時に OS 標準の IME（`--ime system`）と azooKey の辞書を使うアプリ内 IME（`--ime azookey`）から選べる。[ビルドと操作方法](./proto-canvas/README.md#ネイティブの日本語入力)
 

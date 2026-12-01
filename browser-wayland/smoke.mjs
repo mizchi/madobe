@@ -6,9 +6,12 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
 try {
   const context = await browser.newContext({ viewport: { width: 1200, height: 900 } });
   const page = await context.newPage();
-  const requests = [];
+  page.setDefaultTimeout(30000);
+  const responses = [];
   const errors = [];
-  context.on("request", req => requests.push(req));
+  context.on("response", response => {
+    if (!response.request().serviceWorker()) responses.push(response);
+  });
   page.on("pageerror", error => errors.push(error.message));
   page.on("websocket", ws => errors.push("WebSocket: " + ws.url()));
   await page.goto(url.href);
@@ -72,11 +75,12 @@ try {
 
   // Include module imports and Worker fetches. The static server sends Content-Length.
   const files = [];
-  for (const req of requests) {
-    if (!/^https?:/.test(req.url())) continue;
-    const asset = new URL(req.url());
+  // Pages reloads once to install isolation. Requests canceled during that
+  // navigation may never receive a response. Count completed responses only.
+  for (const response of responses) {
+    if (!/^https?:/.test(response.url())) continue;
+    const asset = new URL(response.url());
     assert.equal(asset.origin, url.origin);
-    const response = await req.response();
     assert.equal(response?.status(), 200, asset.pathname);
     const length = await response.headerValue("content-length");
     assert.ok(length, asset.pathname);

@@ -6,3 +6,4 @@ guest-kernel.wasm.gz
 kernel-asset.js
 *.cpio.gz
 http-gzip/
+/odin-runtime/host.wasm

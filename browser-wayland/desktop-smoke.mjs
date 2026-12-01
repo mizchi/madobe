@@ -15,10 +15,13 @@ try {
   const errors = [];
   const archives = [];
   const guestResponses = [];
+  const runtime = url.searchParams.get("runtime") ?? "unkernel";
+  const runtimePaths = new Set();
   const guestPath = new URL("linux/", url).pathname;
   page.on("pageerror", error => errors.push(String(error)));
   context.on("request", req => {
     const path = new URL(req.url()).pathname;
+    if (path.includes("/node_modules/unkernel/") || path.endsWith("/odin-runtime/host.wasm")) runtimePaths.add(path);
     const name = path.split("/").at(-1);
     if (/^(?:unkernel\.wasm|guest-kernel\.wasm\.gz|(?:guest|foot)\.(?:cpio|tar)\.gz)$/.test(name)) archives.push(name);
   });
@@ -68,6 +71,11 @@ try {
   await iframe.waitFor();
   await waitShell();
   assert.deepEqual([...new Set(archives)].sort(), ["foot.cpio.gz", "guest-kernel.wasm.gz"]);
+  assert.equal(await linux.locator("#status").getAttribute("data-runtime"), runtime);
+  const sdkLoaded = [...runtimePaths].some(path => path.includes("/node_modules/unkernel/"));
+  const odinLoaded = [...runtimePaths].some(path => path.endsWith("/odin-runtime/host.wasm"));
+  assert.equal(sdkLoaded, runtime === "unkernel", "The launch must use the selected host SDK");
+  assert.equal(odinLoaded, runtime === "odin", "The independent host must load its Odin Wasm module");
   const kernelRequests = () => archives.filter(name => name === "guest-kernel.wasm.gz").length;
   const firstKernelRequests = kernelRequests();
   assert.equal(await linux.locator("#status").getAttribute("data-kernel-cache"), "miss");
@@ -136,7 +144,7 @@ try {
   assert.equal(await linux.locator("#status").getAttribute("data-kernel-cache"), "hit");
   assert.equal(kernelRequests(), firstKernelRequests, "Reopening a guest reuses compiled code without a kernel request");
   assert.deepEqual(errors, []);
-  console.log(JSON.stringify({ backend: url.searchParams.get("backend") || "canvas", shellReadyMs: Math.round(readyMs), launchToShellMs,
+  console.log(JSON.stringify({ runtime, backend: url.searchParams.get("backend") || "canvas", shellReadyMs: Math.round(readyMs), launchToShellMs,
     linuxHttpBodyBytes, output2000DrawnMs: largeOutput.enterToPaint, initialGrid: first, resizedGrid: resized, offlineShell: true, notesFocus: true,
     guestReleased: true, compiledKernelReused: true, freshBoot: true, shellExited: true, reopenAfterCancel: true }));
 } finally {

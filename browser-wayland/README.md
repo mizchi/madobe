@@ -41,6 +41,21 @@ npm run bench -- 'http://127.0.0.1:4173/desktop/?backend=odin-gpu&font=fonts/ipa
 RUNS=8 npm run bench -- "$BEFORE_URL" "$AFTER_URL"
 ```
 
+## Linux の実行ホストを切り替える
+
+デスクトップの URL に `?runtime=odin` を付けて「Linux ターミナル」を開くと、Madobe のホストがゲストを起動する。`?runtime=unkernel` が従来の SDK で、省略時もこちらを使う。描画方式の `backend` とは独立して選べる。手元で Odin ホストを使う場合は、このディレクトリで Odin と wasm-ld を PATH に入れて `npm run build:odin-runtime` を実行する。[Odin ホストで試す](https://mizchi.github.io/madobe/?runtime=odin&backend=odin-gpu&font=fonts/ipaexg.ttf) · [unkernel SDK で試す](https://mizchi.github.io/madobe/?runtime=unkernel&backend=odin-gpu&font=fonts/ipaexg.ttf)
+
+| 層 | Odin ホストで使う実装 |
+|---|---|
+| VM の起動と入出力 | Odin/Wasm が Linux の起動引数、読み取り専用 initramfs、WASI の時計待ちと virtio-vsock の接続・転送・クレジット・切断を処理。ブラウザの Worker が WebAssembly JSPI、タイマー、乱数、メモリ間コピーを担当する。 |
+| プロセスと端末 | Madobe の kwtty クライアントが `exec` と `spawn`、stdin/stdout/stderr、PTY サイズ、シグナル、終了状態を扱う。ゲスト内のサーバーは上流の `kwbox`。 |
+| CPU、OS、アプリ | 共通の Wasm 版 Linux カーネルと、そこに組み込まれた kwemu の AArch64 インタープリターを使う。Wayland の wland、foot、Alpine の ELF と initramfs は両ホストで共通。 |
+| VM の構成 | 1 CPU、タイルの設定は RAM 96 MiB、起動ごとに新しい rootfs。永続ディスク、外向き NIC、スナップショット、SMP は今後の対象。 |
+
+ブラウザの同じテストを両方のホストで実行し、並行したコマンド、環境変数と作業ディレクトリ、日本語とバイナリ入出力、1,048,613 バイトの往復、PTY のリサイズ、終了コード 23 と SIGTERM を照合している。デスクトップの E2E では選んだホストのモジュール取得も監視する。[プロセスの比較テスト](./runtime-smoke.mjs) · [Wayland の E2E](./desktop-smoke.mjs) · [Odin のホスト実装](./odin-runtime) · [対応する上流 ABI](https://github.com/pithings/unkernel/tree/3ef745b6d1bbe3c0af1f96cb0ed5591bf7ea2d56/js/core)
+
+同じローカル静的サーバーで上流 SDK と Odin インタープリター版を 6 組交互に測った。初回のクリックからシェルまでの中央値は上流 1,691 ms、Odin 2,207 ms。Enter から 2,000 行目の描画までは上流 213 ms、Odin 984 ms だった。ゲスト側のカーネル・rootfs は同一で、計測時には同じマシンで他のテストも動いていた。[各回の結果](./benchmarks/2026-12-02-odin-interpreter.json)
+
 ## kido.sh で何が動いているか
 
 [kido](https://github.com/kido-sh/kido) のネイティブ版は Apple Silicon または ARM64 Linux 上で Darwin の micro-VM を起動する。ブラウザ版は同じ目的に別の実装を使う。公開デモを Chromium で開き、シリアル端末で `uname -smr` を実行した結果は `Darwin 25.5.0 arm64` だった。[公開デモ](https://play.kido.sh/) · [kido-wasm の構成](https://github.com/kido-sh/kido-wasm/tree/db147cc768ab357c43c57ce5d79e325de311b516)

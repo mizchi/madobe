@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "prepare:guest": "python3 prepare.py",
+    "build:odin-runtime": "odin build odin-runtime -target:freestanding_wasm32 -no-entry-point -o:speed -out:odin-runtime/host.wasm",
     "start": "python3 serve.py",
     "smoke": "node smoke.mjs",
     "bench": "node bench.mjs",
