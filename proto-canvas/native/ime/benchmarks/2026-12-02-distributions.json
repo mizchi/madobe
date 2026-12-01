@@ -1,0 +1,255 @@
+{
+  "commit": "5ec2b08fa0a3de9c02caa53c8f4a53f86efc0568",
+  "run": "https://github.com/mizchi/madobe/actions/runs/46738038828",
+  "method": "Milliseconds, 20 fresh converter processes per package. First preedit includes process launch; conversion time runs from Space until candidates arrive.",
+  "results": [
+    {
+      "platform": "linux",
+      "arch": "x64",
+      "cpu": "Intel(R) Xeon(R) 6975P-C",
+      "os": "7.0.0-1018-aws",
+      "node": "v24.22.3",
+      "helperSha256": "85c0f9b4ffaa018c1295c034d8128a6d338408b37ac8c611a97f2b66960ef69b",
+      "samples": [
+        {
+          "firstPreeditMs": 8.72616399999999,
+          "firstConversionMs": 31.884714000000002,
+          "nextConversionMs": 3.5997270000000015
+        },
+        {
+          "firstPreeditMs": 7.190954000000005,
+          "firstConversionMs": 31.596446000000014,
+          "nextConversionMs": 3.7146860000000004
+        },
+        {
+          "firstPreeditMs": 7.437490999999994,
+          "firstConversionMs": 31.573217,
+          "nextConversionMs": 3.574861999999996
+        },
+        {
+          "firstPreeditMs": 6.806124000000011,
+          "firstConversionMs": 31.71769599999999,
+          "nextConversionMs": 3.65502699999999
+        },
+        {
+          "firstPreeditMs": 7.2669640000000015,
+          "firstConversionMs": 32.23089999999999,
+          "nextConversionMs": 3.546643999999958
+        },
+        {
+          "firstPreeditMs": 6.871479999999963,
+          "firstConversionMs": 31.945977000000028,
+          "nextConversionMs": 3.641676000000018
+        },
+        {
+          "firstPreeditMs": 6.948410999999965,
+          "firstConversionMs": 31.396642000000043,
+          "nextConversionMs": 3.5406580000000076
+        },
+        {
+          "firstPreeditMs": 6.819796999999994,
+          "firstConversionMs": 31.509821999999986,
+          "nextConversionMs": 3.705379999999991
+        },
+        {
+          "firstPreeditMs": 7.393468000000041,
+          "firstConversionMs": 31.910091999999963,
+          "nextConversionMs": 3.8332399999999893
+        },
+        {
+          "firstPreeditMs": 7.403429000000017,
+          "firstConversionMs": 31.966740000000016,
+          "nextConversionMs": 3.704169000000036
+        },
+        {
+          "firstPreeditMs": 6.802198000000033,
+          "firstConversionMs": 31.293532000000027,
+          "nextConversionMs": 3.725891000000047
+        },
+        {
+          "firstPreeditMs": 9.051739999999995,
+          "firstConversionMs": 31.765474999999924,
+          "nextConversionMs": 3.6926899999999705
+        },
+        {
+          "firstPreeditMs": 6.827364999999986,
+          "firstConversionMs": 31.501907000000074,
+          "nextConversionMs": 3.6764630000000125
+        },
+        {
+          "firstPreeditMs": 6.894388999999933,
+          "firstConversionMs": 31.315448999999944,
+          "nextConversionMs": 3.604015000000004
+        },
+        {
+          "firstPreeditMs": 6.782881999999972,
+          "firstConversionMs": 31.763004000000024,
+          "nextConversionMs": 3.8484750000000076
+        },
+        {
+          "firstPreeditMs": 7.232834000000025,
+          "firstConversionMs": 31.597973000000025,
+          "nextConversionMs": 3.701663000000053
+        },
+        {
+          "firstPreeditMs": 6.739372000000003,
+          "firstConversionMs": 31.561054000000013,
+          "nextConversionMs": 3.681419999999889
+        },
+        {
+          "firstPreeditMs": 7.279319999999984,
+          "firstConversionMs": 31.74468999999999,
+          "nextConversionMs": 3.756713999999988
+        },
+        {
+          "firstPreeditMs": 6.834964000000014,
+          "firstConversionMs": 31.78933900000004,
+          "nextConversionMs": 3.7374500000000808
+        },
+        {
+          "firstPreeditMs": 7.036283000000026,
+          "firstConversionMs": 31.557597999999984,
+          "nextConversionMs": 3.8062709999999242
+        }
+      ],
+      "summary": {
+        "firstPreeditMs": {
+          "median": 6.992346999999995,
+          "p95": 8.72616399999999
+        },
+        "firstConversionMs": {
+          "median": 31.657834500000007,
+          "p95": 31.966740000000016
+        },
+        "nextConversionMs": {
+          "median": 3.697176500000012,
+          "p95": 3.8332399999999893
+        }
+      }
+    },
+    {
+      "platform": "darwin",
+      "arch": "arm64",
+      "cpu": "Apple M1 (Virtual)",
+      "os": "24.6.0",
+      "node": "v24.22.3",
+      "helperSha256": "eb34205d90566b93fc93f9e3cb5be545bb4dfb6516461b3e9cbd97b8a14674d3",
+      "samples": [
+        {
+          "firstPreeditMs": 33.45975,
+          "firstConversionMs": 147.07291699999996,
+          "nextConversionMs": 10.56087500000001
+        },
+        {
+          "firstPreeditMs": 15.100459,
+          "firstConversionMs": 100.77770900000002,
+          "nextConversionMs": 6.765791999999976
+        },
+        {
+          "firstPreeditMs": 15.88091700000001,
+          "firstConversionMs": 80.25966699999998,
+          "nextConversionMs": 8.457332999999949
+        },
+        {
+          "firstPreeditMs": 13.346083000000021,
+          "firstConversionMs": 86.43500000000006,
+          "nextConversionMs": 7.241209000000026
+        },
+        {
+          "firstPreeditMs": 13.455375000000004,
+          "firstConversionMs": 84.76566700000001,
+          "nextConversionMs": 5.508082999999942
+        },
+        {
+          "firstPreeditMs": 13.419500000000085,
+          "firstConversionMs": 89.4849999999999,
+          "nextConversionMs": 11.706542000000013
+        },
+        {
+          "firstPreeditMs": 12.450333,
+          "firstConversionMs": 95.10791599999993,
+          "nextConversionMs": 5.9864579999999705
+        },
+        {
+          "firstPreeditMs": 12.603582999999958,
+          "firstConversionMs": 87.62487499999997,
+          "nextConversionMs": 6.776665999999977
+        },
+        {
+          "firstPreeditMs": 14.496083999999883,
+          "firstConversionMs": 100.84925000000021,
+          "nextConversionMs": 8.124166999999943
+        },
+        {
+          "firstPreeditMs": 23.904624999999896,
+          "firstConversionMs": 99.51220899999998,
+          "nextConversionMs": 5.548375000000078
+        },
+        {
+          "firstPreeditMs": 16.360125000000153,
+          "firstConversionMs": 97.35183299999994,
+          "nextConversionMs": 10.395083000000113
+        },
+        {
+          "firstPreeditMs": 19.089459000000033,
+          "firstConversionMs": 86.70012499999984,
+          "nextConversionMs": 7.760917000000063
+        },
+        {
+          "firstPreeditMs": 12.507750000000215,
+          "firstConversionMs": 85.50991700000009,
+          "nextConversionMs": 5.378292000000101
+        },
+        {
+          "firstPreeditMs": 12.695709000000079,
+          "firstConversionMs": 89.07666599999993,
+          "nextConversionMs": 6.170124999999871
+        },
+        {
+          "firstPreeditMs": 12.608833999999888,
+          "firstConversionMs": 89.57495900000004,
+          "nextConversionMs": 12.649499999999989
+        },
+        {
+          "firstPreeditMs": 13.84379100000001,
+          "firstConversionMs": 74.45024999999987,
+          "nextConversionMs": 5.353166000000101
+        },
+        {
+          "firstPreeditMs": 15.432208000000173,
+          "firstConversionMs": 77.91541599999982,
+          "nextConversionMs": 5.564458000000286
+        },
+        {
+          "firstPreeditMs": 19.6198330000002,
+          "firstConversionMs": 106.2891669999999,
+          "nextConversionMs": 5.570000000000164
+        },
+        {
+          "firstPreeditMs": 14.19229200000018,
+          "firstConversionMs": 70.77016600000024,
+          "nextConversionMs": 6.722582999999759
+        },
+        {
+          "firstPreeditMs": 14.558042000000114,
+          "firstConversionMs": 79.15279200000032,
+          "nextConversionMs": 7.5082500000003165
+        }
+      ],
+      "summary": {
+        "firstPreeditMs": {
+          "median": 14.344188000000031,
+          "p95": 23.904624999999896
+        },
+        "firstConversionMs": {
+          "median": 88.35077049999995,
+          "p95": 106.2891669999999
+        },
+        "nextConversionMs": {
+          "median": 6.771228999999977,
+          "p95": 11.706542000000013
+        }
+      }
+    }
+  ]
+}
