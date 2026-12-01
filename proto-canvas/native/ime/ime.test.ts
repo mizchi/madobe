@@ -30,6 +30,27 @@ test('azooKey dictionary, candidate selection, composition lifetime and direct i
   assert.equal((await key('Escape')).preedit, 'にほんご');
   assert.equal((await key('Backspace')).preedit, 'にほん');
   assert.equal((await key('Escape')).preedit, '');
+  await type('kana');
+  assert.equal((await key('ArrowLeft')).cursor, 1);
+  await type('ni');
+  const middle = await key('ArrowRight');
+  assert.equal(middle.preedit, 'かにな');
+  assert.equal(middle.cursor, 3);
+  assert.equal((await key('Home')).cursor, 0);
+  const deleted = await key('Delete');
+  assert.equal(deleted.preedit, 'にな');
+  assert.equal(deleted.cursor, 0);
+  assert.equal((await key('Backspace')).preedit, 'にな');
+  assert.equal((await key('End')).cursor, 2);
+  assert.equal((await key('Delete')).preedit, 'にな');
+  await key('n');
+  await key('Home');
+  assert.equal((await key('Enter')).commit, 'になん');
+  await type('niho');
+  await key('Home');
+  assert.ok((await key(' ')).candidates.length);
+  assert.equal((await key('Escape')).preedit, 'にほ');
+  await key('Escape');
   await type('hon');
   assert.equal((await key('Enter')).commit, 'ほん');
   for (const [functionKey, expected] of [['F6', 'がっこう'], ['F7', 'ガッコウ'], ['F8', 'ｶﾞｯｺｳ']]) {

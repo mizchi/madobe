@@ -53,6 +53,8 @@ final class InputMethod {
     }
 
     private func finishReading() {
+        // Conversion and commit apply to the whole reading, including text after the caret.
+        _ = text.moveCursorFromCursorPosition(count: text.convertTarget.count - text.convertTargetCursorPosition)
         // A trailing n is still ambiguous until the user commits or converts.
         if text.convertTarget.hasSuffix("n") {
             text.insertAtCursorPosition([.init(piece: .compositionSeparator, inputStyle: .roman2kana)])
@@ -172,6 +174,18 @@ final class InputMethod {
         case "F6", "F7", "F8", "F9", "F10":
             if reading.isEmpty { handled = false }
             else { commit = commitScript(key) }
+        case "Delete" where candidates.isEmpty && !reading.isEmpty:
+            text.deleteForwardFromCursorPosition(count: 1)
+        case let motion where ["ArrowLeft", "ArrowRight", "Home", "End"].contains(motion) && candidates.isEmpty && !reading.isEmpty && !event.shift:
+            let pos = text.convertTargetCursorPosition
+            let target: Int
+            switch motion {
+            case "ArrowLeft": target = pos - 1
+            case "ArrowRight": target = pos + 1
+            case "Home": target = 0
+            default: target = reading.count
+            }
+            _ = text.moveCursorFromCursorPosition(count: target - pos)
         case "Enter" where !reading.isEmpty:
             commit = accept()
         case " " where !candidates.isEmpty, "ArrowDown" where !candidates.isEmpty, "ArrowUp" where !candidates.isEmpty:
@@ -199,7 +213,8 @@ final class InputMethod {
                 handled = false
             }
         }
-        let caret = candidates.isEmpty ? text.convertTarget.unicodeScalars.count : candidates[selected].label.unicodeScalars.count
+        let prefix = candidates.isEmpty ? String(text.convertTarget.prefix(text.convertTargetCursorPosition)) : candidates[selected].label
+        let caret = prefix.unicodeScalars.count
         return Update(handled: handled, mode: japanese ? "kana" : "latin",
                       preedit: preview, cursor: caret, candidates: candidates.map(\.label), selected: selected, commit: commit)
     }
