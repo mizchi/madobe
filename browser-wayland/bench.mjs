@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 import { observeLinuxLaunch, readLaunchTime } from "./launch-time.mjs";
+import { measureLongOutput, measureShellReply } from "./terminal-input.mjs";
 
 const urls = process.argv.slice(2).map(raw => new URL(raw));
 if (!urls.length) urls.push(new URL("http://127.0.0.1:4173/?app=foot"));
@@ -10,8 +11,6 @@ if (!Number.isSafeInteger(count) || count < 1) throw new Error("RUNS must be a p
 
 async function sample(result, run) {
   const url = new URL(result.url);
-  const desktop = url.pathname.endsWith("/desktop/");
-  const ready = desktop || url.searchParams.get("app") === "foot" ? "data-shell" : "data-ready";
   const browser = await chromium.launch({
     executablePath: process.env.CHROMIUM,
     args: url.searchParams.get("backend") === "odin-gpu" ? ["--enable-unsafe-webgpu", "--use-angle=swiftshader"] : [],
@@ -19,14 +18,18 @@ async function sample(result, run) {
   try {
     result.browser = browser.version();
     const page = await browser.newPage({ viewport: { width: 1600, height: 920 } });
-    if (desktop) await observeLinuxLaunch(page);
+    await observeLinuxLaunch(page);
     page.setDefaultTimeout(30000);
+    await page.goto(url.href);
+    await page.locator("#screen, #desktop").first().waitFor({ state: "attached" });
+    const desktop = await page.locator("#screen").count() > 0;
+    const terminal = desktop || url.searchParams.get("app") === "foot";
+    const ready = terminal ? "data-shell" : "data-ready";
     for (const cache of ["cold", "warm"]) {
-      if (cache === "cold") await page.goto(url.href);
-      else if (desktop) {
+      if (cache === "warm" && desktop) {
         await page.locator('[data-close-win="linux"]').click();
         await page.locator("iframe.linux-surface").waitFor({ state: "detached" });
-      } else await page.reload();
+      } else if (cache === "warm") await page.reload();
       let target = page.mainFrame();
       if (desktop) {
         const loaded = page.waitForEvent("framenavigated", { predicate: f => f.url().includes("app=foot") });
@@ -39,6 +42,15 @@ async function sample(result, run) {
       const ms = await target.evaluate(() => Object.fromEntries(performance.getEntriesByType("measure")
         .filter(e => e.name.startsWith("linux.")).map(e => [e.name.slice(6), Math.round(e.duration)])));
       if (desktop) ms.launchToShell = await readLaunchTime(page);
+      if (terminal) {
+        await target.locator("#desktop").click();
+        const reply = await measureShellReply(page, target, "ack", "printf '\\033]2;ack\\007'");
+        ms.firstKeyToReply = reply.firstKeyToTitle;
+        ms.enterToReply = reply.enterToTitle;
+        const bulk = await measureLongOutput(page, target);
+        ms.output2000Lines = bulk.enterToTitle;
+        ms.output2000Drawn = bulk.enterToPaint;
+      }
       result.samples.push({ run, cache, ms });
     }
   } finally {

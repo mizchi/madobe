@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 import { observeLinuxLaunch, readLaunchTime } from "./launch-time.mjs";
+import { measureLongOutput, typeShellCommand } from "./terminal-input.mjs";
 
 const url = new URL(process.argv[2] || "http://127.0.0.1:4173/desktop/");
 const browser = await chromium.launch({
@@ -45,13 +46,7 @@ try {
   async function typeCommand(cmd) {
     // The command goes through the real Wayland terminal's keyboard and PTY.
     await linux.locator("#desktop").click();
-    // Wayland consumes physical key codes. Playwright type() alone omits Shift for US punctuation.
-    const shifted = { '"': 'Quote', '>': 'Period', '$': 'Digit4', '%': 'Digit5', '(': 'Digit9',
-      ')': 'Digit0', ':': 'Semicolon', '&': 'Digit7', '!': 'Digit1', '|': 'Backslash' };
-    for (const char of cmd) {
-      if (shifted[char]) await page.keyboard.press("Shift+" + shifted[char]);
-      else await page.keyboard.type(char);
-    }
+    await typeShellCommand(page, cmd);
   }
   async function command(cmd) {
     await typeCommand(cmd);
@@ -98,6 +93,7 @@ try {
   await page.keyboard.press("Enter");
   assert.equal(await waitTitle("typed-"), "typed-é");
 
+  const largeOutput = await measureLongOutput(page, frame);
   await typeNote("notes-only");
   assert.equal(await page.evaluate(() => window.shell.tree("notes").get("input").value), "notes-only");
   await page.setViewportSize({ width: 1800, height: 1040 });
@@ -136,7 +132,7 @@ try {
   await waitShell();
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ backend: url.searchParams.get("backend") || "canvas", shellReadyMs: Math.round(readyMs), launchToShellMs,
-    linuxHttpBodyBytes, initialGrid: first, resizedGrid: resized, offlineShell: true, notesFocus: true,
+    linuxHttpBodyBytes, output2000DrawnMs: largeOutput.enterToPaint, initialGrid: first, resizedGrid: resized, offlineShell: true, notesFocus: true,
     guestReleased: true, freshBoot: true, shellExited: true, reopenAfterCancel: true }));
 } finally {
   await browser.close();

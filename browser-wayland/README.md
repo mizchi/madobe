@@ -68,6 +68,24 @@ unkernel の標準 Wayland デモではコンポジタがページ側にいる�
 
 ## Linux ターミナルの起動時間
 
+### 公開ページでの起動・入力・長い出力
+
+2026-12-02、Ryzen 7 7700、WSL2、Chromium 153.0.8010.12、1600 × 920、SwiftShader で公開 URL を 5 回計測した。初回は毎回新しいブラウザでランチャーを押す。再起動は同じデスクトップでタイルを閉じ、新しい Worker とゲストを立ち上げる。[全 10 起動の記録](./benchmarks/2026-12-02-pages-input.json)
+
+| 操作 | 初回の中央値（最小〜最大） | 再起動の中央値（最小〜最大） |
+|---|---:|---:|
+| ランチャーをクリック → 最初の端末画面とシェルが準備完了 | 4,990 ms（2,960〜6,293） | 3,931 ms（2,078〜6,605） |
+| 最初の文字キー → 短いコマンドの応答（コマンドを打つ時間を含む） | 296 ms（165〜624） | 317 ms（100〜415） |
+| 同じコマンドの Enter → foot が端末タイトルを更新 | 70 ms（64〜111） | 95 ms（33〜107） |
+| 2,000 行を出力するコマンドの Enter → 末尾を foot が解釈 | 429 ms（315〜758） | 403 ms（216〜702） |
+| 同じ Enter → 末尾の色を Wayland の Canvas で読み戻し | 620 ms（449〜1,122） | 511 ms（290〜843） |
+
+入力はブラウザの物理キーイベントから Wayland と PTY を通る。最後の行に既知の背景色を付け、出力後のタイトル更新からアニメーションフレームごとに Canvas を読み取る。最後の行が描画面に届いたことを検出するまでを測り、物理ディスプレイの表示遅延は含めない。回線・ホスト負荷・ソフトウェア GPU の影響があるため、localhost の別時刻の値とは直接比較できない。[計測コード](./terminal-input.mjs) · [公開デモ](https://mizchi.github.io/madobe/?backend=odin-gpu&font=fonts/ipaexg.ttf)
+
+```sh
+RUNS=5 CHROMIUM=/path/to/chrome node bench.mjs 'https://mizchi.github.io/madobe/?backend=odin-gpu&font=fonts/ipaexg.ttf'
+```
+
 ### 第 2 回　VM の初期化とキーボード
 
 2026-12-02、Ryzen 7 7700 の WSL2、ヘッドレス Chromium 153.0.8010.12、Odin/WebGPU（SwiftShader）、1600 × 920、localhost。第 1 回の実装と今回の実装を 10 組、AB/BA 交互に起動した。初回は新しいブラウザ、再起動は同じデスクトップでタイルを閉じ、新しい Worker と rootfs で開き直した。クリックからの計測は初回描画とシェル初期化の両方がそろった時点まで。[各試行と入力検証の記録](./benchmarks/2026-12-02-vm-init.json)
