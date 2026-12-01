@@ -49,17 +49,18 @@ const schedule = () => {
 };
 
 let measureImpl: Measure = () => 0;
+// Font and backend selection can suspend before the first workspace is ready.
 const backend = createCanvasBackend(canvas, sink, {
   textTarget: () => {
-    const target = shell.textTarget();
+    const target = shell?.textTarget();
     return target ? JSON.stringify([workspace, target.app, target.node, target.generation]) : null;
   },
-  pointerDown: (x, y) => shell.pointerDown(x, y),
-  pointerMove: (x, y) => shell.pointerMove(x, y),
-  pointerUp: () => shell.pointerUp(),
-  doubleClick: (x, y) => shell.doubleClick(x, y),
-  wheel: (x, y, dy) => shell.wheel(x, y, dy),
-  input: (m) => shell.input(m),
+  pointerDown: (x, y) => shell?.pointerDown(x, y),
+  pointerMove: (x, y) => shell?.pointerMove(x, y),
+  pointerUp: () => shell?.pointerUp(),
+  doubleClick: (x, y) => shell?.doubleClick(x, y),
+  wheel: (x, y, dy) => shell?.wheel(x, y, dy),
+  input: (m) => shell?.input(m),
   resize: () => schedule(),
 });
 measureImpl = backend.measure;

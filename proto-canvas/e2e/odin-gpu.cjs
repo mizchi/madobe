@@ -40,6 +40,11 @@ async function step(name, fn) {
     page.on('pageerror', (e) => errors.push(String(e)));
     page.on('console', (m) => m.type() === 'error' && !m.text().startsWith('Failed to load resource') && errors.push(m.text()));
     page.on('response', (r) => r.status() >= 400 && !r.url().endsWith('/favicon.ico') && errors.push(`${r.status()} ${r.url()}`));
+    // The canvas receives pointer events while the first workspace is still loading its font.
+    await page.route('**/fonts/ipaexg.ttf', async (route) => {
+      await page.locator('#screen').dispatchEvent('pointermove', { clientX: 60, clientY: 40 });
+      await route.continue();
+    }, { times: 1 });
     await page.goto(base + q);
     await page.evaluate(() => localStorage.clear());
     await page.reload();
