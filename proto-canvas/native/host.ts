@@ -245,6 +245,9 @@ let inputSession = 0;
 let textOwner = '';
 let composition: ImeUpdate | null = null;
 let inputMode = 'kana';
+let systemImeOwner = '';
+// SDL may deliver an empty preedit, followed by its commit, after a field switch.
+let systemMarkedOwner = '';
 type CandidateMenu = NonNullable<ReturnType<typeof candidateMenu>>;
 let sentMenu: CandidateMenu | null = null;
 let presentedMenu: CandidateMenu | null = null;
@@ -313,6 +316,13 @@ const capLabel = (cap: string) => {
   return m ? `${m.title} の「${m.provides![topic].description}」の読み取り` : `${topic} の読み取り`;
 };
 
+// SDL uses integer coordinates for the candidate window.
+function imeKey(input: ImeToHost) {
+  if (input.t === 'ime-disable') return '';
+  const { x, y, w = 2, h } = input.caret;
+  return [input.node, Math.trunc(x), Math.trunc(y), Math.trunc(w), Math.trunc(h)].join('/');
+}
+
 function render() {
   if (!ready || inflight || !dirty) return;
   dirty = false;
@@ -353,9 +363,20 @@ function render() {
   hostMs = performance.now() - now;
   send(MSG.frame, body);
   // IME とカーソルは変わったときだけ送る
-  const imeKey = (i: ImeToHost) => (i.t === 'ime-enable' ? `${i.node}/${i.caret.x}/${i.caret.y}/${i.caret.h}` : '');
-  if (!appIme && imeKey(f.ime) !== imeKey(ime)) send(MSG.ime, f.ime.t === 'ime-enable' ? encodeIme(true, { ...f.ime.caret, w: f.ime.caret.w ?? 2 }) : encodeIme(false));
-  ime = f.ime;
+  const nextIme: ImeToHost = panelFocus === null ? f.ime : { t: 'ime-disable' };
+  if (!appIme) {
+    const target = nextIme.t === 'ime-enable' ? activeTarget() : '';
+    // The native window can keep its text service for caret moves and completed edits.
+    // Restarting an active composition makes the OS finish the old field's session.
+    if (systemImeOwner && target && systemImeOwner !== target && systemMarkedOwner === systemImeOwner) {
+      send(MSG.ime, encodeIme(false));
+    }
+    if (systemImeOwner !== target || imeKey(nextIme) !== imeKey(ime)) {
+      send(MSG.ime, nextIme.t === 'ime-enable' ? encodeIme(true, { ...nextIme.caret, w: nextIme.caret.w ?? 2 }) : encodeIme(false));
+    }
+    systemImeOwner = target;
+  }
+  ime = nextIme;
   if (f.cursor !== cursor) send(MSG.cursor, new Uint8Array([CURSOR[f.cursor] ?? 0]));
   cursor = f.cursor;
   if (f.animating) dirty = true;
@@ -556,6 +577,8 @@ async function onInput(e: RendererEvent) {
       }
       break;
     case 'key': {
+      // Ordinary direct text has a keydown. IME commits can arrive on their own.
+      if (!appIme && systemMarkedOwner && systemMarkedOwner !== activeTarget() && !e.alt && !e.ctrl && !e.meta && [...e.key].length === 1) systemMarkedOwner = '';
       if (e.code === 'F6' && !(appIme && composition?.preedit && !e.alt && !e.ctrl && !e.meta)) {
         resetComposition();
         followPanelFocus = true;
@@ -592,10 +615,16 @@ async function onInput(e: RendererEvent) {
       resetComposition();
       break;
     case 'text':
-      if (!appIme && panelFocus === null) shell.input({ t: 'ime-commit', text: e.text });
+      if (!appIme && systemImeOwner && systemImeOwner === activeTarget() && (!systemMarkedOwner || systemMarkedOwner === systemImeOwner)) {
+        shell.input({ t: 'ime-commit', text: e.text });
+      }
+      systemMarkedOwner = '';
       break;
     case 'preedit':
-      if (!appIme && panelFocus === null) shell.input({ t: 'ime-preedit', text: e.text, cursor: e.cursor });
+      if (!appIme && systemImeOwner && systemImeOwner === activeTarget()) {
+        if (e.text) systemMarkedOwner = systemImeOwner;
+        shell.input({ t: 'ime-preedit', text: e.text, cursor: e.cursor });
+      }
       break;
   }
   schedule();

@@ -144,8 +144,8 @@ async function waitForState(win: Awaited<ReturnType<typeof startHost>>, match: (
   assert.ok(match(state), message + ': ' + JSON.stringify(state.texts.slice(-20)));
 }
 
-async function notesValue(win: Awaited<ReturnType<typeof startHost>>) {
-  const { tree } = await win.cmd({ t: 'tree', app: 'notes' }) as { tree: { nodes: { id: string; value?: string }[] }[] };
+async function fieldValue(win: Awaited<ReturnType<typeof startHost>>, app: string) {
+  const { tree } = await win.cmd({ t: 'tree', app }) as { tree: { nodes: { id: string; value?: string }[] }[] };
   return tree[0].nodes.find(n => n.id === 'input')?.value;
 }
 
@@ -166,21 +166,28 @@ if (process.argv.includes('--wayland-window')) {
       }
       // Keep one virtual keyboard connected through the entire composition.
       const setup = backend === 'system' ? ['-s', '450'] : [];
-      const keys = exec('wtype', [...setup, '-d', '100', 'nihongo', '-s', '1200', '-k', 'space', '-s', '1200', '-k', 'Return', '-s', '600'], { signal: typing.signal });
+      const keys = exec('wtype', [...setup, '-d', '100', 'nihongo', '-s', '1200', '-k', 'space', '-s', '1200', '-k', 'Return',
+        '-s', '900', 'tabi', '-s', '1000', 'sora', '-s', '900', '-k', 'Return', '-s', '600'], { signal: typing.signal });
       await Promise.all([keys, (async () => {
         await waitForState(win, s => s.texts.includes('にほんご'), '未確定の読み');
-        assert.equal(await notesValue(win), '');
+        assert.equal(await fieldValue(win, 'notes'), '');
         await waitForState(win, s => backend === 'azookey' ? !!s.composition?.candidates.includes('日本語') : s.texts.includes('日本語'), '変換候補');
-        assert.equal(await notesValue(win), '');
+        assert.equal(await fieldValue(win, 'notes'), '');
         const deadline = Date.now() + 7000;
-        while ((await notesValue(win)) !== '日本語' && Date.now() < deadline) {
+        while ((await fieldValue(win, 'notes')) !== '日本語' && Date.now() < deadline) {
           await new Promise(r => setTimeout(r, 40));
         }
-        assert.equal(await notesValue(win), '日本語');
-        const file = path.join(tmp, 'wayland-ime.png');
-        await win.capture(file);
-        assert.ok(statSync(file).size > 20000);
+        assert.equal(await fieldValue(win, 'notes'), '日本語');
+        await waitForState(win, s => s.texts.includes('たび'), 'Notes に次の読み');
+        await win.clickRect((await win.rects())['todo/input']);
+        await waitForState(win, s => s.texts.includes('そら'), '移動先の読み');
+        assert.equal(await fieldValue(win, 'todo'), '');
       })()]);
+      assert.equal(await fieldValue(win, 'todo'), 'そら');
+      assert.equal(await fieldValue(win, 'notes'), '日本語');
+      const file = path.join(tmp, 'wayland-ime.png');
+      await win.capture(file);
+      assert.ok(statSync(file).size > 20000);
       console.log(`     SDL3 ${win.ready.driver}, ${win.ready.adapter}`);
     } finally {
       typing.abort();
@@ -223,6 +230,24 @@ await step('文字入力: 入力欄を押すと IME が有効になり、変換�
   const s = await host.state();
   assert.ok(s.texts.includes('卵を買う'));
   assert.match(JSON.parse(readFileSync(kvFile, 'utf8'))['app.todo.items'], /卵を買う/);
+});
+
+await step('入力欄・キャレットを移した後に届く OS の確定を捨てる', async () => {
+  const rects = await host.rects();
+  for (const destination of ['todo', 'notes']) {
+    await host.clickRect(rects['notes/input']);
+    await host.state();
+    await host.cmd({ t: 'preedit', text: 'たび' });
+    await host.clickRect(rects[destination + '/input']);
+    await host.state();
+    // Some native IMEs finish a reset with an empty preedit followed by a commit.
+    await host.cmd({ t: 'preedit', text: '' });
+    await host.cmd({ t: 'text', text: '旅' });
+    assert.equal(await fieldValue(host, destination), '');
+  }
+  await host.cmd({ t: 'preedit', text: 'そら' });
+  await host.cmd({ t: 'text', text: '空' });
+  assert.equal(await fieldValue(host, 'notes'), '空');
 });
 
 await step('キー: Alt+2 で agent のワークスペース (作業場と札)、Alt+1 で戻る', async () => {

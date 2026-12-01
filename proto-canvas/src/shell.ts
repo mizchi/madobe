@@ -353,7 +353,7 @@ export class Shell {
     const h = [...this.hits].reverse().find((e) => inside(e.hit.rect, x, y));
     if (!h) return;
     this.focusApp(h.app);
-    this.preedit = '';
+    this.cancelPreedit();
     this.dispatch({ app: h.app, target: h.hit.node, action: 'focus', by: 'human' });
     if (h.hit.textOrigin !== undefined) {
       this.selectingText = this.placeTextCursor(x, h.hit, false);
@@ -699,6 +699,11 @@ export class Shell {
     return node && w.tree.get(node)?.role === 'textbox' ? { app: w.app.id, node, generation: this.editGeneration } : null;
   }
 
+  private cancelPreedit() {
+    if (this.preedit) this.editGeneration++;
+    this.preedit = '';
+  }
+
   private clearEditor() {
     this.editGeneration++;
     this.editor = null;
@@ -797,7 +802,7 @@ export class Shell {
         break;
       }
       case 'Escape':
-        this.preedit = '';
+        this.cancelPreedit();
         if (this.drag) {
           this.drag = null;
           if (this.preview) this.preview.alpha.target = 0;
@@ -840,7 +845,7 @@ export class Shell {
     // フォーカスが無いときは、Tab で先頭、Shift+Tab で末尾へ
     const next = cur === -1 ? order[dir === 1 ? 0 : order.length - 1] : order[(cur + dir + order.length) % order.length];
     this.focusApp(next.app);
-    this.preedit = '';
+    this.cancelPreedit();
     this.revealFocus = true;
     this.dispatch({ app: next.app, target: next.node.id, action: 'focus', by: 'human' });
   }
@@ -881,7 +886,7 @@ export class Shell {
     const n = this.tree(app).get(node);
     if (!n) return;
     this.focusApp(app);
-    this.preedit = '';
+    this.cancelPreedit();
     if (n.actions?.includes('focus')) this.dispatch({ app, target: node, action: 'focus', by: 'human' });
     if (n.role !== 'textbox' && n.actions?.includes('click')) this.dispatch({ app, target: node, action: 'click', by: 'human' });
   }

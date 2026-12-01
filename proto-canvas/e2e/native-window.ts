@@ -272,6 +272,26 @@ else await step('キーボード: 入力欄を押すと SDL3 の文字入力が�
   await until(async () => (await state()).texts.includes('buy eggs'), '項目が増える');
 });
 
+if (azookey || mozc) await step('未確定の読みを別の入力欄に持ち込まず、その欄の文字だけを確定する', async () => {
+  const r = await rects();
+  const value = async (app: string) => (await tree(app)).find(n => n.id === 'input')?.value;
+  x('mousemove', ...at(r['todo/input']), 'click', '1');
+  x('key', 'ctrl+a', 'BackSpace');
+  await until(async () => await value('todo') === '', '空の Todo 入力欄');
+  x('mousemove', ...at(r['notes/input']), 'click', '1');
+  if (azookey) x('key', 'Henkan_Mode');
+  const original = await value('notes');
+  x('type', '--delay', '55', 'tabi');
+  await until(async () => (await state()).texts.includes('たび'), 'Notes の未確定の読み');
+  x('mousemove', ...at(r['todo/input']), 'click', '1');
+  x('type', '--delay', '55', 'sora');
+  await until(async () => (await state()).texts.includes('そら'), 'Todo 自身の未確定の読み');
+  assert.equal(await value('todo'), '');
+  x('key', 'Return');
+  await until(async () => await value('todo') === 'そら', '移動先に「そら」だけを確定');
+  assert.equal(await value('notes'), original);
+});
+
 if (azookey || mozc) await step('端末では変換の Enter で入力を確定し、次の Enter でコマンドを送る', async () => {
   await cmd({ t: 'launch', app: 'terminal' });
   await until(async () => !!(await rects())['terminal/input'], '端末の入力欄');

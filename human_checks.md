@@ -187,7 +187,7 @@ Odin のビルドの許可を得て、wasm 版の backend をブラウザで確�
 
 **記録**: 表示の不具合、IME の候補の位置、閉じたときの振る舞い、体感の速さ。
 
-**部分確認（2026-12-02）**　WSL2 の Wayland でのウィンドウ作成、ソフトウェア Vulkan での初回描画、制御コマンドによる正常終了を確認した。物理 GPU、実際の日本語 IME・HiDPI・Orca、窓の ×、macOS Metal は引き続き実機で確認する。[検証記録](./VALIDATION.md)
+**自動試験での確認（2026-12-02）**　Linux 配布版では X11 の IBus / Mozc、Wayland の Fcitx 5 / Mozc、アプリ内 azooKey で「日本語」の変換と確定を確認した。Linux のスクリーンリーダー用インターフェースでは、候補の位置・選択状態・確定操作も検証した。Mac 配布版は macOS 15 arm64 の仮想 Metal デバイスで描画し、アプリ内 azooKey への Quartz キー入力でも「日本語」が確定した。物理キーボードでの操作感、Retina の鮮明さ、VoiceOver / Orca の読み上げ、実 GPU での体感は実機確認に残る。[配布版の CI](https://github.com/mizchi/madobe/actions/runs/46733585058) · [macOS のキー入力記録](https://github.com/mizchi/madobe/actions/runs/46734019596)
 
 ## H6. AeroSpace への写像 (mac)
 
