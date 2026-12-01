@@ -32,6 +32,7 @@ export function linuxTile(stage: HTMLElement, activeShell: () => Shell, focusShe
         const value = params.get(name);
         if (value !== null) guestURL.searchParams.set(name, value);
       }
+      for (const relay of params.getAll('relay')) guestURL.searchParams.append('relay', relay);
       surface.src = guestURL.href;
       surface.addEventListener('load', () => {
         surface.contentWindow?.addEventListener('keydown', e => {

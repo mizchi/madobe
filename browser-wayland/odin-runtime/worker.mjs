@@ -214,7 +214,7 @@ async function boot({
     );
     if (network.kind === "gateway") {
       const { createGateway } = await import("./gateway.mjs");
-      router = await createGateway(nic, network.routes);
+      router = await createGateway(nic, network.routes, network.servers);
     }
   }
   const loopModules = [];
@@ -535,7 +535,7 @@ async function boot({
           ...(shared ? { shm: shared.save() } : {}),
           ...audio?.save(),
           ...graphics?.save(),
-          ...(nic ? { network: { mac: [...nic.mac] } } : {}),
+          ...(nic ? { network: { mac: [...nic.mac], ...router?.save() } } : {}),
         },
         ...(pending.ttys?.length ? { ttys: pending.ttys } : {}),
       };
@@ -698,6 +698,8 @@ async function boot({
       throw new Error("Snapshot requires the same Linux sound devices");
     if (!!devices.display !== !!graphics || !!devices.input !== !!graphics)
       throw new Error("Snapshot requires the same Linux display and input devices");
+    if (devices.network?.wisp && !router) throw new Error("Snapshot requires a Wisp gateway");
+    router?.restore(devices.network?.wisp);
     if (nic) postMessage({ type: "net-ready" });
     if (!Number.isFinite(restore.monotonicMs) || !(restore.input instanceof Uint8Array))
       throw new Error("Invalid snapshot clock or console input");

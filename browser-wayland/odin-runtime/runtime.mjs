@@ -55,16 +55,24 @@ export async function createKernel({
   if (
     net &&
     !rawNetwork &&
-    (net.tailscale ||
-      net.hostLoopback ||
-      (net.backend && (net.backend.kind !== "wisp" || net.backend.servers?.length)))
+    (net.tailscale || net.hostLoopback || (net.backend && net.backend.kind !== "wisp"))
   ) {
-    throw new Error("The Odin network host supports registered fetch routes and raw Ethernet devices");
+    throw new Error(
+      "The Odin network host supports Wisp v1, registered fetch routes and raw Ethernet devices",
+    );
   }
+  const configured = net?.backend?.servers ?? [];
+  const servers = (Array.isArray(configured) ? configured : [configured]).map((value) => {
+    const url = new URL(value);
+    if (!["wss:", "ws:"].includes(url.protocol) || url.username || url.password || url.hash)
+      throw new TypeError("Invalid Wisp relay URL");
+    return url.href;
+  });
   const network = net
     ? {
         kind: rawNetwork ? "ethernet" : "gateway",
         mac: net.mac,
+        servers,
         routes: net.routes ?? net.backend?.routes ?? {},
       }
     : null;

@@ -66,6 +66,7 @@ jobs:
           node framebuffer-smoke.mjs 'http://127.0.0.1:4182/site/linux/'
           node framebuffer-ui-smoke.mjs 'http://127.0.0.1:4182/site/'
           node ethernet-smoke.mjs 'http://127.0.0.1:4182/site/linux/'
+          WISP_FULL_UDP=1 node wisp-smoke.mjs 'http://127.0.0.1:4182/site/linux/'
           node gateway-smoke.mjs 'http://127.0.0.1:4182/site/linux/'
           node disk-smoke.mjs 'http://127.0.0.1:4182/site/linux/'
           node mount-restore-smoke.mjs 'http://127.0.0.1:4182/site/linux/'

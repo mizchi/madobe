@@ -282,7 +282,7 @@ WSL2 の同じ Chromium で変更前後を5 回の時間帯に分けて交互に
 
 [`?net=fetch` の端末](https://mizchi.github.io/madobe/?net=fetch) で `wget -qO- http://madobe.test/boot-revisions.json` を実行すると、そのデモに配信されたゲストイメージのハッシュが表示される。`net=fetch&handoff=1` では、同じシェルを移行した後にも接続できる。登録先の URL へのリクエストにはブラウザの Fetch と CORS が適用される。
 
-`createKernel({net:{routes:{"madobe.test":"https://example.com/files/"}}})` は Odin の Ethernet、ARP、IPv4、ICMP、DHCP、DNS、TCP を起動する。ゲストの DHCP クライアントは `10.0.2.15/24` を取得し、`10.0.2.2` がゲートウェイ、`10.0.2.3` が DNS になる。登録名の HTTP GET と HEAD を処理し、受信ウィンドウに合わせて本文を分割する。生の Ethernet を使う場合は `net:{mac,attach(device),send(frame),close()}` を渡し、受信フレームを `device.receiveFrame(frame)` に渡す。Wisp リレー、一般の外部 TCP/UDP と Tailscale は今後の対象。[ネットワーク実装](./odin-net/) · [上流のデバイス ABI](https://github.com/pithings/unkernel/blob/3ef745b6d1bbe3c0af1f96cb0ed5591bf7ea2d56/kernel/patches/linux/wasm-kwnet-an-Ethernet-device-backed-by-the-JavaScri.patch)
+`createKernel({net:{routes:{"madobe.test":"https://example.com/files/"}}})` は Odin の Ethernet、ARP、IPv4、ICMP、DHCP、DNS、TCP を起動する。ゲストの DHCP クライアントは `10.0.2.15/24` を取得し、`10.0.2.2` がゲートウェイ、`10.0.2.3` が DNS になる。登録名の HTTP GET と HEAD を処理し、受信ウィンドウに合わせて本文を分割する。生の Ethernet を使う場合は `net:{mac,attach(device),send(frame),close()}` を渡し、受信フレームを `device.receiveFrame(frame)` に渡す。外部 TCP/UDP は Wisp v1 リレーを指定して利用できる。Tailscale は今後の対象。[ネットワーク実装](./odin-net/) · [上流のデバイス ABI](https://github.com/pithings/unkernel/blob/3ef745b6d1bbe3c0af1f96cb0ed5591bf7ea2d56/kernel/patches/linux/wasm-kwnet-an-Ethernet-device-backed-by-the-JavaScri.patch)
 
 実 Linux 2 台で ping と 1,048,613 バイトの転送を行い、クライアントを Odin → unkernel → Odin と移行して全回で同じ SHA-256 を確認した。ゲートウェイでは実際の `udhcpc`、`nslookup`、`wget` を実行し、2,990,663 バイトの配信物とブラウザで取得した原本を照合する。移行前には処理中のゲートウェイ接続を閉じる必要がある。[仮想 LAN の試験](./ethernet-smoke.mjs) · [ゲートウェイの試験](./gateway-smoke.mjs)
 
@@ -300,3 +300,12 @@ WSL2 の同じ Chromium で変更前後を5 回の時間帯に分けて交互に
 `createKernel({sound:{onChunk,onState}, soundIn:{read,onState}})` で再生先と録音元を指定する。U8 / S16_LE、モノラル / ステレオ、ゲストの入出力メモリと OSS / ALSA の状態遷移を Odin が扱う。録音はアプリが渡したサンプルを使い、`soundIn:true` は無音を返す。共有メモリ環境では両方に `onRing` を指定でき、上流の AudioWorklet 用の読み書き器をそのまま使える。デモの録音デバイスは無効。[ホスト実装](./odin-sound/sound.odin) · [上流の Linux ドライバ ABI](https://github.com/pithings/unkernel/blob/3ef745b6d1bbe3c0af1f96cb0ed5591bf7ea2d56/kernel/patches/linux/wasm-kwsnd-ALSA-playback-and-capture-with-the-JavaSc.patch)
 
 同じ Linux プロセスがサウンドカードを開いたまま Odin → unkernel → Odin へ移行した。各ホストで 4,096 フレームの左右の PCM が一致した。U8 と S16 の録音は既知の振幅をゲストが読み取った。上流のリング読み書き器では累計 256 KiB を超える再生、折り返しと録音を検証した。ブラウザ試験ではボタン入力から実際の Web Audio 出力ノードに渡った左右のサンプルまで照合する。[ゲストとの相互運用試験](./sound-smoke.mjs) · [ブラウザの再生試験](./sound-ui-smoke.mjs)
+
+
+## Wisp 経由で Linux の TCP と UDP を使う
+
+デスクトップ URL に `net=wisp` と `relay` を付ける。たとえば `?net=wisp&relay=wss%3A%2F%2Frelay.example%2Fwisp%2F` の中継先を自分のサーバーに置き換える。ゲストの DNS は名前に `198.18.0.0/15` の仮アドレスを割り当て、Wisp CONNECT で元の名前を送り、中継先が名前解決する。TCP 接続と UDP データグラムは同じ WebSocket を共有する。登録済みの HTTP ルートはブラウザの fetch を使う。中継先の指定がない通常の起動では外部 WebSocket 接続は発生しない。[Wisp v1 の仕様](https://github.com/MercuryWorkshop/wisp-protocol/blob/v1/protocol.md) · [Odin のワイヤ形式](./odin-net/wisp.odin)
+
+API は `createKernel({net:{kind:"net",backend:{kind:"wisp",servers:["wss://relay.example/wisp/"]}}})`。ゲストが TLS を終端し、リレーはバイト列を運ぶ。リレーからの送信許可と Linux の TCP ウィンドウを結び、保留データ量に上限を設ける。UDP は IPv4 フラグメントを再構成し、返りのデータグラムを MTU に合わせて分割する。Wisp v1 の TCP ではゲストの FIN だけをリレー先へ伝える操作がない。スナップショットは通信が落ち着いてから取得する。Odin 間の復元では DNS の仮アドレスも保存する。[TCP とフロー制御](./odin-net/tcp.odin) · [UDP と IPv4 の再構成](./odin-net/udp.odin)
+
+実 Linux の BusyBox wget がローカルの TLS サーバーから 262,163 バイトを取り、TCP の往復とともに SHA-256 が一致する。Wisp の送信許可を 1 パケットずつに制限して試験する。別の AArch64 ELF は 0・1・1,472・1,473・8,193・65,003 バイトを UDP で送り、全サイズで返りの境界と中身を照合する。手元の WSL2 では大きなデータグラムをテスト中継先で折り返し、Linux CI は全サイズを OS の UDP ソケットまで転送する。[ゲストを使う試験](./wisp-smoke.mjs)

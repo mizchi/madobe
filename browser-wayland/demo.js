@@ -11,7 +11,9 @@ const bufferMode = params.get("buffers") ?? "session";
 const kwshm = bufferMode === "kwshm";
 const framebuffer = params.get("display") === "fb";
 const soundEnabled = params.get("sound") === "1";
-const fetchNetwork = params.get("net") === "fetch";
+const wispNetwork = params.get("net") === "wisp";
+const relayServers = wispNetwork ? params.getAll("relay") : [];
+const fetchNetwork = params.get("net") === "fetch" || wispNetwork;
 const share = params.get("share") === "1";
 const browserCompositor = kwshm || bufferMode === "copy";
 const kernelURL = cpu === "hybrid" ? hybridKernel : referenceKernel;
@@ -79,12 +81,13 @@ async function readCheckpoint(initrd) {
   if (framebuffer) inputs.push("odin-fb/demo.cpio.gz");
   if (agent === "odin") inputs.push("odin-guest/agent.cpio.gz");
   if (inputs.some(name => !versions[name])) return;
-  const key = [runtime,agent,bufferMode,fetchNetwork,params.get("jit") !== "0",...inputs.map(name => versions[name])].join("/");
+  const key = [runtime,agent,bufferMode,fetchNetwork,JSON.stringify(relayServers),params.get("jit") !== "0",...inputs.map(name => versions[name])].join("/");
   const bytes = cache.readCheckpoint(key);
   return {cache,key,bytes:bytes && new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength)};
 }
 
 async function boot(provider) {
+  if(wispNetwork && !relayServers.length) throw new Error("Wisp 中継サーバーの URL を relay で指定してください");
   const start = performance.now();
   let kernelStart;
   const initrd = app === "foot" ? "foot.cpio.gz" : "guest.cpio.gz";
@@ -107,7 +110,7 @@ async function boot(provider) {
     ...(handoff ? {shm:false,net:false} : kwshm ? {shm:true} : {}),
     ...(framebuffer ? {display:{width:320,height:192,dpi:96},shm:false,net:false} : {}),
     ...(soundEnabled ? {sound:(await import("./sound-demo.js")).guestSound(lifetime.signal,()=>vm)} : {}),
-    ...(fetchNetwork ? {net:{kind:"net",backend:{kind:"wisp",servers:[],routes:{"madobe.test":new URL("./",import.meta.url).href}}}} : {}),
+    ...(fetchNetwork ? {net:{kind:"net",backend:{kind:"wisp",servers:relayServers,routes:{"madobe.test":new URL("./",import.meta.url).href}}}} : {}),
     onProgress(event) {
       if (event.stage === "download" && event.what === "initrd" && event.done)
         timing("assets", "VM 作成 → initramfs 受信完了", start);
@@ -296,7 +299,7 @@ async function runWayland(provider,bootTimes,resume,loadProvider) {
   }
   if (fetchNetwork && !resume) {
     append("ゲストの HTTP 接続を試す　wget -qO- http://madobe.test/boot-revisions.json\n");
-    status.dataset.network="fetch";
+    status.dataset.network=wispNetwork?"wisp":"fetch";
   }
   if (share && !resume) sharedTree=await (await import("./shared-files.js")).shareFiles(vm,lifetime.signal);
   if (!resume) launched = performance.now();

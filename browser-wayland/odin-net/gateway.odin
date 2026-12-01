@@ -6,6 +6,8 @@ foreign import network "network"
 foreign network {
 	deliver :: proc "c" (frame: rawptr, size: u32) ---
 	lookup :: proc "c" (name: rawptr, size: u32) -> u32 ---
+	listen_mode :: proc "c" (ip, port: u32) -> u32 ---
+	udp_event :: proc "c" (src, dst, sport, dport: u32, data: rawptr, size: u32) ---
 	tcp_event :: proc "c" (id, kind, ip: u32, data: rawptr, size: u32) ---
 }
 MTU :: 1500
@@ -133,8 +135,13 @@ gateway_receive :: proc "c" (size: u32) {
 	if kind == 0x806 {arp(b[14:]); return}
 	if kind != 0x800 || len(b) < 34 do return
 	ip := b[14:]; h := int(ip[0] & 15) * 4; total := int(be16(ip, 2))
-	if ip[0] >> 4 != 4 || h < 20 || h > total || total > len(ip) || be16(ip, 6) & 0x3fff != 0 || sum16(ip[:h]) != 65535 do return
+	if ip[0] >> 4 != 4 || h < 20 || h > total || total > len(ip) || sum16(ip[:h]) != 65535 do return
 	src, dst := be32(ip, 12), be32(ip, 16); body := ip[h:total]
+	fragment := be16(ip, 6)
+	if fragment & 0x3fff != 0 {
+		if ip[9] == 17 do udp_fragment(src, dst, be16(ip, 4), fragment, body)
+		return
+	}
 	switch ip[9] {
 	case 1:
 		if (dst != GW && dst != DNS) || len(body) < 8 || len(body) > MTU - 20 || body[0] != 8 || sum16(body) != 65535 do return
@@ -146,12 +153,7 @@ gateway_receive :: proc "c" (size: u32) {
 		w16(q, 2, ~sum16(q))
 		deliver(&output[0], u32(34 + len(body)))
 	case 17:
-		if len(body) < 8 do return
-		n := int(be16(body, 4))
-		if n < 8 || n > len(body) do return
-		sp, dp := be16(body, 0), be16(body, 2)
-		if sp == 68 &&
-		   dp == 67 {dhcp(body[8:n])} else if dst == DNS && dp == 53 {dns(body[8:n], src, sp)}
+		udp_receive(src, dst, body)
 	case 6:
 		if len(body) >= 20 do tcp_receive(body, src, dst)
 	}

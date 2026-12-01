@@ -9,6 +9,8 @@ Flow :: struct {
 	id, guest_ip, route, port, service_port:             u32,
 	recv_next, base, head, used, sent, window, mss:      u32,
 	established, guest_fin, ending, fin_sent, fin_acked: bool,
+	relay:                                               bool,
+	rx_space:                                            u32,
 	active_at, sent_at, retries:                         u32,
 	data:                                                [RING]u8,
 }
@@ -31,7 +33,7 @@ packet :: proc "contextless" (f: ^Flow, seq, flags, start, n: u32) {
 	h := output[34:34 + total]
 	for &x in h[:hdr] {x = 0}
 	w16(h, 0, f.service_port); w16(h, 2, f.port); w32(h, 4, seq); w32(h, 8, f.recv_next)
-	h[12] = u8(hdr / 4) << 4; h[13] = u8(flags); w16(h, 14, 32768)
+	h[12] = u8(hdr / 4) << 4; h[13] = u8(flags); w16(h, 14, f.rx_space if f.relay else 32768)
 	if flags & SYN != 0 {h[20] = 2; h[21] = 4; w16(h, 22, 1460)}
 	if n != 0 {
 		off := (f.head + start) % RING
@@ -97,10 +99,8 @@ tcp_receive :: proc "contextless" (b: []u8, src, dst: u32) {
 	}
 	if f == nil {
 		if flags & RST != 0 do return
-		if flags & (SYN | ACK) != SYN ||
-		   dp != 80 ||
-		   dst & 0xffffff00 != ROUTE_BASE ||
-		   dst & 255 == 0 {
+		mode := listen_mode(dst, dp)
+		if flags & (SYN | ACK) != SYN || mode == 0 {
 			// An endpoint without a listener refuses the guest's connection.
 			reply := Flow {
 				guest_ip     = src,
@@ -130,6 +130,8 @@ tcp_receive :: proc "contextless" (b: []u8, src, dst: u32) {
 		serial += 1; if serial == 0 do serial = 1
 		f^ = {
 			id           = serial,
+			relay        = mode == 2,
+			rx_space     = 32768,
 			guest_ip     = src,
 			route        = dst,
 			port         = sp,
@@ -154,6 +156,7 @@ tcp_receive :: proc "contextless" (b: []u8, src, dst: u32) {
 	if !f.established {
 		if ack != f.base || seq != f.recv_next do return
 		f.established = true
+		if f.relay do tcp_event(f.id, 0, f.route, nil, f.service_port)
 	}
 	f.window = window
 	advanced := ack - f.base
@@ -169,6 +172,10 @@ tcp_receive :: proc "contextless" (b: []u8, src, dst: u32) {
 		packet(f, next_seq(f), ACK, 0, 0); pump(f); return
 	}
 	if len(payload) > 0 && !f.guest_fin {
+		if f.relay {
+			if u32(len(payload)) > f.rx_space {packet(f, next_seq(f), ACK, 0, 0); return}
+			f.rx_space -= u32(len(payload))
+		}
 		f.recv_next += u32(len(payload))
 		tcp_event(f.id, 1, f.route, raw_data(payload), u32(len(payload)))
 	}
@@ -196,4 +203,14 @@ gateway_tick :: proc "c" (now: u32) -> u32 {
 		count += 1
 	}
 	return count
+}
+
+@(export)
+tcp_credit :: proc "c" (id, size: u32) {
+	if f := find_flow(id); f != nil && f.relay {
+		space := min(32768 - f.rx_space, size)
+		if space == 0 do return
+		f.rx_space += space
+		packet(f, next_seq(f), ACK, 0, 0)
+	}
 }
