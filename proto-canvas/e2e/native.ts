@@ -3,12 +3,13 @@
 // GPU はこの環境では lavapipe (ソフトウェアの Vulkan)。MCP のクライアントから AI としてつなぎ、人の承認はホストのパネルで行う。
 // 使い方: native/build.sh で描画プロセスを作ってから  node e2e/native.ts [--shots]
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
+import { promisify } from 'node:util';
 import { startNativeMcp } from './native-mcp.ts';
 
 const root = path.join(import.meta.dirname, '..');
@@ -17,6 +18,8 @@ const shotsDir = path.join(root, 'screenshots');
 const tmp = mkdtempSync(path.join(tmpdir(), 'native-e2e-'));
 const kvFile = path.join(tmp, 'kv.json');
 const packaged = process.env.MADOBE_EXECUTABLE;
+const executable = packaged ?? process.execPath;
+const hostArgs = packaged ? [] : [path.join(root, 'native', 'host.ts')];
 const env = { ...process.env, VK_ICD_FILENAMES: process.env.VK_ICD_FILENAMES ?? '/opt/lavapipe/lvp_icd.json' };
 if (!existsSync(packaged ?? path.join(root, 'native', 'bin', 'renderer'))) {
   console.log('native/bin/renderer が無い。native/build.sh でビルドする');
@@ -40,6 +43,7 @@ interface State {
   windows: { id: string; title: string }[];
   focused: string | null;
   ime: string;
+  composition: { preedit: string; candidates: string[] } | null;
   panelFocus: string | null;
   panelScroll: number;
   buttons: { action: string; label: string; rect: Rect }[];
@@ -53,7 +57,7 @@ interface State {
 
 /** ホストを起こし、--control で話す */
 async function startHost(extra: string[] = [], kv = kvFile, windowed = false) {
-  const p = spawn(packaged ?? process.execPath, [...(packaged ? [] : [path.join(root, 'native', 'host.ts')]), ...(windowed ? [] : ['--headless', '1500x860']), '--control', '--kv', kv, ...extra], { env, stdio: ['pipe', 'pipe', 'pipe'] }) as ChildProcessWithoutNullStreams;
+  const p = spawn(executable, [...hostArgs, ...(windowed ? [] : ['--headless', '1500x860']), '--control', '--kv', kv, ...extra], { env, stdio: ['pipe', 'pipe', 'pipe'] }) as ChildProcessWithoutNullStreams;
   // 終わったことは起こした時点から覚えておく (テストの途中で落ちても、stop が待ち続けないように)
   const exited = new Promise<number | null>((r) => p.on('exit', (code) => r(code)));
   p.stdin.on('error', () => {});
@@ -129,6 +133,70 @@ async function startHost(extra: string[] = [], kv = kvFile, windowed = false) {
   return { p, ready, cmd, state, rects, click, clickRect, press, capture, stop, stderr };
 }
 
+/** Read the frames the host actually produced while input is arriving from the OS. */
+async function waitForState(win: Awaited<ReturnType<typeof startHost>>, match: (s: State) => boolean, message: string) {
+  const deadline = Date.now() + 7000;
+  let state = await win.state();
+  while (!match(state) && Date.now() < deadline) {
+    await new Promise(r => setTimeout(r, 40));
+    state = await win.state();
+  }
+  assert.ok(match(state), message + ': ' + JSON.stringify(state.texts.slice(-20)));
+}
+
+async function fieldValue(win: Awaited<ReturnType<typeof startHost>>, app: string) {
+  const { tree } = await win.cmd({ t: 'tree', app }) as { tree: { nodes: { id: string; value?: string }[] }[] };
+  return tree[0].nodes.find(n => n.id === 'input')?.value;
+}
+
+if (process.argv.includes('--wayland-window')) {
+  const exec = promisify(execFile);
+  for (const backend of ['azookey', 'system']) await step(`Wayland のキー入力から ${backend} で「日本語」を確定する`, async () => {
+    const win = await startHost(['--fresh', '--ime', backend], path.join(tmp, backend + '.json'), true);
+    const typing = new AbortController();
+    try {
+      assert.equal(win.ready.driver, 'wayland');
+      assert.match(String(win.ready.adapter), /Vulkan/);
+      await win.clickRect((await win.rects())['notes/input']);
+      await waitForState(win, s => s.ime === 'ime-enable', 'Notes にフォーカス');
+      if (backend === 'system') {
+        await exec('fcitx5-remote', ['-o']);
+        await exec('fcitx5-remote', ['-s', 'mozc']);
+        assert.equal((await exec('fcitx5-remote', ['-n'])).stdout.trim(), 'mozc');
+      }
+      // Keep one virtual keyboard connected through the entire composition.
+      const setup = backend === 'system' ? ['-s', '450'] : [];
+      const keys = exec('wtype', [...setup, '-d', '100', 'nihongo', '-s', '1200', '-k', 'space', '-s', '1200', '-k', 'Return',
+        '-s', '900', 'tabi', '-s', '1000', 'sora', '-s', '900', '-k', 'Return', '-s', '600'], { signal: typing.signal });
+      await Promise.all([keys, (async () => {
+        await waitForState(win, s => s.texts.includes('にほんご'), '未確定の読み');
+        assert.equal(await fieldValue(win, 'notes'), '');
+        await waitForState(win, s => backend === 'azookey' ? !!s.composition?.candidates.includes('日本語') : s.texts.includes('日本語'), '変換候補');
+        assert.equal(await fieldValue(win, 'notes'), '');
+        const deadline = Date.now() + 7000;
+        while ((await fieldValue(win, 'notes')) !== '日本語' && Date.now() < deadline) {
+          await new Promise(r => setTimeout(r, 40));
+        }
+        assert.equal(await fieldValue(win, 'notes'), '日本語');
+        await waitForState(win, s => s.texts.includes('たび'), 'Notes に次の読み');
+        await win.clickRect((await win.rects())['todo/input']);
+        await waitForState(win, s => s.texts.includes('そら'), '移動先の読み');
+        assert.equal(await fieldValue(win, 'todo'), '');
+      })()]);
+      assert.equal(await fieldValue(win, 'todo'), 'そら');
+      assert.equal(await fieldValue(win, 'notes'), '日本語');
+      const file = path.join(tmp, 'wayland-ime.png');
+      await win.capture(file);
+      assert.ok(statSync(file).size > 20000);
+      console.log(`     SDL3 ${win.ready.driver}, ${win.ready.adapter}`);
+    } finally {
+      typing.abort();
+      await win.stop();
+    }
+  });
+  process.exit(failures ? 1 : 0);
+}
+
 let host = await startHost(['--fresh']);
 
 await step('起動: 描画プロセスが wgpu-native で準備でき、shell の窓とホストのパネルを 1 回のインスタンス描画で描く', async () => {
@@ -162,6 +230,24 @@ await step('文字入力: 入力欄を押すと IME が有効になり、変換�
   const s = await host.state();
   assert.ok(s.texts.includes('卵を買う'));
   assert.match(JSON.parse(readFileSync(kvFile, 'utf8'))['app.todo.items'], /卵を買う/);
+});
+
+await step('入力欄・キャレットを移した後に届く OS の確定を捨てる', async () => {
+  const rects = await host.rects();
+  for (const destination of ['todo', 'notes']) {
+    await host.clickRect(rects['notes/input']);
+    await host.state();
+    await host.cmd({ t: 'preedit', text: 'たび' });
+    await host.clickRect(rects[destination + '/input']);
+    await host.state();
+    // Some native IMEs finish a reset with an empty preedit followed by a commit.
+    await host.cmd({ t: 'preedit', text: '' });
+    await host.cmd({ t: 'text', text: '旅' });
+    assert.equal(await fieldValue(host, destination), '');
+  }
+  await host.cmd({ t: 'preedit', text: 'そら' });
+  await host.cmd({ t: 'text', text: '空' });
+  assert.equal(await fieldValue(host, 'notes'), '空');
 });
 
 await step('キー: Alt+2 で agent のワークスペース (作業場と札)、Alt+1 で戻る', async () => {
@@ -302,12 +388,12 @@ await step('パネル: 出たばかりのボタンは押せない (入れ替わ�
 await step('守り: 読めない命令には error を返して動き続ける。同じ保存先を 2 つのホストでは開かない。狭すぎる大きさは断る', async () => {
   host.p.stdin.write('{壊れた行\nnull\n');
   assert.ok((await host.state()).windows.length > 0, 'ホストは動いている');
-  const second = spawn(process.execPath, [path.join(root, 'native', 'host.ts'), '--headless', '1500x860', '--kv', kvFile], { env });
+  const second = spawn(executable, [...hostArgs, '--headless', '1500x860', '--kv', kvFile], { env });
   let err = '';
   second.stderr.on('data', (d) => (err += String(d)));
   assert.equal(await new Promise((r) => second.on('exit', r)), 1);
   assert.match(err, /別のホスト/);
-  const narrow = spawn(process.execPath, [path.join(root, 'native', 'host.ts'), '--headless', '500x400', '--kv', path.join(tmp, 'other.json')], { env });
+  const narrow = spawn(executable, [...hostArgs, '--headless', '500x400', '--kv', path.join(tmp, 'other.json')], { env });
   assert.equal(await new Promise((r) => narrow.on('exit', r)), 2);
 });
 
@@ -423,104 +509,59 @@ if (process.argv.includes('--macos-window')) await step('macOS SDL3 の窓で Me
   }
 });
 if (process.argv.includes('--macos-keyboard')) {
-  const driver = process.env.MADOBE_MAC_INPUT_DRIVER!;
+  const driver = process.env.MADOBE_MAC_INPUT_DRIVER;
+  assert.ok(driver, 'MADOBE_MAC_INPUT_DRIVER に macos-input のパスを指定する');
   const input = (...args: string[]) => execFileSync(driver, args, { encoding: 'utf8', timeout: 10000 }).trim();
+  const romaji = 'com.apple.inputmethod.Kotoeri.RomajiTyping';
+  const japanese = romaji + '.Japanese';
   const original = input('current');
-  const changed: string[] = [];
+  const enabledHere: string[] = [];
   try {
-    const romaji = 'com.apple.inputmethod.Kotoeri.RomajiTyping';
-    const japanese = romaji + '.Japanese';
+    // The Japanese mode may report enabled while its parent input method is disabled.
     for (const id of [romaji, japanese]) {
       if (input('enabled', id) === 'true') continue;
       input('enable', id);
-      changed.push(id);
+      enabledHere.push(id);
     }
     input('select', japanese);
-    const reference = spawn(process.env.MADOBE_MAC_REFERENCE!, [], { stdio: ['ignore', 'pipe', 'inherit'] });
-    let events = '';
-    reference.stdout.on('data', d => { events += d.toString(); });
-    try {
-      await new Promise(r => setTimeout(r, 600));
-      execFileSync('/usr/bin/open', ['-a', process.env.MADOBE_MAC_REFERENCE_APP!]);
-      for (let i = 0; i < 50 && !events.includes('"active":true'); i++) await new Promise(r => setTimeout(r, 100));
-      input('select', japanese);
-      const pid = String(reference.pid);
-      input('keys', pid, '104');
-      await new Promise(r => setTimeout(r, 900));
-      input('keys', pid, '45', '34', '4', '31', '45', '5', '31');
-      await new Promise(r => setTimeout(r, 800));
-      input('keys', pid, '49');
-      await new Promise(r => setTimeout(r, 350));
-      input('keys', pid, '36');
-      await new Promise(r => setTimeout(r, 550));
-      input('keys', pid, '36');
-      await new Promise(r => setTimeout(r, 450));
-    } catch (e) { console.log('Reference app input:', String(e)); } finally {
-      console.log('NSTextView reference:', events);
-      reference.kill();
-    }
-    for (const backend of ['system', 'azookey']) await step(`macOS のキーから ${backend} で日本語を確定する`, async () => {
-      const win = await startHost(['--fresh', '--ime', backend, '--renderer', process.env.MADOBE_TRACE_RENDERER!], path.join(tmp, 'keys-' + backend + '.json'), true);
+    for (const backend of ['system', 'azookey']) await step(`macOS のキー入力から ${backend} で「日本語」を確定する`, async () => {
+      const win = await startHost(['--fresh', '--ime', backend], path.join(tmp, 'mac-keys-' + backend + '.json'), true);
       try {
         const pid = execFileSync('pgrep', ['-P', String(win.p.pid), '-x', 'renderer'], { encoding: 'utf8' }).trim();
         assert.match(pid, /^\d+$/);
-        const notes = (await win.rects())['notes/input'];
-        // Focus the field in this window, then send all text via Quartz and Cocoa.
-        await win.clickRect(notes);
-        const waitFor = async (match: (s: State) => boolean, message: string) => {
-          let state = await win.state();
-          for (let i = 0; i < 60 && !match(state); i++) {
-            await new Promise(r => setTimeout(r, 100));
-            state = await win.state();
-          }
-          assert.ok(match(state), message + ': ' + JSON.stringify(state.texts.slice(-20)));
-        };
-        await waitFor(s => s.ime === 'ime-enable', 'Notes にフォーカス');
-        const romaji = 'com.apple.inputmethod.Kotoeri.RomajiTyping';
-        const source = backend === 'system' ? romaji + '.Japanese' : 'com.apple.keylayout.US';
-        // TIS can report an enabled typing mode under a disabled input method.
-        for (const id of backend === 'system' ? [romaji, source] : [source]) {
-          const enabled = input('enabled', id);
-          console.log('     Input source:', id, 'enabled:', enabled);
-          if (enabled === 'true') continue;
-          input('enable', id);
-          changed.push(id);
-        }
-        input('select', source);
-        console.log('     Selected input source:', input('current'));
-        const value = async () => {
-          const { tree } = await win.cmd({ t: 'tree', app: 'notes' }) as { tree: { nodes: { id: string; value?: string }[] }[] };
-          return tree[0].nodes.find(n => n.id === 'input')?.value;
-        };
+        await win.clickRect((await win.rects())['notes/input']);
+        await waitForState(win, s => s.ime === 'ime-enable', 'Notes にフォーカス');
+        input('select', japanese);
+        assert.equal(input('current'), japanese);
+        const keys = (...codes: string[]) => input('keys', pid, ...codes);
         if (backend === 'system') {
-          input('keys', pid, '104'); // JIS kana activates the input mode in this document.
+          keys('104'); // JIS Kana selects Hiragana for the active Cocoa input context.
           await new Promise(r => setTimeout(r, 900));
         }
-        input('keys', pid, '45', '34', '4', '31', '45', '5', '31'); // nihongo
-        await waitFor(s => s.texts.includes('にほんご') || s.texts.includes('日本語'), '未確定の入力');
-        assert.equal(await value(), '');
-        const liveConverted = backend === 'system' && (await win.state()).texts.includes('日本語');
-        if (!liveConverted) input('keys', pid, '49'); // Space converts an unconverted reading.
-        await waitFor(s => s.texts.includes('日本語'), '「日本語」へ変換');
-        assert.equal(await value(), '');
-        input('keys', pid, '36'); // Return
+        keys('45', '34', '4', '31', '45', '5', '31'); // nihongo
+        await waitForState(win, s => s.texts.includes('にほんご') || s.texts.includes('日本語'), '未確定の読み');
+        assert.equal(await fieldValue(win, 'notes'), '');
+        // With macOS live conversion the marked text can already be in kanji.
+        if (backend === 'azookey' || !(await win.state()).texts.includes('日本語')) keys('49'); // Space
+        await waitForState(win, s => s.texts.includes('日本語'), '「日本語」へ変換');
+        assert.equal(await fieldValue(win, 'notes'), '');
+        keys('36'); // Return
         if (backend === 'system') {
+          // When manual conversion opened a candidate panel, Return may first close it.
           await new Promise(r => setTimeout(r, 700));
-          const marked = (await win.state()).texts.includes('日本語');
-          const committed = await value();
-          console.log('     First Return:', JSON.stringify({ marked, committed }));
-          // The Japanese IME can close its candidate panel before confirming the clause.
-          if (marked && committed === '') input('keys', pid, '36');
+          if (await fieldValue(win, 'notes') === '' && (await win.state()).texts.includes('日本語')) keys('36');
         }
-        for (let i = 0; i < 60 && await value() !== '日本語'; i++) await new Promise(r => setTimeout(r, 100));
-        assert.equal(await value(), '日本語');
+        const deadline = Date.now() + 7000;
+        while (await fieldValue(win, 'notes') !== '日本語' && Date.now() < deadline)
+          await new Promise(r => setTimeout(r, 50));
+        assert.equal(await fieldValue(win, 'notes'), '日本語');
       } finally {
         await win.stop();
       }
     });
   } finally {
     try { input('select', original); } finally {
-      for (const id of changed.reverse()) input('disable', id);
+      for (const id of enabledHere.reverse()) input('disable', id);
     }
   }
 }

@@ -8,6 +8,7 @@ static NSString *sourceID(TISInputSourceRef source) {
     return (__bridge NSString *)TISGetInputSourceProperty(source, kTISPropertyInputSourceID);
 }
 
+// The caller remembers and restores the input sources it temporarily enables.
 static int manageSource(const char *operation, NSString *identifier) {
     NSDictionary *filter = @{(__bridge NSString *)kTISPropertyInputSourceID: identifier};
     NSArray *sources = CFBridgingRelease(TISCreateInputSourceList((__bridge CFDictionaryRef)filter, true));
@@ -48,8 +49,6 @@ int main(int argc, const char *argv[]) {
         NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
         if (!app) return 1;
         if (strcmp(argv[1], "keys")) return 1;
-        fprintf(stderr, "Quartz to SDL PID %d, active %d, frontmost %s\n", pid, app.active,
-                NSWorkspace.sharedWorkspace.frontmostApplication.localizedName.UTF8String);
         for (int i = 3; i < argc; i++) {
             char *end = NULL;
             long code = strtol(argv[i], &end, 10);

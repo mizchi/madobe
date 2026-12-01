@@ -19,6 +19,10 @@ concurrency:
 
 jobs:
   keyboard:
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [1, 2]
     runs-on: macos-15
     timeout-minutes: 8
     steps:
@@ -31,33 +35,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         working-directory: proto-canvas
         run: |
-          gh run download 46733585058 -n madobe-macos-arm64 -D "$RUNNER_TEMP/package"
+          gh run download 46738038828 -n madobe-macos-arm64 -D "$RUNNER_TEMP/package"
           ditto -x -k "$RUNNER_TEMP/package/madobe-macos-arm64.zip" "$RUNNER_TEMP/配布物"
           export MADOBE_EXECUTABLE="$RUNNER_TEMP/配布物/Madobe.app/Contents/MacOS/Madobe"
           export SDL_MAC_BACKGROUND_APP=0
           export MADOBE_MAC_INPUT_DRIVER="$RUNNER_TEMP/mac-input"
           clang -Wall -Werror -fobjc-arc -framework AppKit -framework Carbon e2e/macos-input.m -o "$MADOBE_MAC_INPUT_DRIVER"
-          export MADOBE_MAC_REFERENCE_APP="$RUNNER_TEMP/InputReference.app"
-          mkdir -p "$MADOBE_MAC_REFERENCE_APP/Contents/MacOS"
-          export MADOBE_MAC_REFERENCE="$MADOBE_MAC_REFERENCE_APP/Contents/MacOS/InputReference"
-          cat > "$MADOBE_MAC_REFERENCE_APP/Contents/Info.plist" <<'PLIST'
-          <plist version="1.0"><dict><key>CFBundleExecutable</key><string>InputReference</string><key>CFBundleIdentifier</key><string>sh.mizchi.madobe.test.input-reference</string><key>CFBundleName</key><string>Input Reference</string><key>CFBundlePackageType</key><string>APPL</string><key>NSPrincipalClass</key><string>NSApplication</string></dict></plist>
-          PLIST
-          clang -Wall -Werror -fobjc-arc -framework AppKit -framework Carbon ../.github/scripts/reference-input.m -o "$MADOBE_MAC_REFERENCE"
           npm install --global pnpm@10.4.1
           pnpm install --frozen-lockfile
           pnpm build:packages
-          export MADOBE_REAL_RENDERER="$RUNNER_TEMP/配布物/Madobe.app/Contents/Resources/app/native/bin/renderer"
-          export MADOBE_TRACE_RENDERER="$RUNNER_TEMP/trace-renderer"
-          cat > "$MADOBE_TRACE_RENDERER" <<'TRACE'
-          #!/bin/bash
-          exec "$MADOBE_REAL_RENDERER" "$@" > >(tee -a "$RUNNER_TEMP/keyboard-events.jsonl")
-          TRACE
-          chmod +x "$MADOBE_TRACE_RENDERER"
-          pnpm e2e:native --macos-keyboard
-      - name: Inspect input delivered to the test window
-        if: always()
-        run: |
-          if [[ -f "$RUNNER_TEMP/keyboard-events.jsonl" ]]; then
-            grep -E '"t":"(text|preedit|key|blur)"' "$RUNNER_TEMP/keyboard-events.jsonl" | tail -80
-          fi
+          pnpm e2e:native --macos-window --macos-keyboard
