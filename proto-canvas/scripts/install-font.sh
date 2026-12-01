@@ -11,4 +11,5 @@ else
   curl -fL --retry 3 -o "$archive" https://moji.or.jp/wp-content/ipafont/IPAexfont/ipaexg00401.zip
   echo "4ab6fee94bf6f94b3eeb31be2b73c559f738dc6b336d722d5301b1f3f592f850  $archive" | shasum -a 256 --check
   unzip -p "$archive" ipaexg00401/ipaexg.ttf > www/fonts/ipaexg.ttf
+  unzip -p "$archive" ipaexg00401/IPA_Font_License_Agreement_v1.0.txt > www/fonts/IPA_Font_License_Agreement_v1.0.txt
 fi

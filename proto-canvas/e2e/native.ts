@@ -16,8 +16,9 @@ const shots = process.argv.includes('--shots');
 const shotsDir = path.join(root, 'screenshots');
 const tmp = mkdtempSync(path.join(tmpdir(), 'native-e2e-'));
 const kvFile = path.join(tmp, 'kv.json');
+const packaged = process.env.MADOBE_EXECUTABLE;
 const env = { ...process.env, VK_ICD_FILENAMES: process.env.VK_ICD_FILENAMES ?? '/opt/lavapipe/lvp_icd.json' };
-if (!existsSync(path.join(root, 'native', 'bin', 'renderer'))) {
+if (!existsSync(packaged ?? path.join(root, 'native', 'bin', 'renderer'))) {
   console.log('native/bin/renderer が無い。native/build.sh でビルドする');
   process.exit(1);
 }
@@ -52,7 +53,7 @@ interface State {
 
 /** ホストを起こし、--control で話す */
 async function startHost(extra: string[] = [], kv = kvFile, windowed = false) {
-  const p = spawn(process.execPath, [path.join(root, 'native', 'host.ts'), ...(windowed ? [] : ['--headless', '1500x860']), '--control', '--kv', kv, ...extra], { env, stdio: ['pipe', 'pipe', 'pipe'] }) as ChildProcessWithoutNullStreams;
+  const p = spawn(packaged ?? process.execPath, [...(packaged ? [] : [path.join(root, 'native', 'host.ts')]), ...(windowed ? [] : ['--headless', '1500x860']), '--control', '--kv', kv, ...extra], { env, stdio: ['pipe', 'pipe', 'pipe'] }) as ChildProcessWithoutNullStreams;
   // 終わったことは起こした時点から覚えておく (テストの途中で落ちても、stop が待ち続けないように)
   const exited = new Promise<number | null>((r) => p.on('exit', (code) => r(code)));
   p.stdin.on('error', () => {});

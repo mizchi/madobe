@@ -21,3 +21,9 @@ if [[ "$platform" == linux-* ]]; then
   cd "$RUNNER_TEMP/odin/vendor/stb/src"
   sh build_stb.sh
 fi
+
+if [[ "$platform" == macos-* ]]; then
+  for license in LICENSE.MIT LICENSE.APACHE; do
+    curl -fL --retry 3 -o "$RUNNER_TEMP/$license" "https://raw.githubusercontent.com/gfx-rs/wgpu-native/v29.0.1.1/$license"
+  done
+fi

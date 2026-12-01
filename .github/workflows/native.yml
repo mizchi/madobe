@@ -7,6 +7,7 @@ on:
   pull_request:
     paths: ['proto-canvas/**', '.github/workflows/native.yml', '.github/scripts/**']
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -45,7 +46,23 @@ jobs:
           pnpm build
           pnpm fonts
           pnpm build:native
+      - name: Package the desktop and dictionary
+        run: python3 scripts/package-macos.py
+      - name: Test the relocated app without the build-time libraries or SwiftPM bundles
+        working-directory: proto-canvas
+        run: |
+          mv "$SDL3_LIB" "$SDL3_LIB-build-only"
+          mkdir -p "$RUNNER_TEMP/build-only" "$RUNNER_TEMP/配布物"
+          mv native/ime/.build/release/*.bundle "$RUNNER_TEMP/build-only/"
+          ditto -x -k ../build/madobe-macos-arm64.zip "$RUNNER_TEMP/配布物"
+          codesign --verify --deep --strict "$RUNNER_TEMP/配布物/Madobe.app"
+          export MADOBE_EXECUTABLE="$RUNNER_TEMP/配布物/Madobe.app/Contents/MacOS/Madobe"
           pnpm e2e:native --macos-window
+      - uses: actions/upload-artifact@v4
+        with:
+          name: madobe-macos-arm64
+          path: build/madobe-macos-arm64.zip
+          if-no-files-found: error
 
   linux:
     runs-on: ubuntu-24.04
