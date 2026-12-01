@@ -41,7 +41,7 @@
   "devDependencies": {
     "@bytecodealliance/jco": "^1.42.0",
     "@bytecodealliance/preview2-shim": "^0.31.1",
-    "@mizchi/veriss": "github:mizchi/veriss#ee4cb5a559856f475e379335e3200b353c465242&path:packages/veriss",
+    "@mizchi/veriss": "git+https://github.com/mizchi/veriss.git#ee4cb5a559856f475e379335e3200b353c465242&path:packages/veriss",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@types/node": "^24.0.0",
     "@types/ws": "^8.18.2",

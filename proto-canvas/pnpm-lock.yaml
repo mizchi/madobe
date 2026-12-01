@@ -15,8 +15,8 @@ importers:
         specifier: ^0.31.1
         version: 0.31.1
       '@mizchi/veriss':
-        specifier: github:mizchi/veriss#ee4cb5a559856f475e379335e3200b353c465242&path:packages/veriss
-        version: git+https://git@github.com:mizchi/veriss.git#ee4cb5a559856f475e379335e3200b353c465242&path:packages/veriss
+        specifier: git+https://github.com/mizchi/veriss.git#ee4cb5a559856f475e379335e3200b353c465242&path:packages/veriss
+        version: https://codeload.github.com/mizchi/veriss/tar.gz/ee4cb5a559856f475e379335e3200b353c465242#path:packages/veriss
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.2
         version: 1.32.2(zod@3.25.76)
@@ -411,8 +411,8 @@ packages:
     resolution: {integrity: sha512-wgm9Ehl2jpeqP3zw/7mo3kRHFp5MEDhqAdwy1fTGkHAwnkGOVsgpvQhL8B5n1qlb01jV3n/bI0ZfZp5lWA1k4w==}
     engines: {node: '>=18.0.0'}
 
-  '@mizchi/veriss@git+https://git@github.com:mizchi/veriss.git#ee4cb5a559856f475e379335e3200b353c465242&path:packages/veriss':
-    resolution: {commit: ee4cb5a559856f475e379335e3200b353c465242, path: packages/veriss, repo: git@github.com:mizchi/veriss.git, type: git}
+  '@mizchi/veriss@https://codeload.github.com/mizchi/veriss/tar.gz/ee4cb5a559856f475e379335e3200b353c465242#path:packages/veriss':
+    resolution: {path: packages/veriss, tarball: https://codeload.github.com/mizchi/veriss/tar.gz/ee4cb5a559856f475e379335e3200b353c465242}
     version: 0.0.1
     engines: {node: '>=24'}
 
@@ -1890,7 +1890,7 @@ snapshots:
     dependencies:
       minipass: 7.1.3
 
-  '@mizchi/veriss@git+https://git@github.com:mizchi/veriss.git#ee4cb5a559856f475e379335e3200b353c465242&path:packages/veriss':
+  '@mizchi/veriss@https://codeload.github.com/mizchi/veriss/tar.gz/ee4cb5a559856f475e379335e3200b353c465242#path:packages/veriss':
     dependencies:
       css-tree: 3.2.1
       parse5: 8.0.1
