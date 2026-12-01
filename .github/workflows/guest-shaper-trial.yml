@@ -1,0 +1,22 @@
+name: Guest font shaper build
+on:
+  push:
+    branches: [ci/macos-keyboard]
+    paths: ['browser-wayland/harfbuzz/rebuild.sh', '.github/workflows/guest-shaper-trial.yml']
+permissions:
+  contents: read
+jobs:
+  library:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: browser-wayland/harfbuzz/rebuild.sh
+      - run: sha256sum browser-wayland/harfbuzz/libharfbuzz.so.0.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: browser-terminal-shaper
+          path: |
+            browser-wayland/harfbuzz/libharfbuzz.so.0.gz
+            browser-wayland/harfbuzz/COPYING
+          if-no-files-found: error
