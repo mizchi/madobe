@@ -30,6 +30,7 @@ export async function createKernel({
   memoryMiB = 96,
   cpus = 1,
   jit = true,
+  cpu = "kwemu",
   disks = [],
   restore,
   signal,
@@ -48,6 +49,7 @@ export async function createKernel({
     memoryMiB = restore.memory.byteLength / 1048576;
   }
   if (disks.length > 1) throw new RangeError("The Odin host supports one data disk");
+  if (cpu !== "kwemu" && cpu !== "hybrid") throw new RangeError("Unknown AArch64 CPU engine");
   if (cpus !== 1) throw new RangeError("The Odin browser host supports one CPU");
   if (!Number.isInteger(memoryMiB) || memoryMiB < 1 || memoryMiB > 2047)
     throw new RangeError("Invalid wasm32 guest memory size");
@@ -133,6 +135,7 @@ export async function createKernel({
           requests.get(data.request)?.reject(new Error(data.message));
           requests.delete(data.request);
           break;
+        case "cpu-stats":
         case "jit-stats":
           requests.get(data.request)?.resolve(data.stats);
           requests.delete(data.request);
@@ -156,7 +159,7 @@ export async function createKernel({
     const transfers = [archive.buffer];
     if (saved) transfers.push(packed ? saved.buffer : saved.memory.buffer);
     worker.postMessage(
-      { type: "boot", kernel: module, archive, cmdline, memoryMiB, jit, disks, restore: saved },
+      { type: "boot", kernel: module, archive, cmdline, memoryMiB, jit, cpu, disks, restore: saved },
       transfers,
     );
     await started.promise;
@@ -234,6 +237,12 @@ export async function createKernel({
       memoryMiB,
       vsock,
       stop: () => stop(),
+      cpuStats: () => ask("cpu-stats"),
+      watchCpu(start, end) {
+        if (![start, end].every((n) => Number.isSafeInteger(n) && n >= 0 && n <= 2 ** 48) || end < start)
+          throw new RangeError("Invalid CPU observation range");
+        return ask("cpu-watch", { start, end });
+      },
       jitStats: () => ask("jit-stats"),
       async snapshot({
         stop: halt = false,

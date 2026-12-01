@@ -68,6 +68,12 @@ Odin ホストでは Linux の `sched_yield` を Worker のメッセージキュ
 
 ゲストの `spawn` と `exec` はユーザー名または UID を受け取る。Odin のサービスはゲストの `/etc/passwd` と `/etc/group` からホーム、シェル、補助グループを読み、子プロセスの UID・GID と PTY の所有者を設定する。4 構成の試験では UID 1654 のユーザーを作り、名前と数値による起動、補助グループ 1998、ホームと端末権限 0620 を照合した。[ゲストのアカウント処理](./odin-guest/account.odin)
 
+### AArch64 命令を Odin で実行する
+
+`?cpu=hybrid` は Odin ホストを選び、Linux がユーザープロセスを走らせる `kw_run` で Odin の命令実行器を呼ぶ。Linux の 4 段のページテーブルから命令を読み、整数の加減算・論理演算・比較・分岐・サブルーチン呼び出し・SVC を実行する。ページフォルトと割り込みは Linux へ返す。未対応命令に到達すると、その時点の PC、レジスタ、残り命令数を使い、kwemu が続行する。既定は従来の kwemu。拡張カーネルは指定時だけ取得する。[ハイブリッド CPU のデモ](https://mizchi.github.io/madobe/?cpu=hybrid) · [Odin 実装](./odin-runtime/cpu.odin) · [上流の CPU ABI](https://github.com/pithings/unkernel/blob/3ef745b6d1bbe3c0af1f96cb0ed5591bf7ea2d56/include/kw_emu.h)
+
+同一の AArch64 ELF を上流の CPU と比較した。整数テストのテキスト領域では Odin が 60,037 命令を実行し、kwemu への引き継ぎは 0 回。両 CPU で `ODIN-OK` と終了コード 19 が一致した。SIMD を含む別の ELF は該当命令で kwemu に戻り、双方で 49 を返した。Wayland の `foot` もこの構成で実際に起動する。Linux 自体と未対応の命令実行は引き続き上流に依存する。[整数テスト](./cpu-tests/integer.S) · [Linux 上での比較](./cpu-smoke.mjs)
+
 ### ゲスト内の TCP サービスに接続する
 
 `await vm.connect(port)` はゲストの `127.0.0.1` に接続し、ブラウザに読み書き用ストリームを返す。ホストとゲストの両方を Odin にしても、Wayland と同じ VM の VSOCK を経由して通信できる。書き込み側を閉じた後もサーバーの応答を最後まで読める。CI はゲスト上の BusyBox `nc` を使い、1 MiB を超えるバイナリの往復、送信前の挨拶と EOF 後の応答、未使用ポートの接続拒否をホスト・ゲストの 4 組で照合する。[TCP 中継の Odin 実装](./odin-guest/tcp.odin) · [相互運用テスト](./runtime-smoke.mjs)

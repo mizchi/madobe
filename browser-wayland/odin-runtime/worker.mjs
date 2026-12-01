@@ -12,7 +12,7 @@ self.onmessage = ({ data }) => {
 function failed(error) {
   postMessage({ type: "error", message: error?.stack || String(error) });
 }
-async function boot({ kernel, archive, cmdline, memoryMiB, jit, disks, restore }) {
+async function boot({ kernel, archive, cmdline, memoryMiB, jit, cpu, disks, restore }) {
   const resuming = Boolean(restore);
   let packed;
   if (restore instanceof Uint8Array) {
@@ -219,6 +219,21 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, disks, restore }
         snapshotRequest = data;
         raise((1 << 8) | (data.dropCaches ? 1 << 11 : 0));
       }
+    } else if (data.type === "cpu-stats" || data.type === "cpu-watch") {
+      if (data.type === "cpu-watch") wasi.cpu_watch(BigInt(data.start), BigInt(data.end));
+      const stats = { engine: cpu };
+      for (const [index, name] of [
+        "entries",
+        "instructions",
+        "syscalls",
+        "fallbacks",
+        "watched",
+        "watchedFallbacks",
+        "faults",
+      ].entries()) {
+        stats[name] = Number(wasi.cpu_stat(index));
+      }
+      postMessage({ type: "cpu-stats", request: data.request, stats });
     } else if (data.type === "jit-stats") {
       postMessage({ type: "jit-stats", request: data.request, stats: engine.stats() });
     } else if (data.type === "listen") {
@@ -415,6 +430,11 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, disks, restore }
     })
   ).exports;
   engine.configure(wasi, linux.__indirect_function_table, jit);
+  if (cpu === "hybrid") {
+    if (linux.kw_abi_version?.() !== 4 || !(linux.madobe_cpu_slot instanceof WebAssembly.Global))
+      throw new Error("The hybrid CPU needs a Madobe CPU-enabled ABI v4 kernel");
+    linux.__indirect_function_table.set(linux.madobe_cpu_slot.value, wasi.cpu_run);
+  }
   irq = Number(linux.wasm_host_irqs.value);
   if (Number(linux._end.value) + 32 * 1048576 + archive.length > bytes.length)
     throw new Error("Guest image exceeds its memory budget");

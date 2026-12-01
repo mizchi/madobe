@@ -1,0 +1,97 @@
+// Run the exact same ELF files through the reference and the configurable CPU
+// inside Linux. Observe retired instructions only in the test ELF's text page.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright-core";
+
+const base = new URL(process.argv[2] ?? "http://127.0.0.1:4173/desktop/linux/");
+const dir = await mkdtemp(join(tmpdir(), "madobe-cpu-"));
+try {
+  const binaries = {};
+  for (const name of ["integer", "simd"]) {
+    const src = fileURLToPath(new URL("cpu-tests/" + name + ".S", import.meta.url));
+    const obj = join(dir, name + ".o"),
+      elf = join(dir, name);
+    execFileSync(process.env.CLANG ?? "clang", ["--target=aarch64-linux-gnu", "-c", src, "-o", obj]);
+    execFileSync(process.env.LD_LLD ?? "ld.lld", [
+      "-m",
+      "aarch64elf",
+      "-static",
+      "--strip-all",
+      "-Ttext=0x21234000",
+      "-e",
+      "_start",
+      obj,
+      "-o",
+      elf,
+    ]);
+    binaries[name] = Array.from(await readFile(elf));
+  }
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
+  try {
+    const page = await browser.newPage();
+    await page.goto(new URL("../", base).href);
+    await page.waitForFunction(() => crossOriginIsolated);
+    const results = await page.evaluate(
+      async ({ base, binaries }) => {
+        const url = (file) => new URL(file, base);
+        const odin = await import(url("odin-runtime/runtime.mjs"));
+        const ref = await import(url("node_modules/unkernel/dist/web.mjs"));
+        const { guestBootImage } = await import(url("guest-agent.js"));
+        const boot = await guestBootImage(url("guest.cpio.gz"), "odin");
+        const out = {};
+        for (const cpu of ["kwemu", "hybrid"]) {
+          const api = cpu === "hybrid" ? odin : ref;
+          const kernel = url(cpu === "hybrid" ? "guest-kernel-cpu.wasm.gz" : "guest-kernel.wasm.gz");
+          const vm = await api.createKernel({
+            kernel,
+            ...boot,
+            cpu,
+            worker: true,
+            memoryMiB: 96,
+            memoryFallbackMiB: [],
+            cpus: 1,
+          });
+          try {
+            out[cpu] = {};
+            for (const [name, bytes] of Object.entries(binaries)) {
+              const setup = await vm.exec("sh", ["-ec", "cat >/tmp/probe; chmod +x /tmp/probe"], {
+                input: Uint8Array.from(bytes),
+              });
+              if (setup.exitCode) throw new Error(setup.stderr);
+              if (cpu === "hybrid") await vm.watchCpu(0x21234000, 0x21235000);
+              const process = await vm.exec("/tmp/probe");
+              out[cpu][name] = { process, stats: cpu === "hybrid" ? await vm.cpuStats() : null };
+            }
+          } finally {
+            await vm.stop();
+          }
+        }
+        return out;
+      },
+      { base: base.href, binaries },
+    );
+    for (const name of Object.keys(binaries))
+      assert.deepEqual(results.hybrid[name].process, results.kwemu[name].process);
+    assert.deepEqual(results.kwemu.integer.process, {
+      stdout: "ODIN-OK\n",
+      stderr: "",
+      exitCode: 19,
+      signal: null,
+    });
+    assert.equal(results.kwemu.simd.process.exitCode, 49);
+    assert.ok(results.hybrid.integer.stats.watched > 60000);
+    assert.equal(results.hybrid.integer.stats.watchedFallbacks, 0);
+    assert.ok(results.hybrid.simd.stats.watched > 0);
+    assert.ok(results.hybrid.simd.stats.watchedFallbacks > 0);
+    console.log(JSON.stringify(results));
+  } finally {
+    await browser.close();
+  }
+} finally {
+  await rm(dir, { recursive: true, force: true });
+}

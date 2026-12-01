@@ -11,6 +11,7 @@ import tarfile
 from urllib.request import urlopen
 
 from boot_image import newc, split_kernel, write_boot_revisions
+from cpu_image import cpu_kernel
 
 # Alpine 3.22 / aarch64. Copy the versioned ELF under the name the loader needs.
 FILES = [
@@ -93,7 +94,13 @@ if __name__ == "__main__":
     compressed = gzip.compress(kernel, mtime=0)
     Path("guest-kernel.wasm.gz").write_bytes(compressed)
     revision = hashlib.sha256(compressed).hexdigest()
-    Path("kernel-asset.js").write_text(f'export default new URL("guest-kernel.wasm.gz?v={revision}", import.meta.url);\n')
+    hybrid = gzip.compress(cpu_kernel(kernel), mtime=0)
+    Path("guest-kernel-cpu.wasm.gz").write_bytes(hybrid)
+    hybrid_revision = hashlib.sha256(hybrid).hexdigest()
+    Path("kernel-asset.js").write_text(
+        f'export default new URL("guest-kernel.wasm.gz?v={revision}", import.meta.url);\n'
+        f'export const hybridKernel = new URL("guest-kernel-cpu.wasm.gz?v={hybrid_revision}", import.meta.url);\n')
+
     Path("guest.cpio.gz").write_bytes(gzip.compress(common, mtime=0))
     Path("foot.cpio.gz").write_bytes(gzip.compress(common + foot, mtime=0))
     write_boot_revisions(Path.cwd())

@@ -1,4 +1,4 @@
-import kernelURL from "./kernel-asset.js";
+import referenceKernel, {hybridKernel} from "./kernel-asset.js";
 import { openGuestDisk } from "./guest-disk.js";
 import { guestBootImage } from "./guest-agent.js";
 import { createStreamLink, createWland, ROLE_TOPLEVEL } from "./node_modules/wland/dist/client.mjs";
@@ -6,7 +6,10 @@ import { createStreamLink, createWland, ROLE_TOPLEVEL } from "./node_modules/wla
 const status = document.querySelector("#status");
 const log = document.querySelector("#log");
 const params = new URLSearchParams(location.search);
-let runtime = params.get("runtime") ?? "unkernel";
+const cpu = params.get("cpu") ?? "kwemu";
+const kernelURL = cpu === "hybrid" ? hybridKernel : referenceKernel;
+let runtime = params.get("runtime") ?? (cpu === "hybrid" ? "odin" : "unkernel");
+status.dataset.cpu = cpu;
 const handoff = params.get("handoff") === "1";
 status.dataset.runtime = runtime;
 const diskName = params.get("disk");
@@ -63,7 +66,7 @@ async function readCheckpoint(initrd) {
   const response = await fetch(new URL("boot-revisions.json",import.meta.url),{cache:"no-cache",signal:lifetime.signal});
   if (!response.ok) return;
   const versions = await response.json();
-  const inputs = ["guest-kernel.wasm.gz",initrd];
+  const inputs = [kernelURL.pathname.split("/").at(-1),initrd];
   if (agent === "odin") inputs.push("odin-guest/agent.cpio.gz");
   if (inputs.some(name => !versions[name])) return;
   const key = [runtime,agent,params.get("jit") !== "0",...inputs.map(name => versions[name])].join("/");
@@ -86,7 +89,7 @@ async function boot(provider) {
     openGuestDisk(diskName, import.meta.url, lifetime.signal), checkpointEnabled ? undefined : image(),
   ]);
   const options = {
-    kernel, disks:volume.disks, worker:true, cpus:1, jit:params.get("jit") !== "0", memoryMiB:96,
+    kernel, cpu, disks:volume.disks, worker:true, cpus:1, jit:params.get("jit") !== "0", memoryMiB:96,
     memoryFallbackMiB:[], signal:lifetime.signal,
     ...(handoff ? {shm:false,net:false} : {}),
     onProgress(event) {
@@ -132,6 +135,7 @@ async function main() {
   if (!crossOriginIsolated || typeof WebAssembly.Suspending !== "function") {
     throw new Error("cross-origin isolation と WebAssembly JSPI に対応したブラウザが必要です。");
   }
+  if (cpu !== "kwemu" && cpu !== "hybrid") throw new Error("Unknown AArch64 CPU: "+cpu);
   if (runtime !== "unkernel" && runtime !== "odin") throw new Error("Unknown Linux runtime: " + runtime);
   const loadProvider = name => name === "odin"
     ? import("./odin-runtime/runtime.mjs")
@@ -200,6 +204,13 @@ async function runWayland(provider,bootTimes,resume,loadProvider) {
         timing("client", "Wayland 接続からアプリの初回描画まで", connected);
         status.dataset.firstFrameMs = String(timing("firstFrame", "ページ開始 → 初回描画"));
         status.textContent = identity + " · Wayland 接続済み" + (handoff ? " · " + runtime : "") + (diskName ? " · /data: " + diskName : "");
+        if (cpu === "hybrid" && runtime === "odin") {
+          vm.cpuStats().then(stats => {
+            status.dataset.cpuInstructions = String(stats.instructions);
+            status.dataset.cpuFallbacks = String(stats.fallbacks);
+            append("Odin CPU　" + stats.instructions + " 命令を実行 · kwemu への引き継ぎ " + stats.fallbacks + " 回\n");
+          }).catch(() => {});
+        }
         if (resume) timing("handoff","ホスト切替 → Wayland の再描画",resume.start);
       }
       if (shellReady && status.dataset.ready && !status.dataset.shell) {

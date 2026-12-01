@@ -15,7 +15,9 @@ try {
   const errors = [];
   const archives = [];
   const guestResponses = [];
-  const runtime = url.searchParams.get("runtime") ?? "unkernel";
+  const hybrid = url.searchParams.get("cpu") === "hybrid";
+  const kernelName = hybrid ? "guest-kernel-cpu.wasm.gz" : "guest-kernel.wasm.gz";
+  const runtime = url.searchParams.get("runtime") ?? (hybrid ? "odin" : "unkernel");
   const runtimePaths = new Set();
   const agent = url.searchParams.get("agent") ?? (runtime === "odin" ? "odin" : "kwbox");
   const checkpoint = url.searchParams.get("boot") === "checkpoint" && !url.searchParams.has("disk");
@@ -25,7 +27,7 @@ try {
     const path = new URL(req.url()).pathname;
     if (path.includes("/node_modules/unkernel/") || path.endsWith("/odin-runtime/host.wasm") || path.endsWith("/odin-guest/agent.cpio.gz")) runtimePaths.add(path);
     const name = path.split("/").at(-1);
-    if (/^(?:unkernel\.wasm|guest-kernel\.wasm\.gz|(?:guest|foot)\.(?:cpio|tar)\.gz)$/.test(name)) archives.push(name);
+    if (/^(?:unkernel\.wasm|guest-kernel(?:-cpu)?\.wasm\.gz|(?:guest|foot)\.(?:cpio|tar)\.gz)$/.test(name)) archives.push(name);
   });
   context.on("response", response => {
     const req = response.request();
@@ -72,7 +74,7 @@ try {
   await launch.click();
   await iframe.waitFor();
   await waitShell();
-  assert.deepEqual([...new Set(archives)].sort(), ["foot.cpio.gz", "guest-kernel.wasm.gz"]);
+  assert.deepEqual([...new Set(archives)].sort(), ["foot.cpio.gz", kernelName]);
   assert.equal(await linux.locator("#status").getAttribute("data-runtime"), runtime);
   assert.equal(await linux.locator("#status").getAttribute("data-agent"), agent);
   assert.equal([...runtimePaths].some(path => path.endsWith("/odin-guest/agent.cpio.gz")), agent === "odin");
@@ -80,7 +82,11 @@ try {
   const odinLoaded = [...runtimePaths].some(path => path.endsWith("/odin-runtime/host.wasm"));
   assert.equal(sdkLoaded, runtime === "unkernel", "The launch must use the selected host SDK");
   assert.equal(odinLoaded, runtime === "odin", "The independent host must load its Odin Wasm module");
-  const kernelRequests = () => archives.filter(name => name === "guest-kernel.wasm.gz").length;
+  if (hybrid && runtime === "odin") {
+    await linux.locator("#status[data-cpu-instructions]").waitFor();
+    assert.ok(Number(await linux.locator("#status").getAttribute("data-cpu-instructions"))>0);
+  }
+  const kernelRequests = () => archives.filter(name => name === kernelName).length;
   const firstKernelRequests = kernelRequests();
   const rootfsRequests = () => archives.filter(name => name === "foot.cpio.gz").length;
   const initialRootfsRequests = rootfsRequests();
