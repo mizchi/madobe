@@ -9,6 +9,20 @@ neon_step :: proc "contextless" (w, regs: u32) -> bool {
 	a := vector_read(regs, rn)
 	out: Vector
 	switch {
+	case w & 0xbfe08c00 == 0x0e000000:
+		// TBL/TBX concatenate one to four full source registers.
+		count := 1 + ((w >> 13) & 3)
+		indices := vector_read(regs, rm)
+		dest := vector_read(regs, rd)
+		extend := w & (1 << 12) != 0
+		for i in u32(0) ..< active / 8 {
+			idx := u32(lane(indices, i, 8))
+			v: u64
+			if idx <
+			   count *
+				   16 {v = lane(vector_read(regs, (rn + idx / 16) & 31), idx % 16, 8)} else if extend {v = lane(dest, i, 8)}
+			set_lane(&out, i, 8, v)
+		}
 	case w & 0xbfe08400 == 0x2e000000:
 		// EXT: concatenate Vn:Vm and take a byte window
 		position := (w >> 11) & 15; width := active / 8
@@ -42,6 +56,23 @@ neon_step :: proc "contextless" (w, regs: u32) -> bool {
 			}
 		}
 		out[0] = v & ones(bits)
+	case w & 0xfffffc00 == 0x5ef1b800:
+		out[0] = a[0] + a[1] // ADDP D,Vn.2D
+	case w & 0x9f20f400 == 0x0e20a400 || w & 0xbf20fc00 == 0x0e20bc00:
+		// MAXP/MINP/ADDP
+		add := w & (1 << 12) != 0
+		if bits == 64 && (!q || !add) do return false
+		b := vector_read(regs, rm); count := active / bits
+		for i in u32(0) ..< count {
+			source := a if i < count / 2 else b
+			j := (2 * i) % count; x, y := lane(source, j, bits), lane(source, j + 1, bits)
+			val := x + y
+			if !add {
+				less := x < y if u else i64(sign_extend(x, bits)) < i64(sign_extend(y, bits))
+				val = x if less == (w & (1 << 11) != 0) else y
+			}
+			set_lane(&out, i, bits, val)
+		}
 	case w & 0x8f3ffc00 == 0x0e20b800:
 		// NEG / ABS, scalar D or vector
 		scalar := w & (1 << 28) != 0

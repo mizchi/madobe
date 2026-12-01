@@ -74,7 +74,7 @@ Odin ホストでは Linux の `sched_yield` を Worker のメッセージキュ
 
 `?cpu=hybrid` は Odin ホストを選び、Linux がユーザープロセスを走らせる `kw_run` で Odin の命令実行器を呼ぶ。Linux の 4 段のページテーブルから命令を読み、整数の加減算・論理演算・比較・分岐・サブルーチン呼び出し・SVC を実行する。ページフォルトと割り込みは Linux へ返す。未対応命令に到達すると、その時点の PC、レジスタ、残り命令数を使い、kwemu が続行する。既定は従来の kwemu。拡張カーネルは指定時だけ取得する。[ハイブリッド CPU のデモ](https://mizchi.github.io/madobe/?cpu=hybrid) · [Odin 実装](./odin-runtime/cpu.odin) · [上流の CPU ABI](https://github.com/pithings/unkernel/blob/3ef745b6d1bbe3c0af1f96cb0ed5591bf7ea2d56/include/kw_emu.h)
 
-同一の AArch64 ELF を上流の CPU と比較した。整数テストのテキスト領域では Odin が 60,037 命令を実行し、kwemu への引き継ぎは 0 回。両 CPU で `ODIN-OK` と終了コード 19 が一致した。テーブル参照命令 TBL を含む別の ELF はそこで kwemu に戻り、双方で 49 を返した。Wayland の `foot` もこの構成で実際に起動する。Linux 自体と未対応の命令実行は引き続き上流に依存する。[整数テスト](./cpu-tests/integer.S) · [Linux 上での比較](./cpu-smoke.mjs)
+同一の AArch64 ELF を上流の CPU と比較した。整数テストのテキスト領域では Odin が 60,037 命令を実行し、kwemu への引き継ぎは 0 回。両 CPU で `ODIN-OK` と終了コード 19 が一致した。引き継ぎ確認用の ELF では多項式乗算 PMULL を kwemu が実行し、双方で 49 を返す。テーブル参照 TBL / TBX は Odin が扱う。Wayland の `foot` もこの構成で実際に起動する。Linux 自体と未対応の命令実行は引き続き上流に依存する。[整数テスト](./cpu-tests/integer.S) · [Linux 上での比較](./cpu-smoke.mjs)
 
 単一・ペアの整数ロード／ストア、符号拡張、前後のインデックス更新、ページをまたぐ非整列アクセスにも対応する。実際の子プロセスを読み取り専用ページへの書き込みで SIGSEGV にし、手前のページが変わらないことを確認した。同じ memfd の書き込み用・実行用マッピングで命令を書き換えた場合も、kwemu が古い命令を再実行せず、新しい値が返る。[ページ境界](./cpu-tests/fault.S) · [異なるマッピング](./cpu-tests/alias.S)
 
@@ -84,7 +84,7 @@ Odin ホストでは Linux の `sched_yield` を Worker のメッセージキュ
 
 条件付き比較、桁上がり、長い乗算、TLS、128 ビットのベクター転送、レーン演算・並べ替えを追加した。初回描画時の `profile=1` は kwemu に戻った命令を上位 12 ビットで集計する。追加前後の AB/BA 5 組で Odin の命令割合は 25.7% → 92.7%、クリックからシェルは 1,394 → 2,361 ms、2,000 行描画は 471 → 588 ms だった。いずれも同じ 1,024 命令の引き継ぎ単位。広い命令範囲をインタープリターで処理した結果を含む。[対応前後の全測定](./benchmarks/2026-12-02-cpu-vector.json)
 
-FPCR の 4 種の丸めモード、FPSR のフラグ、binary32 / binary64 の正規数の加減乗除を Odin に実装した。実 Linux で 32,768 件の値と例外フラグを集約したダイジェストは両 CPU で一致し、対象 ELF の 327,887 命令で kwemu への引き継ぎは 0 回だった。非正規数やオーバーフローなど、対応範囲外の演算はレジスタを変更する前に kwemu が引き継ぐ。[演算と丸め](./odin-runtime/cpu_float.odin) · [比較用 ELF](./cpu-tests/floating.S)
+FPCR の 4 種の丸めモード、FPSR のフラグ、binary32 / binary64 の正規数の加減乗除を Odin に実装した。実 Linux で 32,768 件の値と例外フラグを集約したダイジェストは両 CPU で一致し、対象 ELF の 327,887 命令で kwemu への引き継ぎは 0 回だった。初期の比較では正規数を対象にした。端値と例外フラグの検証結果は下記の独立 CPU の節にある。[演算と丸め](./odin-runtime/cpu_float.odin) · [比較用 ELF](./cpu-tests/floating.S)
 
 `?cpujit=1` は Odin による AArch64 → Wasm コンパイルも有効にする。Linux の実行ページにある整数ループを、その CPU のレジスタを読み書きする Wasm 関数に変換する。書き換え可能な別のマッピングから命令を更新した場合には再コンパイルする。端末で頻出したバイト埋めと 16 バイト転送は、同じ物理ページ内でアクセス権と重複を確認して一括処理する。[デモ](https://mizchi.github.io/madobe/?cpujit=1) · [コンパイラ](./odin-runtime/cpu_compile.odin) · [別名経由の書き換え](./cpu-tests/recompile.S)
 
@@ -98,6 +98,17 @@ FPCR の 4 種の丸めモード、FPSR のフラグ、binary32 / binary64 の�
 BusyBox のシェルと `sha256sum`、Wayland コンポジタ、端末のフォント処理と初回描画までを実行した。ARMv8.0 の基本機能をゲストに通知し、単一 CPU 上の排他的ロード／ストア、SIMD 構造体転送・シフト、浮動小数点の型変換、平方根、融合積和などを扱う。初回描画の一例は Odin 178,219,120 命令、kwemu 0 命令。未実装の命令・演算に遭遇したゲストプロセスには Linux が SIGILL を送る。`profile=1` でブラウザのコンソールにその PC と命令語を出せる。[Odin CPU](./odin-runtime/cpu.odin) · [実 Linux 上の差分試験](./cpu-smoke.mjs)
 
 独立 CPU のスナップショットは同じ専用カーネルで復元する。CI では PTY を開いたシェルの PID・出力履歴・端末サイズを引き継ぐ。上流ホストへの引き継ぎを試すには共通カーネルの `?handoff=1` を使う。デモ以外の Linux アプリを走らせるときは、対象の命令や例外処理を上流と比較できる `?cpu=hybrid` も用意している。[端末の復元試験](./terminal-restore-smoke.mjs) · [上流ホストとの引き継ぎ](https://mizchi.github.io/madobe/?handoff=1)
+
+同一の Odin ホスト・ゲストと Odin/WebGPU を固定し、CPU だけを変えて Chromium 153 で 7 組交互に測った。端末のクリックからシェル、Enter から応答、2,000 行目の描画までの中央値は次の通り。独立 CPU の全 14 起動で初回描画は 1.44〜1.46 億命令、kwemu への引き継ぎは 0 回。[生データと条件](./benchmarks/2026-12-02-cpu-standalone.json)
+
+| CPU | 初回起動 | 開き直し | 初回の Enter 応答 | 初回の 2,000 行描画 |
+|---|---:|---:|---:|---:|
+| kwemu | 1,506 ms | 1,195 ms | 122 ms | 778 ms |
+| Odin | 3,384 ms | 2,634 ms | 238 ms | 1,194 ms |
+
+Alpine 配布の SQLite 3.49.2 を実 Linux で起動し、上流で作った ext4 上の WAL データベースを Odin CPU で更新した。2,048 行のトランザクション、セーブポイントからのロールバック、索引検索と JSON 関数を実行し、両 CPU で更新後の集計・整合性検査が一致する。検証はこのディレクトリで `node cpu-sqlite-smoke.mjs <サイトの linux/ URL>`。追加パッケージは試験時だけ取得する。[SQLite の通し試験](./cpu-sqlite-smoke.mjs)
+
+浮動小数点では binary32 / binary64 の加減乗除・平方根・融合積和、符号付きゼロ、非正規数、無限大、NaN と例外フラグを比較する。16 通りの FPCR 設定で 9 演算のビット列と FPSR を照合した。独立 CPU の JIT 有無も同じ ELF で走らせる。CPU に kwemu を選ぶ場合は Odin 命令実行器のコード・インポートを除いた 15,957 バイトのホストを使う。[端値の比較](./cpu-tests/fp-edges.S) · [ホストのビルド](./build-runtime.mjs)
 
 ## Linux の共有メモリをホストで読む
 

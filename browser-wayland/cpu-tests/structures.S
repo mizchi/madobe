@@ -44,6 +44,31 @@ _start:
     mov w3,#0x2c2c
     cmp w9,w3
     b.ne fail
+    // The register list wraps from v31 to v0; upper-half table bytes are
+    // available even for an 8-byte destination. TBX preserves out-of-range lanes.
+    movi v31.16b,#11
+    movi v0.16b,#12
+    movi v1.16b,#13
+    movi v2.16b,#14
+    movi v4.16b,#255
+    movi v5.16b,#55
+    mov w3,#63
+    ins v4.b[7],w3
+    tbx v5.8b,{v31.16b,v0.16b,v1.16b,v2.16b},v4.8b
+    umov w9,v5.b[7]
+    cmp w9,#14
+    b.ne fail
+    umov w9,v5.b[6]
+    cmp w9,#55
+    b.ne fail
+    umov x9,v5.d[1]
+    cbnz x9,fail
+    tbl v4.16b,{v31.16b,v0.16b,v1.16b,v2.16b},v4.16b
+    umov w9,v4.b[7]
+    cmp w9,#14
+    b.ne fail
+    umov w9,v4.b[6]
+    cbnz w9,fail
     mov x0,#97
     b done
 fail:mov x0,#119

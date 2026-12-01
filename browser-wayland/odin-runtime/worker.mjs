@@ -368,7 +368,7 @@ async function boot({
         );
       }
     } else if (data.type === "cpu-stats" || data.type === "cpu-watch") {
-      if (data.type === "cpu-watch") wasi.cpu_watch(BigInt(data.start), BigInt(data.end));
+      if (data.type === "cpu-watch" && cpu !== "kwemu") wasi.cpu_watch(BigInt(data.start), BigInt(data.end));
       const stats = { engine: cpu };
       for (const [index, name] of [
         "entries",
@@ -383,7 +383,7 @@ async function boot({
         "compiledInstructions",
         "compiledModules",
       ].entries()) {
-        stats[name] = Number(wasi.cpu_stat(index));
+        stats[name] = cpu === "kwemu" ? 0 : Number(wasi.cpu_stat(index));
       }
       if (cpuProfile && cpu !== "kwemu") {
         const bins = new Uint32Array(wasi.memory.buffer, wasi.cpu_profile_buffer(), 4096 * 2);

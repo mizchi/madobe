@@ -63,7 +63,7 @@ done:
     mov x8,#93
     svc #0
 original:
-    tbl v1.16b,{v0.16b},v0.16b
+    pmull v1.8h, v0.8b, v0.8b
     mov w0,#17
     ret
 replacement:

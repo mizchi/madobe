@@ -33,6 +33,33 @@ try8:
     ldr x3,[sp]
     cmp x3,#256
     b.ne fail
+    mov x4,#73
+    stp x4,x5,[sp]
+pair16:
+    ldaxp x9,x10,[sp]
+    cmp x9,#73
+    b.ne fail
+    cmp x10,#511
+    b.ne fail
+    stlxp w3,x10,x9,[sp]
+    cbnz w3,pair16
+    ldp x9,x10,[sp]
+    cmp x9,#511
+    b.ne fail
+    cmp x10,#73
+    b.ne fail
+pair8:
+    ldxr x9,[sp]
+    stxp w3,w10,w9,[sp]
+    cbnz w3,pair8
+pair8back:
+    ldxp w9,w10,[sp]
+    cmp w9,#73
+    b.ne fail
+    cmp w10,#511
+    b.ne fail
+    stxr w3,x10,[sp]
+    cbnz w3,pair8back
     mov x0,#89
     b done
 fail:mov x0,#120

@@ -26,6 +26,7 @@ try {
     "bulk",
     "recompile",
     "floating",
+    "fp-edges",
     "simd",
   ]) {
     const src = fileURLToPath(new URL("cpu-tests/" + name + ".S", import.meta.url));
@@ -59,8 +60,8 @@ try {
         const { guestBootImage } = await import(url("guest-agent.js"));
         const boot = await guestBootImage(url("guest.cpio.gz"), "odin");
         const out = {};
-        for (const engine of ["kwemu", "hybrid", "compiled", "odin"]) {
-          const cpu = engine === "compiled" ? "hybrid" : engine;
+        for (const engine of ["kwemu", "hybrid", "compiled", "odin", "odin-compiled"]) {
+          const cpu = engine === "compiled" ? "hybrid" : engine === "odin-compiled" ? "odin" : engine;
           const api = cpu === "kwemu" ? ref : odin;
           const kernel = url(
             cpu === "odin"
@@ -78,7 +79,7 @@ try {
             kernel,
             ...boot,
             cpu,
-            cpuJit: engine === "compiled",
+            cpuJit: engine.endsWith("compiled"),
             worker: true,
             memoryMiB: 96,
             memoryFallbackMiB: [],
@@ -113,6 +114,13 @@ try {
       if (["alias", "simd"].includes(name)) {
         assert.equal(results.odin[name].process.signal, 4, name);
       } else assert.deepEqual(results.odin[name].process, results.kwemu[name].process, "odin/" + name);
+      assert.deepEqual(
+        results["odin-compiled"][name].process,
+        results.odin[name].process,
+        "odin-compiled/" + name,
+      );
+      assert.equal(results["odin-compiled"][name].stats.referenceInstructions, 0);
+      assert.equal(results["odin-compiled"][name].stats.fallbacks, 0);
       assert.ok(results.odin[name].stats.instructions > 0);
       assert.equal(results.odin[name].stats.referenceInstructions, 0);
       assert.equal(results.odin[name].stats.fallbacks, 0);
@@ -135,6 +143,7 @@ try {
       structures: 97,
       vector: 67,
       floating: 71,
+      "fp-edges": 101,
       bulk: 73,
       recompile: 79,
     }))
@@ -146,6 +155,8 @@ try {
     assert.match(results.kwemu.floating.process.stdout, /^[0-9a-f]{16}\n$/);
     assert.ok(results.hybrid.alias.stats.watchedFallbacks > 0, "reference code cache must be exercised");
     assert.equal(results.kwemu.simd.process.exitCode, 49);
+    assert.ok(results["odin-compiled"].integer.stats.compiledInstructions > 50000);
+    assert.equal(results.odin["fp-edges"].stats.watchedFallbacks, 0);
     assert.equal(results.hybrid.integer.stats.watched, 60037);
     assert.equal(results.hybrid.floating.stats.watched, 327887);
     assert.ok(

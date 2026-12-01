@@ -24,6 +24,17 @@
 
 7. **独立 CPU で Wayland が起動**　`cpu=odin` は kwemu の実行関数を除いた専用カーネルを使う。実 Linux の BusyBox と Wayland 端末が起動し、初回描画の一例では約 1 億 7,800 万命令を Odin が実行した。同じ CPU でスナップショットから PID と PTY を復元できる。次は対応外の SIMD、浮動小数点の端値、デコードとメモリアクセスの時間を実アプリ別に追う。SMP、カメラ、USB、Bluetooth、Linux カーネル本体は未移植。[独立 CPU の対応範囲](./browser-wayland/README.md#kwemu-を外して-wayland-を動かす)
 
+### 次に置き換える範囲
+
+| 優先順 | 上流との対応 | 完了を判断する試験 |
+|---|---|---|
+| 1. CPU の互換性と速度 | 独立 CPU は Wayland と SQLite が動く。スタンドアロンの初回起動は 7 組の中央値で 3.38 秒、同じ Odin ホストの kwemu は 1.51 秒。 | 実アプリを追加し、命令・例外を上流と照合する。変更ごとに実端末の起動、入力応答、2,000 行の描画を再測定する。 |
+| 2. Linux ゲストの GPU | framebuffer / evdev と Wayland の共有バッファは実装済み。ゲストの virtio-gpu KMS、virgl 3D、VA は未移植。 | まず実 Linux の DRM/KMS クライアントで modeset、バッファ交換、リサイズを確認する。 |
+| 3. 外部デバイス | ALSA / OSS と Wisp の TCP・UDP は実装済み。カメラ、Web Serial、USB、Bluetooth は未移植。 | シリアルは Linux の ttyACM とホストの双方向転送・切断、カメラは V4L2 の交渉とフレーム内容を確認する。 |
+| 4. VM の構成 | wasm32・1 CPU・単一の ext4 データディスクに対応。Linux 本体は上流ビルドを使う。 | SMP / memory64 と複数ディスクの ABI、割り込み、排他・復元を独立して検証する。 |
+
+[上流のデバイス構成](https://github.com/pithings/unkernel/blob/3ef745b6d1bbe3c0af1f96cb0ed5591bf7ea2d56/js/core/kernel.ts) · [CPU と SQLite の測定結果](./browser-wayland/README.md#kwemu-を外して-wayland-を動かす)
+
 ## 検証の記録
 
 - **ネイティブ IME**　Linux の SDL3 / X11 の窓で OS 入力と `--ime azookey` の両方が通った。後者では `nihongo` の読みを表示し、「日本語」の候補選択・確定、取消、フォーカス移動、英数への切替を実際のキー入力で確認した。実辞書を使う単独試験は入力した「とうきょう」から「東京」を返すことも確かめる。[起動と操作方法](./proto-canvas/README.md#ネイティブの日本語入力)

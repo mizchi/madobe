@@ -23,15 +23,31 @@ function build(directory, out, flags = []) {
 }
 try {
   const host = "odin-runtime/host.wasm";
+  const fullHost = join(temporary, "host-with-cpu.wasm");
   const accessors = join(temporary, "memory.wasm");
   const merged = join(temporary, "merged.wasm");
-  build("odin-runtime", host);
+  build("odin-runtime", fullHost);
+  // kwemu hosts never enter the Odin CPU. Drop its code and imports before
+  // shipping the ordinary host, keeping the full build for the CPU image.
+  execFileSync(
+    "wasm-opt",
+    [
+      fullHost,
+      "--detect-features",
+      "--remove-exports=cpu_*",
+      "--remove-unused-module-elements",
+      "--strip-debug",
+      "-o",
+      host,
+    ],
+    { stdio: "inherit" },
+  );
   build("p9-server", "odin-runtime/p9.wasm");
   build("odin-sound", "odin-runtime/sound.wasm");
   build("odin-net", "odin-runtime/gateway.wasm");
   build("guest-memory", accessors, ["-disable-assert", "-extra-linker-flags:--import-memory"]);
   const features = ["--enable-multimemory", "--enable-bulk-memory"];
-  execFileSync("wasm-merge", [host, "host", accessors, "scalar_memory", ...features, "-o", merged], {
+  execFileSync("wasm-merge", [fullHost, "host", accessors, "scalar_memory", ...features, "-o", merged], {
     stdio: "inherit",
   });
   execFileSync(
