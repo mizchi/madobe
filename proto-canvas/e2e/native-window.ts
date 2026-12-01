@@ -3,20 +3,58 @@
 // 画面は ImageMagick の import で X のルート窓から取り、表示された画素を確かめる。
 // 使い方: native/build.sh のあとで  node e2e/native-window.ts [--shots]   (Xvfb・xdotool・ImageMagick が要る)
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { THEMES } from '../src/theme.ts';
+import type { ImeUpdate } from '../native/azookey.ts';
 
 const root = path.join(import.meta.dirname, '..');
 const shots = process.argv.includes('--shots');
 const azookey = process.argv.includes('--azookey');
+const mozc = process.argv.includes('--mozc');
+if (mozc && !process.env.MADOBE_TEST_IBUS) {
+  const result = spawnSync('dbus-run-session', ['--', process.execPath, import.meta.filename, '--mozc'], {
+    stdio: 'inherit', env: { ...process.env, MADOBE_TEST_IBUS: '1' },
+  });
+  process.exit(result.status ?? 1);
+}
 const tmp = mkdtempSync(path.join(tmpdir(), 'native-win-'));
-const display = `:${90 + Math.floor(Math.random() * 9)}`;
-const env = { ...process.env, DISPLAY: display, VK_ICD_FILENAMES: process.env.VK_ICD_FILENAMES ?? '/opt/lavapipe/lvp_icd.json', SDL_VIDEO_DRIVER: 'x11' };
+const env: NodeJS.ProcessEnv = { ...process.env, VK_ICD_FILENAMES: process.env.VK_ICD_FILENAMES ?? '/opt/lavapipe/lvp_icd.json', SDL_VIDEO_DRIVER: 'x11' };
+const xvfb = spawn('Xvfb', ['-displayfd', '1', '-screen', '0', '1600x900x24', '-nolisten', 'tcp'], { stdio: ['ignore', 'pipe', 'inherit'] });
+env.DISPLAY = await new Promise<string>((resolve, reject) => {
+  xvfb.once('error', reject);
+  xvfb.once('exit', code => reject(new Error(`Xvfb exited (${code})`)));
+  createInterface({ input: xvfb.stdout }).once('line', number => resolve(':' + number.trim()));
+});
+process.once('exit', () => xvfb.kill());
+if (mozc) {
+  // Keep the engine, its preferences, and the user's desktop on separate buses.
+  for (const name of ['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'XDG_RUNTIME_DIR']) {
+    env[name] = path.join(tmp, name);
+    mkdirSync(env[name]!, { mode: 0o700 });
+  }
+  delete env.IBUS_ADDRESS;
+  delete env.WAYLAND_DISPLAY;
+  env.XDG_SESSION_TYPE = 'x11';
+  env.GSETTINGS_BACKEND = 'memory';
+  env.GDK_BACKEND = 'x11';
+  env.XMODIFIERS = '@im=ibus';
+  // Ubuntu 24.04 ships IBus 1.5.29-rc2. Its synchronous path drops the
+  // HidePreeditText notification (ibus/ibus#2596); exercise its async path.
+  env.IBUS_ENABLE_SYNC_MODE = '0';
+  // D-Bus activated helpers must use the test X server and private profile, too.
+  execFileSync('dbus-update-activation-environment', ['DISPLAY', 'XMODIFIERS', 'GDK_BACKEND', 'XDG_SESSION_TYPE',
+    'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'XDG_RUNTIME_DIR', 'GSETTINGS_BACKEND'], { env });
+  const config = path.join(env.XDG_CONFIG_HOME!, 'mozc');
+  mkdirSync(config);
+  writeFileSync(path.join(config, 'ibus_config.textproto'), [
+    'engines { name: "mozc-jp" longname: "Mozc" layout: "default" rank: 80 }', 'active_on_launch: true', '',
+  ].join('\n'));
+}
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const x = (...args: string[]) => execFileSync('xdotool', args, { env, encoding: 'utf8' }).trim();
 
@@ -31,8 +69,23 @@ async function step(name: string, fn: () => Promise<void>) {
   }
 }
 
-const xvfb = spawn('Xvfb', [display, '-screen', '0', '1600x900x24', '-nolisten', 'tcp'], { stdio: 'ignore' });
-await sleep(800);
+const ibus = mozc ? spawn('ibus-daemon', ['--single', '--xim', '--cache=none', '--panel=disable', '--emoji-extension=disable'], { env, stdio: ['ignore', 'ignore', 'inherit'] }) : null;
+if (ibus) {
+  let available = false;
+  for (let i = 0; i < 100; i++) {
+    const xim = spawnSync('xprop', ['-root', 'XIM_SERVERS'], { env, encoding: 'utf8' });
+    if (xim.stdout?.includes('@server=ibus') && spawnSync('ibus', ['list-engine'], { env, encoding: 'utf8' }).stdout?.includes('mozc-jp')) {
+      available = true;
+      break;
+    }
+    await sleep(100);
+  }
+  if (!available) {
+    ibus.kill();
+    xvfb.kill();
+    throw new Error('IBus の XIM サーバーまたは mozc-jp が起動しなかった');
+  }
+}
 
 const host = spawn(process.execPath, [path.join(root, 'native', 'host.ts'), '--control', '--fresh', '--kv', path.join(tmp, 'kv.json'),
   ...(azookey ? ['--ime=azookey'] : [])], { env, stdio: ['pipe', 'pipe', 'pipe'] }) as ChildProcessWithoutNullStreams;
@@ -59,7 +112,7 @@ const cmd = (c: Record<string, unknown>) =>
   });
 const state = () => cmd({ t: 'state' }) as Promise<{ workspace: number; panelScroll: number; size: { w: number; h: number }; texts: string[]; ime: string;
   candidateRows: { label: string; rect: { x: number; y: number; w: number; h: number } }[];
-  imeBackend: string; composition: { preedit: string; candidates: string[]; selected: number; mode: string } | null }>;
+  imeBackend: string; composition: ImeUpdate | null }>;
 const rects = async () => ((await cmd({ t: 'rects' })) as { rects: Record<string, { x: number; y: number; w: number; h: number }> }).rects;
 const tree = async (app: string) => ((await cmd({ t: 'tree', app })) as { tree: { nodes: { id: string; checked?: boolean; value?: string }[] }[] }).tree[0].nodes;
 /** 入力が描画プロセス → ホストへ届き、描き終わるまで待つ */
@@ -129,9 +182,15 @@ if (azookey) await step('azooKey で「日本語」を選んで確定し、取�
   x('type', 'ka');
   x('key', 'BackSpace');
   await until(async () => (await state()).composition?.preedit === '', '未確定のかなを削除');
-  x('type', 'kana');
+  x('type', 'kanana');
+  x('key', 'Left', 'BackSpace');
+  await until(async () => {
+    const composition = (await state()).composition;
+    return composition?.preedit === 'かな' && composition.cursor === 1;
+  }, '未確定のまま読みの途中の「な」を削除');
+  assert.equal(await value(), '日本語');
   x('key', 'Return');
-  await until(async () => (await value()) === '日本語かな', 'Enter で読みを確定');
+  await until(async () => (await value()) === '日本語かな', '読みに挿入した余分な「な」を消して確定');
   x('key', 'Home', 'shift+Right', 'shift+Right', 'shift+Right');
   x('type', 'toukyou');
   await until(async () => (await state()).composition?.preedit === 'とうきょう', '選択範囲での未確定入力');
@@ -159,6 +218,29 @@ if (azookey) await step('azooKey で「日本語」を選んで確定し、取�
   await until(async () => (await state()).composition?.mode === 'latin', '英数モード');
   x('type', 'buy eggs!');
   await until(async () => (await tree('todo')).find(n => n.id === 'input')?.value === 'buy eggs!', '英数を直接入力');
+});
+else if (mozc) await step('IBus の Mozc が未確定の読みと漢字候補を表示し、確定した日本語だけが Notes に入る', async () => {
+  const r = await rects();
+  const value = async () => (await tree('notes')).find(n => n.id === 'input')?.value;
+  x('mousemove', ...at(r['notes/input']), 'click', '1');
+  await until(async () => (await state()).ime === 'ime-enable', 'OS の IME を有効化');
+  assert.equal((await state()).imeBackend, 'system');
+  spawnSync('ibus', ['engine', 'mozc-jp'], { env });
+  assert.equal(execFileSync('ibus', ['engine'], { env, encoding: 'utf8' }).trim(), 'mozc-jp');
+  x('windowfocus', '--sync', win);
+  x('type', '--delay', '55', 'nihongo');
+  await until(async () => (await state()).texts.includes('にほんご'), 'Mozc の未確定の読み');
+  assert.equal(await value(), '');
+  x('key', 'space');
+  await until(async () => (await state()).texts.includes('日本語'), 'Mozc の漢字候補');
+  assert.equal(await value(), '');
+  x('key', 'Return');
+  await until(async () => (await value()) === '日本語', 'OS の IME が確定した日本語');
+  x('type', '--delay', '55', 'kana');
+  await until(async () => (await state()).texts.includes('かな'), '次の読み');
+  x('key', 'Escape');
+  await until(async () => !(await state()).texts.includes('かな'), '未確定の読みの取り消し');
+  assert.equal(await value(), '日本語', '取り消した読みを保存しない');
 });
 else await step('キーボード: 入力欄を押すと SDL3 の文字入力が始まり、打った文字が入る', async () => {
   const r = await rects();
@@ -220,6 +302,7 @@ await step('ホストを止める (Ctrl+C) と、描画プロセスに終わり�
 });
 
 host.kill();
+ibus?.kill();
 xvfb.kill();
 console.log(failures ? `${failures} failed` : 'all passed');
 process.exit(failures ? 1 : 0);

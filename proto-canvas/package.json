@@ -34,6 +34,7 @@
     "e2e:notices": "node e2e/notices.cjs",
     "build:native": "native/build.sh",
     "build:ime": "swift build --package-path native/ime -c release --product madobe-ime",
+    "bench:ime": "node native/ime/bench.ts",
     "test:ime": "node --test native/ime/ime.test.ts",
     "native": "node native/host.ts",
     "e2e:native": "node e2e/native.ts",

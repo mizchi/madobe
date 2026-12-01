@@ -1,0 +1,122 @@
+{
+  "cpu": "AMD Ryzen 7 7700 8-Core Processor",
+  "os": "6.18.58.1-microsoft-standard-WSL2",
+  "node": "v24.7.0",
+  "helperSha256": "617d1f03ff1b4dab3a7556eb71b9b8698ad359994b291fc76fa984417e125fb4",
+  "samples": [
+    {
+      "firstPreeditMs": 15.119566000000006,
+      "firstConversionMs": 56.61659399999999,
+      "nextConversionMs": 6.0090800000000115
+    },
+    {
+      "firstPreeditMs": 16.163260999999977,
+      "firstConversionMs": 43.71448700000002,
+      "nextConversionMs": 4.932980999999984
+    },
+    {
+      "firstPreeditMs": 15.116963999999996,
+      "firstConversionMs": 46.616003000000006,
+      "nextConversionMs": 4.3104979999999955
+    },
+    {
+      "firstPreeditMs": 14.929179999999974,
+      "firstConversionMs": 39.48098100000004,
+      "nextConversionMs": 4.186317000000031
+    },
+    {
+      "firstPreeditMs": 15.030816000000016,
+      "firstConversionMs": 38.407696999999985,
+      "nextConversionMs": 4.0516529999999875
+    },
+    {
+      "firstPreeditMs": 13.988903999999991,
+      "firstConversionMs": 35.897362000000044,
+      "nextConversionMs": 4.424529000000007
+    },
+    {
+      "firstPreeditMs": 13.834407999999996,
+      "firstConversionMs": 40.989733,
+      "nextConversionMs": 4.42929700000002
+    },
+    {
+      "firstPreeditMs": 17.620347000000038,
+      "firstConversionMs": 42.49274700000001,
+      "nextConversionMs": 6.40333099999998
+    },
+    {
+      "firstPreeditMs": 16.180985000000078,
+      "firstConversionMs": 52.60728000000006,
+      "nextConversionMs": 7.090427000000091
+    },
+    {
+      "firstPreeditMs": 21.62707499999999,
+      "firstConversionMs": 50.60912600000006,
+      "nextConversionMs": 5.410483999999997
+    },
+    {
+      "firstPreeditMs": 14.18436100000008,
+      "firstConversionMs": 44.19537600000001,
+      "nextConversionMs": 4.765341999999919
+    },
+    {
+      "firstPreeditMs": 16.536260999999968,
+      "firstConversionMs": 39.87944100000004,
+      "nextConversionMs": 6.9890360000000555
+    },
+    {
+      "firstPreeditMs": 18.199327999999923,
+      "firstConversionMs": 45.390634999999975,
+      "nextConversionMs": 6.3651479999999765
+    },
+    {
+      "firstPreeditMs": 14.172476999999958,
+      "firstConversionMs": 40.24624399999993,
+      "nextConversionMs": 5.496266999999989
+    },
+    {
+      "firstPreeditMs": 13.794781000000057,
+      "firstConversionMs": 40.728288999999904,
+      "nextConversionMs": 4.167115999999851
+    },
+    {
+      "firstPreeditMs": 12.495771999999988,
+      "firstConversionMs": 42.57331599999998,
+      "nextConversionMs": 4.5259269999999105
+    },
+    {
+      "firstPreeditMs": 12.03963500000009,
+      "firstConversionMs": 35.64066600000001,
+      "nextConversionMs": 6.288529000000153
+    },
+    {
+      "firstPreeditMs": 14.471583999999893,
+      "firstConversionMs": 37.46692099999996,
+      "nextConversionMs": 4.80404099999987
+    },
+    {
+      "firstPreeditMs": 15.227220999999872,
+      "firstConversionMs": 43.16136000000006,
+      "nextConversionMs": 6.3244660000000295
+    },
+    {
+      "firstPreeditMs": 15.935609999999997,
+      "firstConversionMs": 35.637383,
+      "nextConversionMs": 4.144616999999926
+    }
+  ],
+  "summary": {
+    "firstPreeditMs": {
+      "median": 15.073890000000006,
+      "p95": 18.199327999999923
+    },
+    "firstConversionMs": {
+      "median": 41.741240000000005,
+      "p95": 52.60728000000006
+    },
+    "nextConversionMs": {
+      "median": 4.868510999999927,
+      "p95": 6.9890360000000555
+    }
+  }
+}

@@ -233,7 +233,7 @@ clipboard_get/set / now() / request_frame()
 | アプリと生成 UI | WIT パッケージの読み込み、Worker の応答期限、能力ごとの許可を実装。組み込みアプリ間では Terminal が Calendar に予定追加を依頼できる。ブラウザでは UI テンプレートの適用・検査・再利用を試せる。[プラットフォーム](./PLATFORM.md) · [テンプレートの検証](./VERISS.md) |
 | アクセシビリティと文字入力 | ブラウザは ARIA、Linux は AT-SPI で意味ツリーを公開する。Notes は矢印・ドラッグによる選択範囲を日本語で置換できる。ネイティブ版は OS の IME または azooKey の実辞書で入力する。[入力プロトコル](./PROTOCOL.md) · [実機確認項目](./human_checks.md) |
 
-単体 156 件に加えて、Linux のヘッドレス・X11・AT-SPI と、macOS の SDL3 / Metal の窓を CI で検証している。アプリ内 IME は macOS と Linux で「日本語」の確定を確認した。システムの日本語 IME、Orca / VoiceOver の実機試験は H14 で追う。[試作の検証結果](./proto-canvas/README.md#結果) · [H14](./human_checks.md#h14-ネイティブのホストを実機で使う)
+単体 156 件に加えて、Linux のヘッドレス・X11・AT-SPI と、macOS の SDL3 / Metal の窓を CI で検証している。アプリ内 IME は macOS と Linux で「日本語」の確定を確認した。Linux のシステム IME は IBus / Mozc で検証した。Mac 標準の日本語入力と Orca / VoiceOver の実機試験は H14 で追う。[試作の検証結果](./proto-canvas/README.md#結果) · [H14](./human_checks.md#h14-ネイティブのホストを実機で使う)
 
 ### 次の開発順
 

@@ -76,7 +76,7 @@ jobs:
         run: |
           npm install --global pnpm@10.4.1
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends fonts-ipaexfont-gothic xvfb xdotool imagemagick mesa-vulkan-drivers libvulkan-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxkbcommon-dev libxss-dev libxtst-dev ninja-build
+          sudo apt-get install -y --no-install-recommends fonts-ipaexfont-gothic xvfb xdotool imagemagick mesa-vulkan-drivers libvulkan-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxkbcommon-dev libxss-dev libxtst-dev ninja-build ibus-mozc ibus x11-utils libibus-1.0-dev
           bash .github/scripts/install-odin.sh
           sudo apt-get install -y --no-install-recommends at-spi2-core python3-pyatspi dbus-x11
           echo "VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)" >> "$GITHUB_ENV"
@@ -96,3 +96,4 @@ jobs:
           pnpm e2e:native-a11y
           pnpm e2e:native-window
           pnpm e2e:native-window --azookey
+          pnpm e2e:native-window --mozc

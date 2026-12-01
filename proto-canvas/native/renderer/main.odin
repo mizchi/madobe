@@ -464,6 +464,8 @@ main :: proc() {
 	}
 
 	if !headless {
+		// The shell draws preedit text. Let the OS IME draw its candidate list.
+		_ = sdl.SetHint(sdl.HINT_IME_IMPLEMENTED_UI, "composition")
 		if !sdl.Init({.VIDEO}) {
 			emit(fmt.tprintf(`{{"t":"error","message":%s}}`, json_str(fmt.tprintf("SDL を始められない: %s", sdl.GetError()))))
 			return
