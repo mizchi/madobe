@@ -50,7 +50,7 @@ RUNS=8 npm run bench -- "$BEFORE_URL" "$AFTER_URL"
 | VM の起動と入出力 | Odin/Wasm が Linux の起動引数、読み取り専用 initramfs、WASI の時計待ちと virtio-vsock の接続・転送・クレジット・切断を処理。ブラウザの Worker が WebAssembly JSPI、タイマー、乱数、メモリ間コピーを担当する。 |
 | プロセスと端末 | Madobe の kwtty クライアントが `exec` と `spawn`、stdin/stdout/stderr、PTY サイズ、シグナル、終了状態を扱う。ゲスト内では Odin で書いた静的 AArch64 ELF が fork/exec、Linux パイプ・PTY、シグナル、子の回収を担当する。このデモのゲストアカウントは root。 |
 | CPU、OS、アプリ | 共通の Wasm 版 Linux カーネルと kwemu の AArch64 実行器を使う。kwemu が生成したホットブロックの範囲と寿命を Odin 側で管理し、Worker で Wasm 関数として登録・解放する。`jit=0` でインタープリターに切り替えられる。Wayland の wland、foot、Alpine の ELF と initramfs は両ホストで共通。 |
-| VM の構成 | 1 CPU、タイルの設定は RAM 96 MiB、起動ごとに新しい rootfs。永続ディスク、外向き NIC、スナップショット、SMP は今後の対象。 |
+| VM の構成 | 1 CPU、タイルの設定は RAM 96 MiB、起動ごとに新しい rootfs。名前付き ext4 ディスクを任意で接続できる。外向き NIC、スナップショット、SMP は今後の対象。 |
 
 ゲスト内のサービスも独立して選べる。`runtime=odin` は Odin ゲストを、`runtime=unkernel` は kwbox を既定とし、`agent=odin` または `agent=kwbox` で組み替えられる。Odin ゲストを選ぶと約 8.5 KB の圧縮 initramfs 層を追加する。[ゲスト内の実装](./odin-guest) · [クロスビルド](./build-guest-agent.py)
 
@@ -63,6 +63,14 @@ Odin ホストと JIT を固定し、ゲスト内のサービスだけを切り�
 Odin のホスト JIT はゲストの同じ 2 MiB の SHA-256 計算で、インタープリターと同じダイジェストを返した。手元の単独試行は JIT あり 122 ms と 111 ms、なし 856 ms。対話端末は別に 8 組交互に比べた。初回のシェル準備は 2,113 → 2,229 ms、2,000 行の描画は 917 → 856 ms。再起動時の描画は 516 → 986 ms で、JIT の有効化だけでタイルの描画が速くなるという結果は得られなかった。[8 組の記録](./benchmarks/2026-12-02-odin-jit.json) · [JIT の寿命管理](./odin-runtime/jit.odin)
 
 Odin ホストでは Linux の `sched_yield` を Worker のメッセージキューに返し、4 ms 未満の時計待ちには `Atomics.waitAsync` が使えるときに使う。旧版のタイマーと 10 組交互に測ると、クリックからシェルまでの中央値は初回 1,044 → 976 ms、再起動 802 → 710 ms で、ともに 9 組で短縮した。2,000 行の描画は初回 274 → 299 ms、再起動 314 → 285 ms だった。[各回の起動・入力・描画](./benchmarks/2026-12-02-odin-worker.json)
+
+## 両ホストで同じデータディスクを使う
+
+デスクトップ URL に `disk=work` を加えると、Linux ターミナルの `/data` に ext4 ボリュームが現れる。`echo hello > /data/message` を実行し、タイルを閉じる。次に同じブラウザ・同じオリジン・同じディスク名で起動すると、ホストを切り替えても `cat /data/message` で読める。`/tmp` は起動ごとに空になる。[Odin でディスクを開く](https://mizchi.github.io/madobe/?runtime=odin&disk=work) · [unkernel で同じディスクを開く](https://mizchi.github.io/madobe/?runtime=unkernel&disk=work)
+
+Odin のブロックデバイスは Linux の読み書き、flush、discard、write-zeroes と完了割り込みを扱う。ブラウザでは両ホストが同じ IndexedDB の 4 KiB ブロックとメタデータ形式を使う。空の ext4 は上流のテンプレートから作り、論理容量は 4 GiB、取得量は 17,542 B。変更したブロックをトランザクションで保存し、同じディスクはブラウザの Web Lock で 1 台の VM が開く。名前を指定したときにだけディスクを取得する。[Odin の転送処理](./odin-runtime/block.odin) · [ストレージ実装](./odin-runtime/disk.mjs)
+
+E2E は Odin → unkernel → Odin と毎回 VM を作り直す。311,297 B のファイルの SHA-256、権限 0640、日本語の追記、二重オープンを確認する。2 回目は `sync` の直後にマウントした状態で VM を停止し、3 回目で再マウントして読む。[相互運用テスト](./disk-smoke.mjs)
 
 ## kido.sh で何が動いているか
 

@@ -12,7 +12,7 @@ self.onmessage = ({ data }) => {
 function failed(error) {
   postMessage({ type: "error", message: error?.stack || String(error) });
 }
-async function boot({ kernel, archive, cmdline, memoryMiB, jit }) {
+async function boot({ kernel, archive, cmdline, memoryMiB, jit, disks }) {
   const pages = memoryMiB * 16;
   const memory = new WebAssembly.Memory({ initial: pages, maximum: pages });
   const bytes = new Uint8Array(memory.buffer);
@@ -79,7 +79,22 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit }) {
       streams.delete(id);
     } else if (event === 6) queueMicrotask(() => flush(id));
   }
+  const disk = disks?.length
+    ? await (
+        await import("./disk.mjs")
+      ).openDisk(disks[0], bytes, (req, status) => hostCore.block_complete(req, status))
+    : null;
+  const absent = () => {
+    throw new Error("No Linux block device mounted");
+  };
   const hostImports = {
+    block_store: {
+      ...(disk?.imports ?? { disk_begin: absent, disk_piece: absent, disk_submit: absent }),
+      raise_disk_irq() {
+        view.setUint32(irq, view.getUint32(irq, true) | (1 << 3), true);
+        wake?.();
+      },
+    },
     jit_engine: engine.imports,
     guest: {
       get_u8: (p) => view.getUint8(p),
@@ -109,6 +124,7 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit }) {
   );
   const wasi = (hostCore = host.exports);
   hostBytes = new Uint8Array(wasi.memory.buffer);
+  wasi.block_configure(BigInt(disk?.size ?? 0), bytes.length);
   const encodedCommand = new TextEncoder().encode(cmdline);
   if (wasi.boot_configure(encodedCommand.length, archive.length))
     throw new Error("Kernel command line is too long");
@@ -134,12 +150,15 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit }) {
   const channel = new MessageChannel();
   const yields = [];
   channel.port1.onmessage = () => yields.shift()?.(0);
-  const yieldTask = () => new Promise(resolve => {
-    yields.push(resolve);
-    channel.port2.postMessage(0);
-  });
-  const clockWord = typeof SharedArrayBuffer === "function" && typeof Atomics.waitAsync === "function"
-    ? new Int32Array(new SharedArrayBuffer(4)) : null;
+  const yieldTask = () =>
+    new Promise((resolve) => {
+      yields.push(resolve);
+      channel.port2.postMessage(0);
+    });
+  const clockWord =
+    typeof SharedArrayBuffer === "function" && typeof Atomics.waitAsync === "function"
+      ? new Int32Array(new SharedArrayBuffer(4))
+      : null;
   const poll = (input, output, count, amount) => {
     if (!count) return 28;
     const start = ns(),
@@ -247,7 +266,9 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit }) {
     wasm_driver_shm_init: () => -19,
     wasm_driver_bt_init: () => -19,
     wasm_driver_usb_init: () => -19,
-    wasm_driver_block_info: () => -19,
+    wasm_driver_block_info: (dev, ptr) => wasi.block_info(dev, BigInt(ptr)),
+    wasm_driver_block_submit: (ptr) => wasi.block_submit(BigInt(ptr)),
+    wasm_driver_block_reap: wasi.block_reap,
     wasm_driver_net_init: () => -19n,
   };
   // Nonexistent devices have no working data path. Fail clearly if a new kernel calls one.

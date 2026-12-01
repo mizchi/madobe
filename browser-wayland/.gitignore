@@ -7,5 +7,4 @@ kernel-asset.js
 *.cpio.gz
 http-gzip/
 /odin-runtime/host.wasm
-
-odin-guest/agent.cpio.gz
+guest-data.kwsparse.gz

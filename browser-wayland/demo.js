@@ -1,4 +1,5 @@
 import kernelURL from "./kernel-asset.js";
+import { openGuestDisk } from "./guest-disk.js";
 import { guestBootImage } from "./guest-agent.js";
 import { createStreamLink, createWland, ROLE_TOPLEVEL } from "./node_modules/wland/dist/client.mjs";
 
@@ -7,6 +8,7 @@ const log = document.querySelector("#log");
 const params = new URLSearchParams(location.search);
 const runtime = params.get("runtime") ?? "unkernel";
 status.dataset.runtime = runtime;
+const diskName = params.get("disk");
 const agent = params.get("agent") ?? (runtime === "odin" ? "odin" : "kwbox");
 status.dataset.agent = agent;
 const app = params.get("app") === "foot" ? "foot" : "wev";
@@ -58,12 +60,13 @@ async function boot({ createKernel, loadKernelModule }) {
   const start = performance.now();
   let kernelStart;
   const initrd = app === "foot" ? "foot.cpio.gz" : "guest.cpio.gz";
-  const [kernel, image] = await Promise.all([
+  const [kernel, image, volume] = await Promise.all([
     kernelForLaunch(loadKernelModule),
     guestBootImage(new URL(initrd, import.meta.url), agent, lifetime.signal),
+    openGuestDisk(diskName, import.meta.url, lifetime.signal),
   ]);
   vm = await createKernel({
-    kernel, ...image,
+    kernel, ...image, disks:volume.disks,
     worker: true, cpus: 1, jit: params.get("jit") !== "0", memoryMiB: 96, memoryFallbackMiB: [], signal: lifetime.signal,
     onProgress(event) {
       if (event.stage === "download" && event.what === "initrd" && event.done) {
@@ -135,7 +138,7 @@ async function main() {
         status.dataset.memoryMiB = String(vm.memoryMiB);
         timing("client", "Wayland 接続からアプリの初回描画まで", connected);
         status.dataset.firstFrameMs = String(timing("firstFrame", "ページ開始 → 初回描画"));
-        status.textContent = identity + " · Wayland 接続済み";
+        status.textContent = identity + " · Wayland 接続済み" + (diskName ? " · /data: " + diskName : "");
       }
       if (shellReady && status.dataset.ready && !status.dataset.shell) {
         status.dataset.shell = "true";
@@ -153,6 +156,7 @@ async function main() {
   [identity] = await Promise.all([readIdentity(bootTimes), viewing]);
   launched = performance.now();
   const container = await vm.spawn("/bin/sh", ["-ec", `
+    ${diskName !== null ? "mkdir -p /opt/wayland/data && mount -t ext4 -o sync /dev/wda /opt/wayland/data" : ""}
     cp /bin/busybox /opt/wayland/bin/
     echo "guest pidns=$(readlink /proc/self/ns/pid) mntns=$(readlink /proc/self/ns/mnt)"
     exec /bin/unshare -mupif /bin/chroot /opt/wayland /bin/busybox sh /init "$1"

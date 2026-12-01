@@ -19,7 +19,7 @@ def split_kernel(bundle):
     """Keep Wasm code and metadata verbatim. The demo supplies its own initrd and uses one CPU and no disk."""
     kernel = bytearray(bundle[:8])
     offset = 8
-    base = None
+    base = disk = None
     while offset < len(bundle):
         start = offset
         section = bundle[offset]
@@ -32,12 +32,17 @@ def split_kernel(bundle):
             if label == b"unkernel.initrd":
                 base = bundle[payload:offset]
                 continue
-            if label in (b"unkernel.datadisk", b"unkernel.kernel.smp.kwpatch"):
+            if label == b"unkernel.datadisk":
+                disk = bundle[payload:offset]
+                continue
+            if label == b"unkernel.kernel.smp.kwpatch":
                 continue
         kernel.extend(bundle[start:offset])
     if not base or not base.startswith(b"070701"):
         raise ValueError("Expected the pinned unkernel bundle to contain a newc base initramfs")
-    return kernel, base
+    if not disk or not disk.startswith(b"\x1f\x8b"):
+        raise ValueError("Missing compressed data disk template")
+    return kernel, base, disk
 
 
 def newc(files, empty_dirs=()):

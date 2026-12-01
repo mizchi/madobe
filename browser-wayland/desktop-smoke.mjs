@@ -99,6 +99,10 @@ try {
   await context.setOffline(true);
   await command("echo alive > /tmp/probe; " + grid);
   const first = await waitTitle("Linux:");
+  if (url.searchParams.has("disk")) {
+    await command('echo persisted > /data/madobe-e2e && sync && printf "\\033]2;volume-written\\007"');
+    await waitTitle("volume-written");
+  }
   assert.match(first, /^Linux:\d+ \d+$/);
   await typeCommand('printf "\\033]2;typed-%s\\007" ');
   await page.keyboard.press("Control+Shift+KeyU");
@@ -132,6 +136,10 @@ try {
   await waitShell();
   await command('test ! -e /tmp/probe && ip link show lo | grep -qi up && printf "\\033]2;fresh\\007"');
   await waitTitle("fresh");
+  if (url.searchParams.has("disk")) {
+    await command('cat /data/madobe-e2e | grep -qx persisted && printf "\\033]2;volume-persisted\\007"');
+    await waitTitle("volume-persisted");
+  }
   await command("exit");
   await linux.locator("#restart").waitFor({ state: "visible" });
   assert.equal(await linux.locator("#status").textContent(), "終了しました。");

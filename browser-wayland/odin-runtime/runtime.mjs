@@ -17,12 +17,14 @@ export async function createKernel({
   memoryMiB = 96,
   cpus = 1,
   jit = true,
+  disks = [],
   signal,
   onProgress = () => {},
   onConsole,
 }) {
   if (typeof WebAssembly.Suspending !== "function")
     throw new Error("This browser needs WebAssembly JSPI to run Linux");
+  if (disks.length > 1) throw new RangeError("The Odin host supports one data disk");
   if (cpus !== 1) throw new RangeError("The Odin browser host supports one CPU");
   if (!Number.isInteger(memoryMiB) || memoryMiB < 1 || memoryMiB > 2047)
     throw new RangeError("Invalid wasm32 guest memory size");
@@ -111,7 +113,9 @@ export async function createKernel({
           break;
       }
     };
-    worker.postMessage({ type: "boot", kernel: module, archive, cmdline, memoryMiB, jit }, [archive.buffer]);
+    worker.postMessage({ type: "boot", kernel: module, archive, cmdline, memoryMiB, jit, disks }, [
+      archive.buffer,
+    ]);
     await started.promise;
     const vsock = {
       async connect(port, signal) {

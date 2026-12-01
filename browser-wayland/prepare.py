@@ -86,7 +86,8 @@ printf '\\033]2;Linux shell\\007'
 
 if __name__ == "__main__":
     os.chdir(Path(__file__).resolve().parent)
-    kernel, base = split_kernel(Path("node_modules/unkernel/dist/unkernel.wasm").read_bytes())
+    kernel, base, disk = split_kernel(Path("node_modules/unkernel/dist/unkernel.wasm").read_bytes())
+    Path("guest-data.kwsparse.gz").write_bytes(disk)
     common = base + bytes(-len(base) % 4) + newc(common_files(), ("bin", "dev", "proc", "run", "tmp"))
     foot = newc(foot_files())
     compressed = gzip.compress(kernel, mtime=0)
