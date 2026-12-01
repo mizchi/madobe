@@ -56,29 +56,60 @@ async function kernelForLaunch(loadKernelModule) {
   return module;
 }
 
-async function boot({ createKernel, loadKernelModule }) {
+async function readCheckpoint(initrd) {
+  const cache = window.frameElement?.madobeKernelCache;
+  if (params.get("boot") !== "checkpoint" || diskName !== null || !cache) return;
+  const response = await fetch(new URL("boot-revisions.json",import.meta.url),{cache:"no-cache",signal:lifetime.signal});
+  if (!response.ok) return;
+  const versions = await response.json();
+  const inputs = ["guest-kernel.wasm.gz",initrd];
+  if (agent === "odin") inputs.push("odin-guest/agent.cpio.gz");
+  if (inputs.some(name => !versions[name])) return;
+  const key = [runtime,agent,params.get("jit") !== "0",...inputs.map(name => versions[name])].join("/");
+  const bytes = cache.readCheckpoint(key);
+  return {cache,key,bytes:bytes && new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength)};
+}
+
+async function boot(provider) {
   const start = performance.now();
   let kernelStart;
   const initrd = app === "foot" ? "foot.cpio.gz" : "guest.cpio.gz";
-  const [kernel, image, volume] = await Promise.all([
-    kernelForLaunch(loadKernelModule),
-    guestBootImage(new URL(initrd, import.meta.url), agent, lifetime.signal),
-    openGuestDisk(diskName, import.meta.url, lifetime.signal),
+  const checkpointEnabled = params.get("boot") === "checkpoint" && params.has("tile") && diskName === null;
+  const loading = checkpointEnabled ? readCheckpoint(initrd).catch(() => {
+    lifetime.signal.throwIfAborted();
+    return undefined;
+  }) : undefined;
+  const image = () => guestBootImage(new URL(initrd, import.meta.url), agent, lifetime.signal);
+  const [kernel, checkpoint, volume, initialImage] = await Promise.all([
+    kernelForLaunch(provider.loadKernelModule), loading,
+    openGuestDisk(diskName, import.meta.url, lifetime.signal), checkpointEnabled ? undefined : image(),
   ]);
-  vm = await createKernel({
-    kernel, ...image, disks:volume.disks,
-    worker: true, cpus: 1, jit: params.get("jit") !== "0", memoryMiB: 96, memoryFallbackMiB: [], signal: lifetime.signal,
+  const options = {
+    kernel, disks:volume.disks, worker:true, cpus:1, jit:params.get("jit") !== "0", memoryMiB:96,
+    memoryFallbackMiB:[], signal:lifetime.signal,
     onProgress(event) {
-      if (event.stage === "download" && event.what === "initrd" && event.done) {
+      if (event.stage === "download" && event.what === "initrd" && event.done)
         timing("assets", "VM 作成 → initramfs 受信完了", start);
-      }
       if (event.stage === "start") {
         kernelStart = performance.now();
         timing("load", "VM 作成 → カーネル開始", start);
       }
     },
-  });
-  return { start, kernelStart };
+  };
+  if (checkpoint?.bytes) {
+    try {
+      const restore = runtime === "odin" ? checkpoint.bytes : provider.decodeSnapshot(checkpoint.bytes);
+      vm = await provider.createKernel({...options,restore});
+      status.dataset.checkpoint = "hit";
+      timing("restore","起動チェックポイントの復元",start);
+      return {start,kernelStart};
+    } catch(error) {
+      lifetime.signal.throwIfAborted();
+      append("起動チェックポイントを再作成します　" + error + "\n");
+    }
+  }
+  vm = await provider.createKernel({...options,...(initialImage ?? await image())});
+  return {start,kernelStart,checkpoint};
 }
 
 async function readIdentity({ start, kernelStart }) {
@@ -154,6 +185,23 @@ async function main() {
     timing("viewer", "Wayland ビューアの準備", startViewer);
   });
   [identity] = await Promise.all([readIdentity(bootTimes), viewing]);
+  if (bootTimes.checkpoint) {
+    const {cache,key} = bootTimes.checkpoint;
+    const captureStart = performance.now();
+    try {
+      const bytes = runtime === "odin"
+        ? await vm.snapshot({format:"bytes"})
+        : provider.encodeSnapshot(await vm.snapshot());
+      lifetime.signal.throwIfAborted();
+      status.dataset.checkpointBytes = String(bytes.length);
+      cache.writeCheckpoint(key,bytes);
+      status.dataset.checkpoint = "stored";
+      timing("checkpoint","起動チェックポイントの保存",captureStart);
+    } catch(error) {
+      lifetime.signal.throwIfAborted();
+      append("起動チェックポイントを作成できませんでした　" + error + "\n");
+    }
+  }
   launched = performance.now();
   const container = await vm.spawn("/bin/sh", ["-ec", `
     ${diskName !== null ? "mkdir -p /opt/wayland/data && mount -t ext4 -o sync /dev/wda /opt/wayland/data" : ""}

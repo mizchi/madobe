@@ -18,6 +18,7 @@ try {
   const runtime = url.searchParams.get("runtime") ?? "unkernel";
   const runtimePaths = new Set();
   const agent = url.searchParams.get("agent") ?? (runtime === "odin" ? "odin" : "kwbox");
+  const checkpoint = url.searchParams.get("boot") === "checkpoint" && !url.searchParams.has("disk");
   const guestPath = new URL("linux/", url).pathname;
   page.on("pageerror", error => errors.push(String(error)));
   context.on("request", req => {
@@ -81,6 +82,9 @@ try {
   assert.equal(odinLoaded, runtime === "odin", "The independent host must load its Odin Wasm module");
   const kernelRequests = () => archives.filter(name => name === "guest-kernel.wasm.gz").length;
   const firstKernelRequests = kernelRequests();
+  const rootfsRequests = () => archives.filter(name => name === "foot.cpio.gz").length;
+  const initialRootfsRequests = rootfsRequests();
+  if (checkpoint) assert.equal(await linux.locator("#status").getAttribute("data-checkpoint"),"stored");
   assert.equal(await linux.locator("#status").getAttribute("data-kernel-cache"), "miss");
   const frame = page.frames().find(f => f.parentFrame() && f.url().includes("app=foot"));
   assert.ok(frame);
@@ -134,6 +138,10 @@ try {
   await context.setOffline(false);
   await launch.click();
   await waitShell();
+  if (checkpoint) {
+    assert.equal(await linux.locator("#status").getAttribute("data-checkpoint"),"hit");
+    assert.equal(rootfsRequests(),initialRootfsRequests);
+  }
   await command('test ! -e /tmp/probe && ip link show lo | grep -qi up && printf "\\033]2;fresh\\007"');
   await waitTitle("fresh");
   if (url.searchParams.has("disk")) {
@@ -145,7 +153,7 @@ try {
   assert.equal(await linux.locator("#status").textContent(), "終了しました。");
   await page.locator('[data-close-win="linux"]').click();
   await iframe.waitFor({ state: "detached" });
-  const loading = context.waitForEvent("request", { predicate: req => req.url().endsWith("/foot.cpio.gz") });
+  const loading = context.waitForEvent("request", { predicate: req => new URL(req.url()).pathname.endsWith(checkpoint ? "/boot-revisions.json" : "/foot.cpio.gz") });
   await launch.click();
   await loading;
   await page.locator('[data-close-win="linux"]').click();

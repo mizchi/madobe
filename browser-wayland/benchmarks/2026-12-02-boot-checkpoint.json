@@ -1,0 +1,302 @@
+{
+  "environment": "Ryzen 7 7700, WSL2, Chromium 153.0.8010.12, SwiftShader, 1600 x 920, localhost static Pages build. Odin host + Odin guest captured before guest account support; other tests ran concurrently. Cold uses a fresh browser, warm reopens the tile.",
+  "order": "AB/BA",
+  "runs": [
+    {
+      "run": 1,
+      "normal": {
+        "cold": {
+          "launchToShell": 1373,
+          "kernel": 533,
+          "bootToUname": 307,
+          "enterToReply": 96,
+          "output2000Drawn": 496
+        },
+        "warm": {
+          "launchToShell": 888,
+          "kernel": 218,
+          "bootToUname": 117,
+          "enterToReply": 100,
+          "output2000Drawn": 444
+        }
+      },
+      "checkpoint": {
+        "cold": {
+          "launchToShell": 2785,
+          "kernel": 783,
+          "bootToUname": 363,
+          "checkpoint": 100,
+          "enterToReply": 351,
+          "output2000Drawn": 2395
+        },
+        "warm": {
+          "launchToShell": 3440,
+          "kernel": 436,
+          "bootToUname": 73,
+          "restore": 362,
+          "enterToReply": 247,
+          "output2000Drawn": 1638
+        }
+      }
+    },
+    {
+      "run": 2,
+      "normal": {
+        "cold": {
+          "launchToShell": 2089,
+          "kernel": 672,
+          "bootToUname": 349,
+          "enterToReply": 137,
+          "output2000Drawn": 720
+        },
+        "warm": {
+          "launchToShell": 1225,
+          "kernel": 320,
+          "bootToUname": 163,
+          "enterToReply": 132,
+          "output2000Drawn": 776
+        }
+      },
+      "checkpoint": {
+        "cold": {
+          "launchToShell": 5016,
+          "kernel": 1479,
+          "bootToUname": 748,
+          "checkpoint": 340,
+          "enterToReply": 394,
+          "output2000Drawn": 1353
+        },
+        "warm": {
+          "launchToShell": 2376,
+          "kernel": 360,
+          "bootToUname": 49,
+          "restore": 311,
+          "enterToReply": 398,
+          "output2000Drawn": 802
+        }
+      }
+    },
+    {
+      "run": 3,
+      "normal": {
+        "cold": {
+          "launchToShell": 3365,
+          "kernel": 2261,
+          "bootToUname": 308,
+          "enterToReply": 120,
+          "output2000Drawn": 684
+        },
+        "warm": {
+          "launchToShell": 1123,
+          "kernel": 293,
+          "bootToUname": 118,
+          "enterToReply": 150,
+          "output2000Drawn": 543
+        }
+      },
+      "checkpoint": {
+        "cold": {
+          "launchToShell": 1341,
+          "kernel": 504,
+          "bootToUname": 244,
+          "checkpoint": 71,
+          "enterToReply": 116,
+          "output2000Drawn": 553
+        },
+        "warm": {
+          "launchToShell": 943,
+          "kernel": 114,
+          "bootToUname": 15,
+          "restore": 99,
+          "enterToReply": 152,
+          "output2000Drawn": 505
+        }
+      }
+    },
+    {
+      "run": 4,
+      "normal": {
+        "cold": {
+          "launchToShell": 1420,
+          "kernel": 541,
+          "bootToUname": 310,
+          "enterToReply": 184,
+          "output2000Drawn": 420
+        },
+        "warm": {
+          "launchToShell": 1030,
+          "kernel": 236,
+          "bootToUname": 111,
+          "enterToReply": 173,
+          "output2000Drawn": 540
+        }
+      },
+      "checkpoint": {
+        "cold": {
+          "launchToShell": 1502,
+          "kernel": 539,
+          "bootToUname": 276,
+          "checkpoint": 100,
+          "enterToReply": 187,
+          "output2000Drawn": 597
+        },
+        "warm": {
+          "launchToShell": 927,
+          "kernel": 112,
+          "bootToUname": 18,
+          "restore": 94,
+          "enterToReply": 145,
+          "output2000Drawn": 487
+        }
+      }
+    },
+    {
+      "run": 5,
+      "normal": {
+        "cold": {
+          "launchToShell": 1606,
+          "kernel": 540,
+          "bootToUname": 254,
+          "enterToReply": 91,
+          "output2000Drawn": 444
+        },
+        "warm": {
+          "launchToShell": 1067,
+          "kernel": 255,
+          "bootToUname": 128,
+          "enterToReply": 181,
+          "output2000Drawn": 620
+        }
+      },
+      "checkpoint": {
+        "cold": {
+          "launchToShell": 1488,
+          "kernel": 627,
+          "bootToUname": 309,
+          "checkpoint": 85,
+          "enterToReply": 95,
+          "output2000Drawn": 403
+        },
+        "warm": {
+          "launchToShell": 856,
+          "kernel": 110,
+          "bootToUname": 21,
+          "restore": 89,
+          "enterToReply": 102,
+          "output2000Drawn": 376
+        }
+      }
+    },
+    {
+      "run": 6,
+      "normal": {
+        "cold": {
+          "launchToShell": 1467,
+          "kernel": 531,
+          "bootToUname": 257,
+          "enterToReply": 142,
+          "output2000Drawn": 423
+        },
+        "warm": {
+          "launchToShell": 912,
+          "kernel": 215,
+          "bootToUname": 113,
+          "enterToReply": 282,
+          "output2000Drawn": 415
+        }
+      },
+      "checkpoint": {
+        "cold": {
+          "launchToShell": 1311,
+          "kernel": 490,
+          "bootToUname": 286,
+          "checkpoint": 85,
+          "enterToReply": 72,
+          "output2000Drawn": 460
+        },
+        "warm": {
+          "launchToShell": 851,
+          "kernel": 103,
+          "bootToUname": 20,
+          "restore": 83,
+          "enterToReply": 125,
+          "output2000Drawn": 428
+        }
+      }
+    },
+    {
+      "run": 7,
+      "normal": {
+        "cold": {
+          "launchToShell": 1284,
+          "kernel": 460,
+          "bootToUname": 243,
+          "enterToReply": 116,
+          "output2000Drawn": 464
+        },
+        "warm": {
+          "launchToShell": 1104,
+          "kernel": 442,
+          "bootToUname": 105,
+          "enterToReply": 110,
+          "output2000Drawn": 437
+        }
+      },
+      "checkpoint": {
+        "cold": {
+          "launchToShell": 1233,
+          "kernel": 448,
+          "bootToUname": 248,
+          "checkpoint": 90,
+          "enterToReply": 64,
+          "output2000Drawn": 297
+        },
+        "warm": {
+          "launchToShell": 711,
+          "kernel": 87,
+          "bootToUname": 14,
+          "restore": 73,
+          "enterToReply": 130,
+          "output2000Drawn": 461
+        }
+      }
+    },
+    {
+      "run": 8,
+      "normal": {
+        "cold": {
+          "launchToShell": 1046,
+          "kernel": 354,
+          "bootToUname": 203,
+          "enterToReply": 97,
+          "output2000Drawn": 517
+        },
+        "warm": {
+          "launchToShell": 1248,
+          "kernel": 271,
+          "bootToUname": 123,
+          "enterToReply": 102,
+          "output2000Drawn": 627
+        }
+      },
+      "checkpoint": {
+        "cold": {
+          "launchToShell": 1329,
+          "kernel": 499,
+          "bootToUname": 268,
+          "checkpoint": 85,
+          "enterToReply": 87,
+          "output2000Drawn": 786
+        },
+        "warm": {
+          "launchToShell": 765,
+          "kernel": 90,
+          "bootToUname": 19,
+          "restore": 71,
+          "enterToReply": 90,
+          "output2000Drawn": 304
+        }
+      }
+    }
+  ]
+}

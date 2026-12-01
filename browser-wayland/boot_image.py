@@ -1,6 +1,8 @@
 """Build a single-CPU kernel and Linux newc initramfs layers from the pinned SDK."""
+import hashlib
+import json
 import stat
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
 
 def read_uleb(data, offset):
@@ -73,3 +75,11 @@ def newc(files, empty_dirs=()):
         entry(path, stat.S_IFREG | 0o755, data)
     entry("TRAILER!!!", 0)
     return image
+
+def write_boot_revisions(directory):
+    """Identify the exact inputs to a diskless, pre-interaction VM checkpoint."""
+    root = Path(directory)
+    names = ("guest-kernel.wasm.gz", "guest.cpio.gz", "foot.cpio.gz", "odin-guest/agent.cpio.gz")
+    revisions = {name: hashlib.sha256((root / name).read_bytes()).hexdigest()
+                 for name in names if (root / name).is_file()}
+    (root / "boot-revisions.json").write_text(json.dumps(revisions) + "\n")

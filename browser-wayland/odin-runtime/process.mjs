@@ -33,7 +33,7 @@ function terminalSize(cols, rows, xpixel = 0, ypixel = 0) {
   return size;
 }
 
-function openRequest(file, args, pipes, options) {
+function openRequest(file, args, pipes, options, sessionId, attach) {
   const head = new Uint8Array(10);
   const view = new DataView(head.buffer);
   view.setUint16(0, 1, true);
@@ -41,8 +41,8 @@ function openRequest(file, args, pipes, options) {
     head.set(terminalSize(options.cols ?? 80, options.rows ?? 24, options.xpixel, options.ypixel), 2);
   const parts = [head];
   function option(tag, value) {
-    if (value.includes("\0")) throw new TypeError("NUL in process argument");
-    const bytes = utf8.encode(value);
+    if (typeof value === "string" && value.includes("\0")) throw new TypeError("NUL in process argument");
+    const bytes = typeof value === "string" ? utf8.encode(value) : value;
     if (bytes.length > 65535) throw new RangeError("kwtty option is too large");
     parts.push(Uint8Array.of(tag, bytes.length & 255, bytes.length >> 8), bytes);
   }
@@ -71,6 +71,23 @@ function openRequest(file, args, pipes, options) {
     options.user === undefined || options.user === 0 || options.user === "root" ? 7 : 0x87,
     String(options.user ?? ""),
   );
+  if (sessionId !== undefined) {
+    if (pipes || typeof sessionId !== "string" || !/^[A-Za-z0-9._-]{1,64}$/.test(sessionId))
+      throw new RangeError("Invalid detachable terminal session");
+    if (attach) {
+      option(0x89, sessionId);
+      if (options.replay !== false) option(10, "");
+    } else {
+      const wait = options.detachTimeout ?? 0;
+      if (!Number.isInteger(wait) || wait < 0 || wait > 0xffffffff)
+        throw new RangeError("Invalid detach timeout");
+      const id = utf8.encode(sessionId);
+      const value = new Uint8Array(4 + id.length);
+      new DataView(value.buffer).setUint32(0, wait, true);
+      value.set(id, 4);
+      option(8, value);
+    }
+  }
   const len = parts.reduce((sum, part) => sum + part.length, 0);
   if (len > 65535) throw new RangeError("Command is too large");
   const payload = new Uint8Array(len);
@@ -141,9 +158,16 @@ function outputPipe() {
   };
 }
 
-export async function spawnProcess(connect, file, args = [], options = {}) {
+export function attachProcess(connect, session, options = {}) {
+  const saved = typeof session === "string" ? { id: session } : session;
+  if (typeof saved?.id !== "string") throw new TypeError("Expected a detachable session ID");
+  return spawnProcess(connect, undefined, [], { cols: saved.cols, rows: saved.rows, ...options }, saved.id);
+}
+
+export async function spawnProcess(connect, file, args = [], options = {}, attachId) {
   const pipes = options.pty === false;
-  const request = openRequest(file, args, pipes, options);
+  const sessionId = attachId ?? (options.detachable ? crypto.randomUUID() : undefined);
+  const request = openRequest(file, args, pipes, options, sessionId, attachId !== undefined);
   const deadline = AbortSignal.timeout(options.timeout ?? 30000);
   const startup = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
   const stream = await connect(options.port ?? 1022, startup);
@@ -184,8 +208,12 @@ export async function spawnProcess(connect, file, args = [], options = {}) {
       await sender.write(request);
       for await (const { type, flags, value } of frames(stream.readable)) {
         if (done) return;
-        if (type === ERROR)
-          throw Object.assign(new Error("kwtty: " + text.decode(value)), { code: "EREMOTE" });
+        if (type === ERROR) {
+          const message = text.decode(value);
+          const missing =
+            attachId !== undefined && (message.startsWith("ENOENT:") || /critical OPEN option/.test(message));
+          throw Object.assign(new Error("kwtty: " + message), { code: missing ? "ENOENT" : "EREMOTE" });
+        }
         if (!running) {
           if (type !== OPEN || value.length < 14) throw new Error("Invalid kwtty OPENED");
           const view = new DataView(value.buffer, value.byteOffset, value.byteLength);
@@ -259,6 +287,7 @@ export async function spawnProcess(connect, file, args = [], options = {}) {
     });
   return Object.assign(session, {
     pts: info.pts,
+    sessionId: info.features & 8 ? sessionId : undefined,
     cols: options.cols ?? 80,
     rows: options.rows ?? 24,
     output: stdout.readable,

@@ -1,5 +1,5 @@
 import { byteStream, listen } from "./streams.mjs";
-import { connectGuest, execProcess, spawnProcess } from "./process.mjs";
+import { attachProcess, connectGuest, execProcess, spawnProcess } from "./process.mjs";
 
 export async function loadKernelModule(url, { signal } = {}) {
   const response = await fetch(url, { signal });
@@ -38,7 +38,11 @@ export async function createKernel({
 }) {
   if (typeof WebAssembly.Suspending !== "function")
     throw new Error("This browser needs WebAssembly JSPI to run Linux");
-  if (restore) {
+  const packed = restore instanceof Uint8Array;
+  if (packed) {
+    const { inspectSnapshot } = await import("./snapshot.mjs");
+    memoryMiB = inspectSnapshot(restore).memoryBytes / 1048576;
+  } else if (restore) {
     if (!(restore.memory instanceof Uint8Array))
       throw new TypeError("Snapshot needs a Uint8Array memory image");
     memoryMiB = restore.memory.byteLength / 1048576;
@@ -51,6 +55,7 @@ export async function createKernel({
   const abort = new AbortController();
   const listeners = new Map();
   const requests = new Map();
+  const terminals = new Set();
   const started = Promise.withResolvers();
   const probed = Promise.withResolvers();
   // A boot failure can arrive before a consumer requests the first socket.
@@ -143,8 +148,13 @@ export async function createKernel({
           break;
       }
     };
-    const saved = restore ? { ...restore, memory: restore.memory.slice() } : undefined;
-    const transfers = saved ? [archive.buffer, saved.memory.buffer] : [archive.buffer];
+    const saved = packed
+      ? restore.slice()
+      : restore
+        ? { ...restore, memory: restore.memory.slice() }
+        : undefined;
+    const transfers = [archive.buffer];
+    if (saved) transfers.push(packed ? saved.buffer : saved.memory.buffer);
     worker.postMessage(
       { type: "boot", kernel: module, archive, cmdline, memoryMiB, jit, disks, restore: saved },
       transfers,
@@ -211,6 +221,15 @@ export async function createKernel({
       worker.postMessage({ type, request, ...options });
       return pending.promise;
     }
+    async function trackTerminal(opening) {
+      const session = await opening;
+      if (session.sessionId !== undefined) {
+        terminals.add(session);
+        const ended = () => terminals.delete(session);
+        session.ended.then(ended, ended);
+      }
+      return session;
+    }
     return {
       memoryMiB,
       vsock,
@@ -218,11 +237,13 @@ export async function createKernel({
       jitStats: () => ask("jit-stats"),
       async snapshot({
         stop: halt = false,
+        format = "object",
         commit,
         hold,
         commitTimeoutMs = 30000,
         dropCaches = halt || !!commit,
       } = {}) {
+        if (format !== "object" && format !== "bytes") throw new TypeError("Unknown snapshot format");
         if (commit !== undefined && typeof commit !== "function")
           throw new TypeError("Expected a snapshot commit function");
         if (hold !== undefined && (typeof hold !== "function" || !commit))
@@ -232,7 +253,14 @@ export async function createKernel({
         if (capturing) throw new Error("A snapshot is already in progress");
         capturing = true;
         try {
-          const state = await ask("snapshot", { stop: halt, hold: !!commit, dropCaches });
+          const ttys = [...terminals].map(({ sessionId: id, pid, pts, rows, cols }) => ({
+            id,
+            pid,
+            pts,
+            rows,
+            cols,
+          }));
+          const state = await ask("snapshot", { stop: halt, hold: !!commit, dropCaches, format, ttys });
           if (commit) {
             const deadline = new AbortController();
             const commitSignal = AbortSignal.any([abort.signal, deadline.signal]);
@@ -281,7 +309,8 @@ export async function createKernel({
       },
       connect: (port, opts) => connectGuest(agent, port, opts),
       exec: (file, args, opts) => execProcess(agent, file, args, opts),
-      spawn: (file, args, opts) => spawnProcess(agent, file, args, opts),
+      spawn: (file, args, opts) => trackTerminal(spawnProcess(agent, file, args, opts)),
+      attach: (session, opts) => trackTerminal(attachProcess(agent, session, opts)),
     };
   } catch (error) {
     stop(error);

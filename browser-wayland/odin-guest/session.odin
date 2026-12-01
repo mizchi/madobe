@@ -24,18 +24,22 @@ signal_child :: proc "contextless" (pid: linux.Pid, master: linux.Fd, name: stri
 	return false
 }
 
-run_session :: proc "contextless" (sock: linux.Fd) {
+run_session :: proc "contextless" (control: linux.Fd) {
+	sock := control
 	input: [4+MAX_FRAME]u8
 	if !read_all(sock, input[:4]) || input[0] != OPEN do fail(sock, "expected OPEN")
 	open_size := int(read16(input[2:]))
 	if !read_all(sock, input[:open_size]) do return
 	cmd: Command
 	if message := parse_open(&cmd, input[:open_size]); message != "" do fail(sock, message)
+	if cmd.attach { handover(sock,&cmd); return }
 	if cmd.tcp_port != 0 {
 		serve_tcp(sock, cmd.tcp_port)
 		return
 	}
 	if why := load_account(&cmd); why != "" do fail(sock,why)
+	listener := linux.Fd(-1)
+	if cmd.session_id != nil do listener = listen_pty(sock,string(cmd.session_id))
 	io := open_io(sock, &cmd)
 	pid := start_child(sock, &cmd, &io)
 	reaped := false
@@ -61,13 +65,20 @@ run_session :: proc "contextless" (sock: linux.Fd) {
 	have, target, stdin_pos := 0, 4, 0
 	exiting, prefer_errors := false, false
 	status: u32
+	history: Saved_Output
+	detach_until: i64
 	for {
 		if !reaped {
 			got, err := linux.wait4(pid, &status, {.WNOHANG}, nil)
 			if err != nil && err != .EINTR do return
 			reaped = got == pid
 		}
-		if reaped && io.output < 0 && io.errors < 0 && queued == 0 {
+		if sock >= 0 && queued == 0 && history.replay < history.end {
+			n := copy_replay(&history,out[4:])
+			out[0],out[1],out[2],out[3] = DATA,0,u8(n),u8(n>>8)
+			sent,queued = 0,n+4
+		}
+		if sock >= 0 && reaped && io.output < 0 && io.errors < 0 && queued == 0 {
 			out[0], out[1], out[2], out[3] = EXIT, 0, 3, 0
 			sig := u8(status & 0x7f)
 			out[4] = u8(sig != 0)
@@ -75,12 +86,13 @@ run_session :: proc "contextless" (sock: linux.Fd) {
 			out[6] = u8(sig != 0 && status & 0x80 != 0)
 			sent, queued, exiting = 0, 7, true
 		}
-		fds := [5]linux.Poll_Fd{
+		fds := [6]linux.Poll_Fd{
 			{fd=sock},
 			{fd=-1,events={.OUT}},
 			{fd=-1,events={.IN}},
 			{fd=-1,events={.IN}},
 			{fd=watch if !reaped else -1,events={.IN}},
+			{fd=listener,events={.IN}},
 		}
 		if stdin_pos == 0 && !exiting do fds[0].events += {.IN}
 		if queued > 0 do fds[0].events += {.OUT}
@@ -93,22 +105,49 @@ run_session :: proc "contextless" (sock: linux.Fd) {
 		interval := linux.Time_Spec{0,20_000_000}
 		timeout: ^linux.Time_Spec
 		if watch < 0 && !reaped do timeout = &interval
+		if sock < 0 {
+			remaining := detach_until-time_ms()
+			if remaining <= 0 do return
+			if timeout == nil || remaining < 20 {
+				interval = {time_sec=uint(remaining/1000),time_nsec=uint(remaining%1000)*1_000_000}
+				timeout = &interval
+			}
+		}
 		_, poll_err := linux.ppoll(fds[:], timeout, nil)
 		if poll_err == .EINTR do continue
 		if poll_err != nil || .NVAL in fds[0].revents do return
+		if .IN in fds[5].revents {
+			new_fd,new_size,replay := take_pty(listener)
+			if new_fd >= 0 {
+				if sock >= 0 do linux.close(sock)
+				sock, cmd.size = new_fd,new_size
+				have,target,stdin_pos,sent,queued,exiting = 0,4,0,0,0,false
+				history.replay,history.end = 0,0
+				if replay do start_replay(&history)
+				if io.output >= 0 do linux.ioctl(io.output,TIOCSWINSZ,uintptr(&cmd.size))
+				if !send_opened(sock,u32(pid),io.pts) || !nonblocking(sock) do return
+				continue
+			}
+		}
+		reset := false
 		if .OUT in fds[0].revents && queued != 0 {
 			n, err := linux.write(sock, out[sent:queued])
 			if err == nil do sent += n
-			if err != nil && err != .EINTR && err != .EAGAIN do return
+			if err != nil && err != .EINTR && err != .EAGAIN {
+				if listener < 0 || !restore_reset(sock,err) do return
+				reset = true
+			}
 			if sent == queued {
 				if exiting do return
 				sent, queued = 0, 0
 			}
 		}
-		if .IN in fds[0].revents && stdin_pos == 0 && !exiting {
+		if !reset && .IN in fds[0].revents && stdin_pos == 0 && !exiting {
 			n, err := linux.read(sock, input[have:target])
-			if err == nil && n == 0 do return
-			if err != nil && err != .EINTR && err != .EAGAIN do return
+			if (err == nil && n == 0) || (err != nil && err != .EINTR && err != .EAGAIN) {
+				if listener < 0 || !restore_reset(sock,err) do return
+				reset = true
+			}
 			if err == nil do have += n
 			if have == 4 do target = 4+int(read16(input[2:]))
 			if have == target {
@@ -133,8 +172,17 @@ run_session :: proc "contextless" (sock: linux.Fd) {
 				}
 				if stdin_pos == 0 { have, target = 0, 4 }
 			}
-		} else if .HUP in fds[0].revents || .ERR in fds[0].revents {
-			return
+		} else if !reset && (.HUP in fds[0].revents || .ERR in fds[0].revents) {
+			if listener < 0 || !restore_reset(sock,nil) do return
+			reset = true
+		}
+		if reset {
+			linux.close(sock)
+			sock = -1
+			detach_until = time_ms()+i64(cmd.detach_ms if cmd.detach_ms != 0 else 60000)
+			have,target,stdin_pos,sent,queued,exiting = 0,4,0,0,0,false
+			history.replay,history.end = 0,0
+			continue
 		}
 		if stdin_pos != 0 && fds[1].revents != {} {
 			n, err := linux.write(io.input, input[stdin_pos:target])
@@ -162,6 +210,8 @@ run_session :: proc "contextless" (sock: linux.Fd) {
 				if is_errors { io.errors = -1 } else { io.output = -1 }
 				continue
 			}
+			if listener >= 0 do remember(&history,out[4:4+n])
+			if sock < 0 do continue
 			out[0] = STDERR if is_errors else DATA
 			out[1], out[2], out[3] = 0, u8(n), u8(n >> 8)
 			sent, queued = 0, n+4

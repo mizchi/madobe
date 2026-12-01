@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
-from boot_image import newc
+from boot_image import newc, write_boot_revisions
 
 root = Path(__file__).resolve().parent
 source = root / "odin-guest"
@@ -19,4 +19,5 @@ with tempfile.TemporaryDirectory() as directory:
     layer = newc({"madobe-agent": elf.read_bytes(), "vm-init-odin": (root / "vm-init.sh").read_bytes()})
     output = source / "agent.cpio.gz"
     output.write_bytes(gzip.compress(layer, mtime=0))
+    write_boot_revisions(root)
     print(f"{output.name}: {output.stat().st_size} bytes")

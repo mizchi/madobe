@@ -52,7 +52,7 @@ RUNS=8 npm run bench -- "$BEFORE_URL" "$AFTER_URL"
 | CPU、OS、アプリ | 共通の Wasm 版 Linux カーネルと kwemu の AArch64 実行器を使う。kwemu が生成したホットブロックの範囲と寿命を Odin 側で管理し、Worker で Wasm 関数として登録・解放する。`jit=0` でインタープリターに切り替えられる。Wayland の wland、foot、Alpine の ELF と initramfs は両ホストで共通。 |
 | VM の構成 | 1 CPU、タイルの設定は RAM 96 MiB、起動ごとに新しい rootfs。名前付き ext4 ディスクを任意で接続できる。外向き NIC、スナップショット、SMP は今後の対象。 |
 
-ゲスト内のサービスも独立して選べる。`runtime=odin` は Odin ゲストを、`runtime=unkernel` は kwbox を既定とし、`agent=odin` または `agent=kwbox` で組み替えられる。Odin ゲストを選ぶと約 12.7 KB の圧縮 initramfs 層を追加する。[ゲスト内の実装](./odin-guest) · [クロスビルド](./build-guest-agent.py)
+ゲスト内のサービスも独立して選べる。`runtime=odin` は Odin ゲストを、`runtime=unkernel` は kwbox を既定とし、`agent=odin` または `agent=kwbox` で組み替えられる。Odin ゲストを選ぶと約 15.6 KB の圧縮 initramfs 層を追加する。[ゲスト内の実装](./odin-guest) · [クロスビルド](./build-guest-agent.py)
 
 ブラウザの同じテストをホストとゲストの 4 通りで実行し、並行したコマンド、環境変数と作業ディレクトリ、日本語とバイナリ入出力、1,048,613 バイトの往復、PTY のリサイズ、終了コード 23 と SIGTERM を照合している。デスクトップの E2E では選んだホストのモジュール取得も監視する。[プロセスの比較テスト](./runtime-smoke.mjs) · [Wayland の E2E](./desktop-smoke.mjs) · [Odin のホスト実装](./odin-runtime) · [対応する上流 ABI](https://github.com/pithings/unkernel/tree/3ef745b6d1bbe3c0af1f96cb0ed5591bf7ea2d56/js/core)
 
@@ -85,6 +85,14 @@ E2E は Odin → unkernel → Odin と毎回 VM を作り直す。311,297 B の�
 Odin の `vm.snapshot({stop:true})` は Linux の全タスクが停止した時点で使用中のページ、時計、コンソール、VSOCK の設定、ディスク世代を保存する。`createKernel({kernel,restore:snapshot,...})` で同じカーネルの `kw_resume` から再開できる。対象は wasm32、1 CPU、VSOCK、任意の名前付き ext4 1 台。上流ホストで相互復元する際は `shm:false, net:false` と同じディスクを指定する。データを保存してから VM を止める場合は `snapshot({commit:save})` を使う。保存が失敗したときは元の VM が続行する。[メモリコピー](./odin-runtime/snapshot.odin) · [ホスト API](./odin-runtime/runtime.mjs)
 
 試験では Odin → unkernel → Odin の順に移し、Linux の boot ID、パイプで待機していたプロセスの PID と開始時刻、`/tmp` の日本語ファイル、マウント中の ext4 を照合した。各復元後に同じプロセスに別の入力を渡して応答を確認する。ブラウザ側のストリームは復元後に接続し直す。保存後に書き変わったディスクや別ビルドのカーネルを渡すと復元を拒否する。[相互復元テスト](./snapshot-smoke.mjs)
+
+端末を `vm.spawn("sh",[],{detachable:true})` で開くと、保存結果の `ttys` から `vm.attach(snapshot.ttys[0])` で元の PTY を引き継げる。再接続時は最大 64 KiB の出力を再送し、`replay:false` で新しい出力から読める。Odin ゲストは元のプロセスに新しい接続の FD を渡す。CI は両方のゲストで、2 度のホスト移行、端末サイズ、PID、終了コードを照合する。[再接続の通し試験](./terminal-restore-smoke.mjs)
+
+### タイルの起動チェックポイント
+
+デスクトップに `boot=checkpoint` を指定すると、最初のタイルで `uname` が返った時点の VM をタブ内に保持する。次に開くと、その時点から新しい Worker を起動する。端末を使い始めた後の変更は次のタイルに持ち越さない。カーネル・rootfs・エージェントの SHA-256 を照合し、名前付きディスクを使うときは通常起動を選ぶ。ページを閉じると保持した内容も解放する。[Odin で試す](https://mizchi.github.io/madobe/?runtime=odin&boot=checkpoint)
+
+ローカルの同じ静的サイトで 8 組を交互に測ると、開き直しからシェルが描かれるまでの中央値は通常の 1,086 ms から 892 ms になった。このうち VM 作成から `uname` までは 263 → 111 ms。初回は通常 1,444 ms、保存あり 1,415 ms で、保存処理そのものは 88 ms。上流互換の `KWSNAP1` はゼロだけの 64 KiB ページを省く。Odin の Worker は復元先のメモリへ直接展開する。[全 32 起動の記録](./benchmarks/2026-12-02-boot-checkpoint.json) · [ファイル形式](./odin-runtime/snapshot.mjs)
 
 ## kido.sh で何が動いているか
 

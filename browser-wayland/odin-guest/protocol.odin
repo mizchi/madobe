@@ -23,6 +23,9 @@ Command :: struct {
 	account: Account,
 	pipes: bool,
 	tcp_port: u16,
+	session_id: cstring,
+	detach_ms: u32,
+	attach, replay: bool,
 	size: [4]u16,
 }
 
@@ -139,10 +142,25 @@ parse_open :: proc "contextless" (cmd: ^Command, payload: []u8) -> string {
 			if n > 64 do return "invalid guest user"
 			cmd.user = stash(cmd, "",value)
 			if cmd.user == nil do return "invalid guest user"
+		case 8,9:
+			id := value
+			if tag & 0x7f == 8 {
+				if n <= 4 do return "invalid DETACH option"
+				raw := transmute([]u8)value
+				cmd.detach_ms = u32(read16(raw)) | (u32(read16(raw[2:])) << 16)
+				id = value[4:]
+			} else { cmd.attach = true }
+			if cmd.session_id != nil || !valid_id(id) do return "invalid terminal session ID"
+			cmd.session_id = stash(cmd,"",id)
+			if cmd.session_id == nil do return "terminal session ID too large"
+		case 10:
+			if n != 0 do return "invalid REPLAY option"
+			cmd.replay = true
 		case:
 			if tag & 0x80 != 0 do return "unsupported critical OPEN option"
 		}
 	}
+	if cmd.session_id != nil && (cmd.pipes || cmd.tcp_port != 0) do return "detachable sessions need a PTY"
 	if cmd.tcp_port != 0 && (cmd.pipes || cmd.argc != 0) do return "TCP connection cannot run a process"
 	if cmd.argc > 0 && len(string(cmd.args[0])) == 0 do return "empty program name"
 	return ""
@@ -151,7 +169,7 @@ parse_open :: proc "contextless" (cmd: ^Command, payload: []u8) -> string {
 send_opened :: proc "contextless" (fd: linux.Fd, pid, pts: u32) -> bool {
 	opened: [14]u8
 	opened[0] = 1
-	put32(opened[2:], 7) // PIPES, CONNECT and USER
+	put32(opened[2:], 15) // PIPES, CONNECT, USER and DETACH
 	put32(opened[6:], pid)
 	put32(opened[10:], pts)
 	return send_frame(fd, OPEN, opened[:])

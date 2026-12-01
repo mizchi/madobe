@@ -15,6 +15,7 @@ try {
   const result = await page.evaluate(async (base) => {
     const url = (file) => new URL(file, base);
     const odin = await import(url("odin-runtime/runtime.mjs"));
+    const codec = await import(url("odin-runtime/snapshot.mjs"));
     const upstream = await import(url("node_modules/unkernel/dist/web.mjs"));
     const { guestBootImage } = await import(url("guest-agent.js"));
     const { openGuestDisk } = await import(url("guest-disk.js"));
@@ -68,7 +69,8 @@ try {
       const consoleInput = await reading;
       const original = await sh(inspect);
       const before = await sh(ping("first"));
-      const first = await vm.snapshot({ stop: true });
+      const bytes = await vm.snapshot({ stop: true, format: "bytes" });
+      const first = upstream.decodeSnapshot(bytes);
       await stop();
       await start(upstream, first);
       const migrated = await sh(inspect);
@@ -76,7 +78,10 @@ try {
       const second = await vm.snapshot({ stop: true });
       await stop();
       const badBuild = await rejection({ ...second, fingerprint: "incompatible" });
-      await start(odin, second);
+      const upstreamBytes = upstream.encodeSnapshot(second);
+      if (codec.decodeSnapshot(upstreamBytes).fingerprint !== second.fingerprint)
+        throw new Error("Snapshot file fingerprint changed");
+      await start(odin, upstreamBytes);
       const returned = await sh(inspect);
       const after = await sh(ping("third"));
       const failedCommit = await vm
@@ -135,6 +140,7 @@ try {
         badBuild,
         staleDisk,
         newData,
+        packed: bytes.length,
         memory: first.memory.length,
         free: first.freeBytes,
         uid: first.disks[0].identity,

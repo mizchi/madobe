@@ -33,9 +33,9 @@ if __name__ == "__main__":
     shutil.copytree(desktop / "www", site, ignore=shutil.ignore_patterns("*.map"))
     linux = site / "linux"
     linux.mkdir()
-    for name in ("demo.js", "guest-agent.js", "guest-disk.js", "kernel-asset.js", "guest-kernel.wasm.gz", "guest-data.kwsparse.gz", "foot.cpio.gz", "guest.cpio.gz"):
+    for name in ("demo.js", "boot-revisions.json", "guest-agent.js", "guest-disk.js", "kernel-asset.js", "guest-kernel.wasm.gz", "guest-data.kwsparse.gz", "foot.cpio.gz", "guest.cpio.gz"):
         copy(guest / name, linux / name)
-    for name in ("host.wasm", "runtime.mjs", "worker.mjs", "streams.mjs", "process.mjs", "jit.mjs", "disk.mjs"):
+    for name in ("host.wasm", "runtime.mjs", "worker.mjs", "streams.mjs", "process.mjs", "jit.mjs", "disk.mjs", "snapshot.mjs"):
         copy(guest / "odin-runtime" / name, linux / "odin-runtime" / name)
     copy(guest / "odin-guest/agent.cpio.gz", linux / "odin-guest/agent.cpio.gz")
     modules = guest / "node_modules"

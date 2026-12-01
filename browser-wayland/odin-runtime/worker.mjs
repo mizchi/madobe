@@ -13,6 +13,13 @@ function failed(error) {
   postMessage({ type: "error", message: error?.stack || String(error) });
 }
 async function boot({ kernel, archive, cmdline, memoryMiB, jit, disks, restore }) {
+  const resuming = Boolean(restore);
+  let packed;
+  if (restore instanceof Uint8Array) {
+    const { inspectSnapshot } = await import("./snapshot.mjs");
+    packed = inspectSnapshot(restore);
+    restore = packed.state;
+  }
   const pages = memoryMiB * 16;
   const memory = new WebAssembly.Memory({ initial: pages, maximum: pages });
   const bytes = new Uint8Array(memory.buffer);
@@ -288,7 +295,7 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, disks, restore }
   const onTrap = (error) => {
     if (error !== dropped) failed(error);
   };
-  function snapshotPoint(result, blocker, bitmap, bits) {
+  async function snapshotPoint(result, blocker, bitmap, bits) {
     const pending = snapshotRequest;
     if (!pending) return -16;
     snapshotRequest = undefined;
@@ -312,8 +319,13 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, disks, restore }
         input: savedInput(),
         disks: disk ? [disk.snapshotState()] : [],
         devices: { vsock: socketConfig ?? null },
+        ...(pending.ttys?.length ? { ttys: pending.ttys } : {}),
       };
-      postMessage({ type: "snapshot", request: pending.request, snapshot }, [snapshotMemory.buffer]);
+      if (pending.format === "bytes") {
+        const { encodeSnapshot } = await import("./snapshot.mjs");
+        const data = encodeSnapshot(snapshot);
+        postMessage({ type: "snapshot", request: pending.request, snapshot: data }, [data.buffer]);
+      } else postMessage({ type: "snapshot", request: pending.request, snapshot }, [snapshotMemory.buffer]);
       if (pending.hold)
         return new Promise((resolve) => {
           resumeSnapshot = resolve;
@@ -424,15 +436,18 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, disks, restore }
       throw new Error("Snapshot requires unsupported devices or host filesystem mounts");
     if (!Number.isFinite(restore.monotonicMs) || !(restore.input instanceof Uint8Array))
       throw new Error("Invalid snapshot clock or console input");
-    bytes.set(restore.memory);
+    if (packed) packed.copyMemory(bytes, Number(linux._end.value));
+    else bytes.set(restore.memory);
+
     view.setUint32(irq, 0, true);
     clockOffset = restore.monotonicMs - performance.now();
     consoleSize = restore.consoleSize >>> 0;
     if (devices.vsock && hostAbi.wasm_driver_vsock_init(devices.vsock.guestCid, devices.vsock.rxMax))
       throw new Error("Invalid VSOCK device in snapshot");
     consoleInput(restore.input);
+    packed = restore = undefined;
   }
   const fork = WebAssembly.promising(linux.ret_from_fork);
   postMessage({ type: "start" });
-  await WebAssembly.promising(restore ? linux.kw_resume : linux._start)().catch(onTrap);
+  await WebAssembly.promising(resuming ? linux.kw_resume : linux._start)().catch(onTrap);
 }

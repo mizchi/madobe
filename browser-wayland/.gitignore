@@ -8,3 +8,4 @@ kernel-asset.js
 http-gzip/
 /odin-runtime/host.wasm
 guest-data.kwsparse.gz
+boot-revisions.json

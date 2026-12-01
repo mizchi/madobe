@@ -5,9 +5,14 @@ import type { Frame, Shell } from '../shell.ts';
 /** The iframe owns the guest Worker. Keep it mounted across layout changes, and remove it on close. */
 export function linuxTile(stage: HTMLElement, activeShell: () => Shell, focusShell: () => void) {
   let compiled: { url: string; module: WebAssembly.Module } | undefined;
+  let checkpoint: { key: string; bytes: Uint8Array } | undefined;
   // Keep immutable Wasm code in this desktop's realm. A closed iframe and its VM can be collected.
   const kernelCache = {
     read: (url: string) => compiled?.url === url ? compiled.module : undefined,
+    readCheckpoint: (key: string) => checkpoint?.key === key ? checkpoint.bytes : undefined,
+    writeCheckpoint(key: string, data: Uint8Array) {
+      checkpoint = { key, bytes: structuredClone(data, { transfer: [data.buffer as ArrayBuffer] }) };
+    },
     write(url: string, module: WebAssembly.Module) {
       compiled = { url, module: structuredClone(module) };
     },
@@ -23,7 +28,7 @@ export function linuxTile(stage: HTMLElement, activeShell: () => Shell, focusShe
       Object.assign(surface, { madobeKernelCache: kernelCache });
       const guestURL = new URL('linux/?app=foot&tile', document.baseURI);
       const params = new URLSearchParams(location.search);
-      for (const name of ['runtime', 'jit', 'agent', 'disk']) {
+      for (const name of ['runtime', 'jit', 'agent', 'disk', 'boot']) {
         const value = params.get(name);
         if (value !== null) guestURL.searchParams.set(name, value);
       }
