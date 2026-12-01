@@ -429,7 +429,7 @@ if (process.argv.includes('--macos-keyboard')) {
   const changed: string[] = [];
   try {
     for (const backend of ['azookey', 'system']) await step(`macOS のキーから ${backend} で日本語を確定する`, async () => {
-      const win = await startHost(['--fresh', '--ime', backend], path.join(tmp, 'keys-' + backend + '.json'), true);
+      const win = await startHost(['--fresh', '--ime', backend, '--renderer', process.env.MADOBE_TRACE_RENDERER!], path.join(tmp, 'keys-' + backend + '.json'), true);
       try {
         const pid = execFileSync('pgrep', ['-P', String(win.p.pid), '-x', 'renderer'], { encoding: 'utf8' }).trim();
         assert.match(pid, /^\d+$/);
@@ -468,6 +468,14 @@ if (process.argv.includes('--macos-keyboard')) {
         await waitFor(s => s.texts.includes('日本語'), '「日本語」へ変換');
         assert.equal(await value(), '');
         input('keys', pid, '36'); // Return
+        if (backend === 'system') {
+          await new Promise(r => setTimeout(r, 700));
+          const marked = (await win.state()).texts.includes('日本語');
+          const committed = await value();
+          console.log('     First Return:', JSON.stringify({ marked, committed }));
+          // The Japanese IME can close its candidate panel before confirming the clause.
+          if (marked && committed === '') input('keys', pid, '36');
+        }
         for (let i = 0; i < 60 && await value() !== '日本語'; i++) await new Promise(r => setTimeout(r, 100));
         assert.equal(await value(), '日本語');
       } finally {

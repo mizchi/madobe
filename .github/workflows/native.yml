@@ -31,7 +31,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         working-directory: proto-canvas
         run: |
-          gh run download 46727550580 -n madobe-macos-arm64 -D "$RUNNER_TEMP/package"
+          gh run download 46733585058 -n madobe-macos-arm64 -D "$RUNNER_TEMP/package"
           ditto -x -k "$RUNNER_TEMP/package/madobe-macos-arm64.zip" "$RUNNER_TEMP/配布物"
           export MADOBE_EXECUTABLE="$RUNNER_TEMP/配布物/Madobe.app/Contents/MacOS/Madobe"
           export SDL_MAC_BACKGROUND_APP=0
@@ -40,4 +40,17 @@ jobs:
           npm install --global pnpm@10.4.1
           pnpm install --frozen-lockfile
           pnpm build:packages
+          export MADOBE_REAL_RENDERER="$RUNNER_TEMP/配布物/Madobe.app/Contents/Resources/app/native/bin/renderer"
+          export MADOBE_TRACE_RENDERER="$RUNNER_TEMP/trace-renderer"
+          cat > "$MADOBE_TRACE_RENDERER" <<'TRACE'
+          #!/bin/bash
+          exec "$MADOBE_REAL_RENDERER" "$@" > >(tee -a "$RUNNER_TEMP/keyboard-events.jsonl")
+          TRACE
+          chmod +x "$MADOBE_TRACE_RENDERER"
           pnpm e2e:native --macos-keyboard
+      - name: Inspect input delivered to the test window
+        if: always()
+        run: |
+          if [[ -f "$RUNNER_TEMP/keyboard-events.jsonl" ]]; then
+            grep -E '"t":"(text|preedit|key|blur)"' "$RUNNER_TEMP/keyboard-events.jsonl" | tail -80
+          fi
