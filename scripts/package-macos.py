@@ -44,7 +44,7 @@ def stage_scripts():
                         ignore=shutil.ignore_patterns("node_modules", "*.map", "*.d.ts"))
     copy(modules / "ghostty-web" / "ghostty-vt.wasm", app / "node_modules/ghostty-web/ghostty-vt.wasm")
     copy(modules / "ghostty-web/LICENSE", notices / "ghostty-web/LICENSE")
-    copy(jco / "LICENSE", notices / "jco/LICENSE")
+    copy(jco.parent / "jco-transpile/LICENSE", notices / "jco/LICENSE")
     copy(desktop / "pty/pty_helper.py", app / "pty/pty_helper.py")
     copy(desktop / "www/fonts/ipaexg.ttf", app / "www/fonts/ipaexg.ttf")
     shutil.copytree(desktop / "www/packages", app / "www/packages")
