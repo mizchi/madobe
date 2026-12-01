@@ -37,6 +37,8 @@ jobs:
           export SDL_MAC_BACKGROUND_APP=0
           export MADOBE_MAC_INPUT_DRIVER="$RUNNER_TEMP/mac-input"
           clang -Wall -Werror -fobjc-arc -framework AppKit -framework Carbon e2e/macos-input.m -o "$MADOBE_MAC_INPUT_DRIVER"
+          export MADOBE_MAC_REFERENCE="$RUNNER_TEMP/reference-input"
+          clang -Wall -Werror -fobjc-arc -framework AppKit -framework Carbon ../.github/scripts/reference-input.m -o "$MADOBE_MAC_REFERENCE"
           npm install --global pnpm@10.4.1
           pnpm install --frozen-lockfile
           pnpm build:packages

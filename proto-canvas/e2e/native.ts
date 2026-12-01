@@ -428,7 +428,34 @@ if (process.argv.includes('--macos-keyboard')) {
   const original = input('current');
   const changed: string[] = [];
   try {
-    for (const backend of ['azookey', 'system']) await step(`macOS のキーから ${backend} で日本語を確定する`, async () => {
+    const romaji = 'com.apple.inputmethod.Kotoeri.RomajiTyping';
+    const japanese = romaji + '.Japanese';
+    for (const id of [romaji, japanese]) {
+      if (input('enabled', id) === 'true') continue;
+      input('enable', id);
+      changed.push(id);
+    }
+    input('select', japanese);
+    const reference = spawn(process.env.MADOBE_MAC_REFERENCE!, [], { stdio: ['ignore', 'pipe', 'inherit'] });
+    let events = '';
+    reference.stdout.on('data', d => { events += d.toString(); });
+    try {
+      for (let i = 0; i < 50 && !events.includes('"active":true'); i++) await new Promise(r => setTimeout(r, 100));
+      input('select', japanese);
+      const pid = String(reference.pid);
+      input('keys', pid, '104');
+      await new Promise(r => setTimeout(r, 900));
+      input('keys', pid, '45', '34', '4', '31', '45', '5', '31');
+      await new Promise(r => setTimeout(r, 800));
+      input('keys', pid, '49');
+      await new Promise(r => setTimeout(r, 350));
+      input('keys', pid, '36');
+      await new Promise(r => setTimeout(r, 550));
+      input('keys', pid, '36');
+      await new Promise(r => setTimeout(r, 450));
+      console.log('NSTextView reference:', events);
+    } finally { reference.kill(); }
+    for (const backend of ['system', 'azookey']) await step(`macOS のキーから ${backend} で日本語を確定する`, async () => {
       const win = await startHost(['--fresh', '--ime', backend, '--renderer', process.env.MADOBE_TRACE_RENDERER!], path.join(tmp, 'keys-' + backend + '.json'), true);
       try {
         const pid = execFileSync('pgrep', ['-P', String(win.p.pid), '-x', 'renderer'], { encoding: 'utf8' }).trim();
@@ -461,6 +488,10 @@ if (process.argv.includes('--macos-keyboard')) {
           const { tree } = await win.cmd({ t: 'tree', app: 'notes' }) as { tree: { nodes: { id: string; value?: string }[] }[] };
           return tree[0].nodes.find(n => n.id === 'input')?.value;
         };
+        if (backend === 'system') {
+          input('keys', pid, '104'); // JIS kana activates the input mode in this document.
+          await new Promise(r => setTimeout(r, 900));
+        }
         input('keys', pid, '45', '34', '4', '31', '45', '5', '31'); // nihongo
         await waitFor(s => s.texts.includes('にほんご') || s.texts.includes('日本語'), '未確定の入力');
         assert.equal(await value(), '');
