@@ -62,6 +62,7 @@ jobs:
           node disk-smoke.mjs 'http://127.0.0.1:4182/site/linux/'
           node snapshot-smoke.mjs 'http://127.0.0.1:4182/site/linux/'
           node terminal-restore-smoke.mjs 'http://127.0.0.1:4182/site/linux/'
+          node wayland-handoff-smoke.mjs 'http://127.0.0.1:4182/site/'
           node desktop-smoke.mjs 'http://127.0.0.1:4182/site/?runtime=odin&boot=checkpoint'
           pnpm --dir ../proto-canvas e2e
       - name: Package the tested site

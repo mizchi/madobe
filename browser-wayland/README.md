@@ -82,6 +82,8 @@ E2E は Odin → unkernel → Odin と毎回 VM を作り直す。311,297 B の�
 
 ## 稼働中の VM を別のホストで再開する
 
+公開デモに `handoff=1` を付け、Linux ターミナルで `cd /tmp`、`export MARK=hello`、`echo $$` を実行する。「unkernel へ引き継ぐ」を押すと同じ Wayland ウィンドウが戻る。`echo "$$ $PWD $MARK"` でシェルの PID、作業場所、変数が残っていることを確認できる。「Odin へ引き継ぐ」で戻せる。UI はスナップショットに外側の PTY が記録された後に元の Worker を止める。ゲスト内の wlandr が新しいビューアへ画面を再送する。[引き継ぎデモ](https://mizchi.github.io/madobe/?runtime=odin&handoff=1) · [Wayland の往復試験](./wayland-handoff-smoke.mjs)
+
 Odin の `vm.snapshot({stop:true})` は Linux の全タスクが停止した時点で使用中のページ、時計、コンソール、VSOCK の設定、ディスク世代を保存する。`createKernel({kernel,restore:snapshot,...})` で同じカーネルの `kw_resume` から再開できる。対象は wasm32、1 CPU、VSOCK、任意の名前付き ext4 1 台。上流ホストで相互復元する際は `shm:false, net:false` と同じディスクを指定する。データを保存してから VM を止める場合は `snapshot({commit:save})` を使う。保存が失敗したときは元の VM が続行する。[メモリコピー](./odin-runtime/snapshot.odin) · [ホスト API](./odin-runtime/runtime.mjs)
 
 試験では Odin → unkernel → Odin の順に移し、Linux の boot ID、パイプで待機していたプロセスの PID と開始時刻、`/tmp` の日本語ファイル、マウント中の ext4 を照合した。各復元後に同じプロセスに別の入力を渡して応答を確認する。ブラウザ側のストリームは復元後に接続し直す。保存後に書き変わったディスクや別ビルドのカーネルを渡すと復元を拒否する。[相互復元テスト](./snapshot-smoke.mjs)

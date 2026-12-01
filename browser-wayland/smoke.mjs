@@ -73,7 +73,8 @@ try {
   }
   inputMs.sort((a, b) => a - b);
 
-  // Include module imports and Worker fetches. The static server sends Content-Length.
+  // Include module imports and Worker fetches. Synthetic isolation responses
+  // can omit Content-Length even when the request and guest boot succeed.
   const files = [];
   // Pages reloads once to install isolation. Requests canceled during that
   // navigation may never receive a response. Count completed responses only.
@@ -83,8 +84,12 @@ try {
     assert.equal(asset.origin, url.origin);
     assert.equal(response?.status(), 200, asset.pathname);
     const length = await response.headerValue("content-length");
-    assert.ok(length, asset.pathname);
-    files.push({ path: asset.pathname, bytes: Number(length) });
+    let bytes = length === null ? null : Number(length);
+    if (bytes === null && !(await response.headerValue("content-encoding"))) {
+      // Unencoded bodies have the same byte count as their HTTP payload.
+      try { bytes = (await response.body()).length; } catch { /* A navigation may have discarded the body. */ }
+    }
+    files.push({path:asset.pathname,bytes});
   }
   for (const asset of ["guest-kernel.wasm.gz", "wland.wasm", "guest.cpio.gz"]) {
     assert.ok(files.some(f => f.path.endsWith("/" + asset)), asset);
@@ -95,7 +100,8 @@ try {
     guestMemoryMiB: Number(await status.getAttribute("data-memory-mi-b")),
     inputMedianMs: Math.round((inputMs[4] + inputMs[5]) / 2),
     firstCommitMs: Number(await status.getAttribute("data-first-frame-ms")),
-    httpBodyBytes: files.reduce((total, file) => total + file.bytes, 0),
+    httpBodyBytes: files.every(file => file.bytes !== null) ? files.reduce((total,file) => total + file.bytes,0) : null,
+    unknownBodyLengths: files.filter(file=>file.bytes===null).map(file=>file.path),
     httpRequests: files.length, offlineInput: "left click + a through k"
   }, null, 2));
 } finally {
