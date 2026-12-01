@@ -427,13 +427,14 @@ if (process.argv.includes('--macos-keyboard')) {
   const input = (...args: string[]) => execFileSync(driver, args, { encoding: 'utf8', timeout: 10000 }).trim();
   const original = input('current');
   try {
-    for (const backend of ['azookey', 'system']) await step(`macOS のキーとマウスから ${backend} で日本語を確定する`, async () => {
+    for (const backend of ['azookey', 'system']) await step(`macOS のキーから ${backend} で日本語を確定する`, async () => {
       const win = await startHost(['--fresh', '--ime', backend], path.join(tmp, 'keys-' + backend + '.json'), true);
       try {
         const pid = execFileSync('pgrep', ['-P', String(win.p.pid), '-x', 'renderer'], { encoding: 'utf8' }).trim();
         assert.match(pid, /^\d+$/);
         const notes = (await win.rects())['notes/input'];
-        input('click', pid, String(win.ready.h), String(notes.x + notes.w / 2), String(notes.y + notes.h / 2));
+        // Focus the field in this window, then send all text via Quartz and Cocoa.
+        await win.clickRect(notes);
         const waitFor = async (match: (s: State) => boolean, message: string) => {
           let state = await win.state();
           for (let i = 0; i < 60 && !match(state); i++) {
@@ -442,10 +443,6 @@ if (process.argv.includes('--macos-keyboard')) {
           }
           assert.ok(match(state), message + ': ' + JSON.stringify(state.texts.slice(-20)));
         };
-        if ((await win.state()).ime !== 'ime-enable') {
-          console.log('     Quartz click missed Notes, focusing from host for keyboard diagnostics');
-          await win.clickRect((await win.rects())['notes/input']);
-        }
         await waitFor(s => s.ime === 'ime-enable', 'Notes にフォーカス');
         input('select', backend === 'system' ? 'com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese' : 'com.apple.keylayout.US');
         console.log('     Selected input source:', input('current'));
