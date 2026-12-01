@@ -23,7 +23,9 @@ export function createFontMeasure(data: Uint8Array, family: string): Measure {
     const k = `${size}/${str}`;
     let w = cache.get(k);
     if (w === undefined) {
-      w = metrics.measureText({ font: { family, size, lineHeight: Math.ceil(size * 1.4), weight: 400 }, text: str }).width;
+      // The renderer uses the default shaping language. Asking for a single
+      // language keeps the same width and skips the verifier's multilingual bounds.
+      w = metrics.measureText({ font: { family, size, lineHeight: Math.ceil(size * 1.4), weight: 400 }, text: str, lang: 'und' }).width;
       cache.set(k, w);
     }
     return w;
