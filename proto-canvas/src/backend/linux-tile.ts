@@ -23,7 +23,7 @@ export function linuxTile(stage: HTMLElement, activeShell: () => Shell, focusShe
       Object.assign(surface, { madobeKernelCache: kernelCache });
       const guestURL = new URL('linux/?app=foot&tile', document.baseURI);
       const params = new URLSearchParams(location.search);
-      for (const name of ['runtime', 'jit']) {
+      for (const name of ['runtime', 'jit', 'agent']) {
         const value = params.get(name);
         if (value !== null) guestURL.searchParams.set(name, value);
       }

@@ -1,0 +1,192 @@
+{
+  "environment": "Ryzen 7 7700, WSL2, Chromium 153.0.8010.12, 1600 x 920, SwiftShader, local static server with isolation service worker, Odin VM host with JIT. Other tests ran on the same host.",
+  "order": "AB/BA",
+  "runs": [
+    {
+      "run": 1,
+      "kwbox": {
+        "cold": {
+          "launchToShell": 1550,
+          "bootToUname": 301,
+          "enterToReply": 93,
+          "output2000Drawn": 561
+        },
+        "warm": {
+          "launchToShell": 1297,
+          "bootToUname": 112,
+          "enterToReply": 137,
+          "output2000Drawn": 467
+        }
+      },
+      "odin": {
+        "cold": {
+          "launchToShell": 1592,
+          "bootToUname": 252,
+          "enterToReply": 114,
+          "output2000Drawn": 472
+        },
+        "warm": {
+          "launchToShell": 1156,
+          "bootToUname": 119,
+          "enterToReply": 131,
+          "output2000Drawn": 421
+        }
+      }
+    },
+    {
+      "run": 2,
+      "kwbox": {
+        "cold": {
+          "launchToShell": 1986,
+          "bootToUname": 196,
+          "enterToReply": 234,
+          "output2000Drawn": 568
+        },
+        "warm": {
+          "launchToShell": 1691,
+          "bootToUname": 127,
+          "enterToReply": 169,
+          "output2000Drawn": 786
+        }
+      },
+      "odin": {
+        "cold": {
+          "launchToShell": 1364,
+          "bootToUname": 242,
+          "enterToReply": 97,
+          "output2000Drawn": 466
+        },
+        "warm": {
+          "launchToShell": 1082,
+          "bootToUname": 113,
+          "enterToReply": 93,
+          "output2000Drawn": 672
+        }
+      }
+    },
+    {
+      "run": 3,
+      "kwbox": {
+        "cold": {
+          "launchToShell": 1807,
+          "bootToUname": 292,
+          "enterToReply": 108,
+          "output2000Drawn": 432
+        },
+        "warm": {
+          "launchToShell": 966,
+          "bootToUname": 99,
+          "enterToReply": 94,
+          "output2000Drawn": 330
+        }
+      },
+      "odin": {
+        "cold": {
+          "launchToShell": 1270,
+          "bootToUname": 252,
+          "enterToReply": 108,
+          "output2000Drawn": 515
+        },
+        "warm": {
+          "launchToShell": 1094,
+          "bootToUname": 115,
+          "enterToReply": 160,
+          "output2000Drawn": 514
+        }
+      }
+    },
+    {
+      "run": 4,
+      "kwbox": {
+        "cold": {
+          "launchToShell": 1064,
+          "bootToUname": 178,
+          "enterToReply": 98,
+          "output2000Drawn": 814
+        },
+        "warm": {
+          "launchToShell": 1725,
+          "bootToUname": 123,
+          "enterToReply": 300,
+          "output2000Drawn": 919
+        }
+      },
+      "odin": {
+        "cold": {
+          "launchToShell": 1969,
+          "bootToUname": 382,
+          "enterToReply": 153,
+          "output2000Drawn": 643
+        },
+        "warm": {
+          "launchToShell": 994,
+          "bootToUname": 121,
+          "enterToReply": 88,
+          "output2000Drawn": 333
+        }
+      }
+    },
+    {
+      "run": 5,
+      "kwbox": {
+        "cold": {
+          "launchToShell": 2168,
+          "bootToUname": 445,
+          "enterToReply": 107,
+          "output2000Drawn": 440
+        },
+        "warm": {
+          "launchToShell": 1014,
+          "bootToUname": 101,
+          "enterToReply": 114,
+          "output2000Drawn": 389
+        }
+      },
+      "odin": {
+        "cold": {
+          "launchToShell": 1201,
+          "bootToUname": 232,
+          "enterToReply": 93,
+          "output2000Drawn": 445
+        },
+        "warm": {
+          "launchToShell": 910,
+          "bootToUname": 99,
+          "enterToReply": 97,
+          "output2000Drawn": 302
+        }
+      }
+    },
+    {
+      "run": 6,
+      "kwbox": {
+        "cold": {
+          "launchToShell": 2067,
+          "bootToUname": 462,
+          "enterToReply": 135,
+          "output2000Drawn": 1365
+        },
+        "warm": {
+          "launchToShell": 2507,
+          "bootToUname": 221,
+          "enterToReply": 337,
+          "output2000Drawn": 1219
+        }
+      },
+      "odin": {
+        "cold": {
+          "launchToShell": 2589,
+          "bootToUname": 418,
+          "enterToReply": 239,
+          "output2000Drawn": 1073
+        },
+        "warm": {
+          "launchToShell": 2348,
+          "bootToUname": 176,
+          "enterToReply": 252,
+          "output2000Drawn": 1290
+        }
+      }
+    }
+  ]
+}

@@ -17,11 +17,12 @@ try {
   const guestResponses = [];
   const runtime = url.searchParams.get("runtime") ?? "unkernel";
   const runtimePaths = new Set();
+  const agent = url.searchParams.get("agent") ?? (runtime === "odin" ? "odin" : "kwbox");
   const guestPath = new URL("linux/", url).pathname;
   page.on("pageerror", error => errors.push(String(error)));
   context.on("request", req => {
     const path = new URL(req.url()).pathname;
-    if (path.includes("/node_modules/unkernel/") || path.endsWith("/odin-runtime/host.wasm")) runtimePaths.add(path);
+    if (path.includes("/node_modules/unkernel/") || path.endsWith("/odin-runtime/host.wasm") || path.endsWith("/odin-guest/agent.cpio.gz")) runtimePaths.add(path);
     const name = path.split("/").at(-1);
     if (/^(?:unkernel\.wasm|guest-kernel\.wasm\.gz|(?:guest|foot)\.(?:cpio|tar)\.gz)$/.test(name)) archives.push(name);
   });
@@ -72,6 +73,8 @@ try {
   await waitShell();
   assert.deepEqual([...new Set(archives)].sort(), ["foot.cpio.gz", "guest-kernel.wasm.gz"]);
   assert.equal(await linux.locator("#status").getAttribute("data-runtime"), runtime);
+  assert.equal(await linux.locator("#status").getAttribute("data-agent"), agent);
+  assert.equal([...runtimePaths].some(path => path.endsWith("/odin-guest/agent.cpio.gz")), agent === "odin");
   const sdkLoaded = [...runtimePaths].some(path => path.includes("/node_modules/unkernel/"));
   const odinLoaded = [...runtimePaths].some(path => path.endsWith("/odin-runtime/host.wasm"));
   assert.equal(sdkLoaded, runtime === "unkernel", "The launch must use the selected host SDK");
@@ -144,7 +147,7 @@ try {
   assert.equal(await linux.locator("#status").getAttribute("data-kernel-cache"), "hit");
   assert.equal(kernelRequests(), firstKernelRequests, "Reopening a guest reuses compiled code without a kernel request");
   assert.deepEqual(errors, []);
-  console.log(JSON.stringify({ runtime, backend: url.searchParams.get("backend") || "canvas", shellReadyMs: Math.round(readyMs), launchToShellMs,
+  console.log(JSON.stringify({ runtime, agent, backend: url.searchParams.get("backend") || "canvas", shellReadyMs: Math.round(readyMs), launchToShellMs,
     linuxHttpBodyBytes, output2000DrawnMs: largeOutput.enterToPaint, initialGrid: first, resizedGrid: resized, offlineShell: true, notesFocus: true,
     guestReleased: true, compiledKernelReused: true, freshBoot: true, shellExited: true, reopenAfterCancel: true }));
 } finally {

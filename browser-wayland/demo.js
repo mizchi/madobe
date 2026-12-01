@@ -1,4 +1,5 @@
 import kernelURL from "./kernel-asset.js";
+import { guestBootImage } from "./guest-agent.js";
 import { createStreamLink, createWland, ROLE_TOPLEVEL } from "./node_modules/wland/dist/client.mjs";
 
 const status = document.querySelector("#status");
@@ -6,6 +7,8 @@ const log = document.querySelector("#log");
 const params = new URLSearchParams(location.search);
 const runtime = params.get("runtime") ?? "unkernel";
 status.dataset.runtime = runtime;
+const agent = params.get("agent") ?? (runtime === "odin" ? "odin" : "kwbox");
+status.dataset.agent = agent;
 const app = params.get("app") === "foot" ? "foot" : "wev";
 const lifetime = new AbortController();
 let viewer;
@@ -55,10 +58,12 @@ async function boot({ createKernel, loadKernelModule }) {
   const start = performance.now();
   let kernelStart;
   const initrd = app === "foot" ? "foot.cpio.gz" : "guest.cpio.gz";
+  const [kernel, image] = await Promise.all([
+    kernelForLaunch(loadKernelModule),
+    guestBootImage(new URL(initrd, import.meta.url), agent, lifetime.signal),
+  ]);
   vm = await createKernel({
-    kernel: await kernelForLaunch(loadKernelModule),
-    initrd: new URL(initrd, import.meta.url),
-    cmdline: "console=hvc0 rdinit=/opt/wayland/vm-init",
+    kernel, ...image,
     worker: true, cpus: 1, jit: params.get("jit") !== "0", memoryMiB: 96, memoryFallbackMiB: [], signal: lifetime.signal,
     onProgress(event) {
       if (event.stage === "download" && event.what === "initrd" && event.done) {

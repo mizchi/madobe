@@ -5,7 +5,12 @@ import { chromium } from "playwright-core";
 const guest = new URL(process.argv[2] ?? "http://127.0.0.1:4173/desktop/linux/");
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
 try {
-  for (const runtime of ["unkernel", "odin"]) {
+  for (const [runtime, agent] of [
+    ["unkernel", "kwbox"],
+    ["unkernel", "odin"],
+    ["odin", "kwbox"],
+    ["odin", "odin"],
+  ]) {
     const page = await browser.newPage();
     const errors = [];
     const imports = new Set();
@@ -14,26 +19,29 @@ try {
     await page.goto(new URL("../", guest).href);
     await page.waitForFunction(() => crossOriginIsolated);
     const actual = await page.evaluate(
-      async ({ base, runtime }) => {
+      async ({ base, runtime, agent }) => {
         const url = (path) => new URL(path, base).href;
         const path = runtime === "odin" ? "odin-runtime/runtime.mjs" : "node_modules/unkernel/dist/web.mjs";
         const { createKernel } = await import(url(path));
+        const { guestBootImage } = await import(url("guest-agent.js"));
+        const boot = await guestBootImage(new URL("guest.cpio.gz", base), agent);
         const vm = await createKernel({
           kernel: url("guest-kernel.wasm.gz"),
-          initrd: url("guest.cpio.gz"),
-          cmdline: "console=hvc0 rdinit=/opt/wayland/vm-init",
+          ...boot,
           worker: true,
           cpus: 1,
           memoryMiB: 96,
           memoryFallbackMiB: [],
         });
         async function run() {
-          const [identity, process] = await Promise.all([
+          const [identity, process, server] = await Promise.all([
             vm.exec("uname", ["-smr"]),
+
             vm.exec("sh", ["-c", 'printf "%s@%s" "$MADOBE" "$PWD"; printf err >&2; exit 23'], {
               env: { MADOBE: "日本語" },
               cwd: "/tmp",
             }),
+            vm.exec("sh", ["-c", "cat /etc/inittab; readlink /proc/$PPID/exe"]),
           ]);
           // Send more than a receive window in both directions. Include all 256 byte values.
           const input = Uint8Array.from({ length: 1024 * 1024 + 37 }, (_, n) => (n * 79 + 23) & 255);
@@ -64,6 +72,7 @@ try {
           ]);
           const jit = runtime === "odin" ? await vm.jitStats() : null;
           return {
+            server: server.stdout,
             identity,
             process,
             digest: digest.stdout.trim().split(" ")[0],
@@ -92,10 +101,13 @@ try {
           await vm.stop();
         }
       },
-      { base: guest.href, runtime },
+      { base: guest.href, runtime, agent },
     );
     assert.match(actual.identity.stdout, /^Linux \S+ aarch64\n$/);
     assert.equal(actual.identity.exitCode, 0);
+    const service = agent === "odin" ? "/opt/wayland/madobe-agent" : "/usr/bin/kwbox";
+    assert.ok(actual.server.includes("::respawn:" + service), actual.server);
+    assert.ok(actual.server.trimEnd().endsWith(service), actual.server);
     assert.deepEqual(actual.process, { stdout: "日本語@/tmp", stderr: "err", exitCode: 23, signal: null });
     assert.equal(actual.roundTripBytes, 1024 * 1024 + 37);
     assert.equal(actual.binaryExit, 0);
@@ -117,6 +129,7 @@ try {
     console.log(
       JSON.stringify({
         runtime,
+        agent,
         linux: actual.identity.stdout.trim(),
         roundTripBytes: actual.roundTripBytes,
         pty: "31x77",

@@ -44,6 +44,7 @@ jobs:
           npm ci
           npm run prepare:guest
           npm run build:odin-runtime
+          npm run build:odin-guest
           npx playwright-core install --with-deps chromium
       - name: Test the static site under a project subpath
         run: |

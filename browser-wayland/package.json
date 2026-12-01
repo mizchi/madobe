@@ -9,7 +9,8 @@
     "smoke": "node smoke.mjs",
     "bench": "node bench.mjs",
     "smoke:desktop": "node desktop-smoke.mjs",
-    "build:desktop": "pnpm --dir ../proto-canvas build"
+    "build:desktop": "pnpm --dir ../proto-canvas build",
+    "build:odin-guest": "python3 build-guest-agent.py"
   },
   "dependencies": {
     "unkernel": "0.3.0-261130-3ef745b",
