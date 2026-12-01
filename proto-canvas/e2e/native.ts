@@ -563,6 +563,20 @@ if (process.argv.includes('--macos-keyboard')) {
         while (await fieldValue(win, 'notes') !== '日本語' && Date.now() < deadline)
           await new Promise(r => setTimeout(r, 50));
         assert.equal(await fieldValue(win, 'notes'), '日本語');
+        if (backend === 'system') {
+          await win.clickRect((await win.rects())['todo/input']);
+          await waitForState(win, s => s.focused === 'todo' && s.ime === 'ime-enable', 'Todo にフォーカス');
+          keys('104');
+          await new Promise(r => setTimeout(r, 300));
+          keys('17', '31', '32', '40', '16', '31', '32'); // toukyou
+          await waitForState(win, s => s.texts.includes('東京') || s.texts.includes('とうきょう'), 'Todo の未確定の入力');
+          assert.equal(await fieldValue(win, 'todo'), '');
+          keys('49');
+          await new Promise(r => setTimeout(r, 650));
+          console.log('Todo geometry with candidates:', input('geometry', pid));
+          const st = await win.cmd({t: 'state'});
+          console.log('Todo caret:', JSON.stringify(st.selection), 'size:', JSON.stringify(st.size));
+        }
       } finally {
         await win.stop();
       }
