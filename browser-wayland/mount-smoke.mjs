@@ -66,13 +66,8 @@ try {
           source.writeFile("host-added", "from-browser");
           if ((await shell("cat /mnt/share/host-added")) !== "from-browser")
             throw new Error("guest missed host changes");
-          let blocked = false;
-          try {
-            await vm.snapshot();
-          } catch (e) {
-            blocked = e.code === "EBUSY";
-          }
-          if (!blocked) throw new Error("snapshot dropped a mount");
+          const snap = await vm.snapshot();
+          if (snap.devices.vsock.mounts.mounts.length !== 2) throw new Error("snapshot lost a mounted tree");
         }
         await ro.unmount();
         await vm.mounts.get("/mnt/share").unmount();

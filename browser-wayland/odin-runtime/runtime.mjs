@@ -43,11 +43,13 @@ export async function createKernel({
   if (typeof WebAssembly.Suspending !== "function")
     throw new Error("This browser needs WebAssembly JSPI to run Linux");
   const packed = restore instanceof Uint8Array;
+  let savedMounts = restore?.devices?.vsock?.mounts;
   if (packed) {
     const { inspectSnapshot } = await import("./snapshot.mjs");
     const parsed = inspectSnapshot(restore);
     memoryMiB = parsed.memoryBytes / 1048576;
     shm ??= Object.hasOwn(parsed.state.devices ?? {}, "shm");
+    savedMounts = parsed.state.devices?.vsock?.mounts;
   } else if (restore) {
     if (!(restore.memory instanceof Uint8Array))
       throw new TypeError("Snapshot needs a Uint8Array memory image");
@@ -111,6 +113,8 @@ export async function createKernel({
       name: "Madobe Odin Linux host",
     });
     worker.onerror = (event) => stop(new Error(event.message));
+    const adopted = new Map();
+    let files, pendingFiles;
     worker.onmessage = ({ data }) => {
       switch (data.type) {
         case "start":
@@ -120,8 +124,24 @@ export async function createKernel({
         case "vsock":
           probed.resolve();
           break;
+        case "mount-state":
+          try {
+            worker.postMessage({ type: "mount-report", mounts: files?.save() });
+          } catch (error) {
+            worker.postMessage({ type: "mount-report", message: error.message, code: error.code });
+          }
+          break;
+        case "adopted-stream":
         case "stream": {
-          const stream = byteStream(data.port, abort.signal);
+          const stream = Object.assign(byteStream(data.port, abort.signal), {
+            socketId: data.id,
+            localPort: data.local,
+            remotePort: data.remote,
+          });
+          if (data.type === "adopted-stream") {
+            adopted.set(data.remote, stream);
+            break;
+          }
           if (data.request !== undefined) {
             const pending = requests.get(data.request);
             requests.delete(data.request);
@@ -265,7 +285,17 @@ export async function createKernel({
       }
       return session;
     }
-    let files, pendingFiles;
+    function fileService() {
+      return (pendingFiles ??= import("./mounts.mjs")
+        .then(({ mountService }) => mountService(machine, abort.signal))
+        .then(
+          (service) => (files = service),
+          (error) => {
+            pendingFiles = undefined;
+            throw error;
+          },
+        ));
+    }
     const machine = {
       memoryMiB,
       get mounts() {
@@ -273,16 +303,7 @@ export async function createKernel({
       },
       async mount(path, source, options) {
         if (capturing) throw new Error("Cannot add a filesystem during a VM snapshot");
-        pendingFiles ??= import("./mounts.mjs")
-          .then(({ mountService }) => mountService(machine, abort.signal))
-          .then(
-            (service) => (files = service),
-            (error) => {
-              pendingFiles = undefined;
-              throw error;
-            },
-          );
-        const service = await pendingFiles;
+        const service = await fileService();
         if (capturing) throw new Error("Cannot add a filesystem during a VM snapshot");
         return service.mount(path, source, options);
       },
@@ -302,6 +323,7 @@ export async function createKernel({
         commit,
         hold,
         commitTimeoutMs = 30000,
+        parkTimeoutMs = 2000,
         dropCaches = halt || !!commit,
       } = {}) {
         if (format !== "object" && format !== "bytes") throw new TypeError("Unknown snapshot format");
@@ -311,11 +333,9 @@ export async function createKernel({
           throw new TypeError("A snapshot hold needs a commit function");
         if (!Number.isSafeInteger(commitTimeoutMs) || commitTimeoutMs < 0)
           throw new RangeError("Invalid snapshot commit timeout");
+        if (!Number.isSafeInteger(parkTimeoutMs) || parkTimeoutMs < 0)
+          throw new RangeError("Invalid snapshot park timeout");
         if (capturing) throw new Error("A snapshot is already in progress");
-        if (files?.mounts.size)
-          throw Object.assign(new Error("Unmount host filesystems before taking a snapshot"), {
-            code: "EBUSY",
-          });
         capturing = true;
         try {
           const ttys = [...terminals].map(({ sessionId: id, pid, pts, rows, cols }) => ({
@@ -325,7 +345,25 @@ export async function createKernel({
             rows,
             cols,
           }));
-          const state = await ask("snapshot", { stop: halt, hold: !!commit, dropCaches, format, ttys });
+          const deadline = performance.now() + parkTimeoutMs;
+          const options = {
+            stop: halt,
+            hold: !!commit,
+            dropCaches,
+            format,
+            ttys,
+            withMounts: !!files?.mounts.size,
+          };
+          let state;
+          for (;;) {
+            try {
+              state = await ask("snapshot", options);
+              break;
+            } catch (error) {
+              if (error.code !== "EBUSY" || performance.now() >= deadline) throw error;
+              await new Promise((resolve) => setTimeout(resolve, 40));
+            }
+          }
           if (commit) {
             const deadline = new AbortController();
             const commitSignal = AbortSignal.any([abort.signal, deadline.signal]);
@@ -377,12 +415,16 @@ export async function createKernel({
       spawn: (file, args, opts) => trackTerminal(spawnProcess(agent, file, args, opts)),
       attach: (session, opts) => trackTerminal(attachProcess(agent, session, opts)),
     };
-    for (const [path, spec] of Object.entries(mounts)) {
-      const wrapped =
-        spec?.fs &&
-        typeof spec.fs === "object" &&
-        Object.keys(spec).every((k) => k === "fs" || k === "readOnly");
-      await machine.mount(path, wrapped ? spec.fs : spec, wrapped ? { readOnly: spec.readOnly } : {});
+    if (Object.keys(mounts).length || savedMounts?.mounts?.length) {
+      const { mountSources } = await import("./mounts.mjs");
+      const supplied = mountSources(mounts);
+      if (savedMounts?.mounts?.length) {
+        const service = await fileService();
+        await service.restore(savedMounts, supplied, adopted);
+        worker.postMessage({ type: "mounts-ready" });
+      }
+      for (const [path, spec] of supplied)
+        await machine.mount(path, spec.source, { readOnly: spec.readOnly });
     }
     return machine;
   } catch (error) {

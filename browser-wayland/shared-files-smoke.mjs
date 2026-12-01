@@ -5,6 +5,7 @@ import { chromium } from "playwright-core";
 import { typeShellCommand } from "./terminal-input.mjs";
 const base = new URL(process.argv[2] ?? "http://127.0.0.1:4173/desktop/");
 base.searchParams.set("share", "1");
+base.searchParams.set("handoff", "1");
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
 try {
   for (const runtime of ["odin", "unkernel"]) {
@@ -36,13 +37,29 @@ try {
       await page.waitForFunction(
         () => document.querySelector("iframe")?.contentDocument?.title === "shared-ready",
       );
+      await guest.locator("#handoff").click();
+      const target = runtime === "odin" ? "unkernel" : "odin";
+      await guest.locator('#status[data-ready][data-runtime="' + target + '"]').waitFor();
+      await guest.locator("#handoff:not([disabled])").waitFor();
+      await page.waitForFunction(
+        () => document.querySelector("iframe")?.contentDocument?.title === "shared-ready",
+      );
+      await guest.locator("#desktop").click();
+      await typeShellCommand(
+        page,
+        `echo after-switch >> /shared/result.txt && printf '\\033]2;shared-resumed\\007'`,
+      );
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(
+        () => document.querySelector("iframe")?.contentDocument?.title === "shared-resumed",
+      );
       await panel.locator("summary").click();
       await panel.locator('input[name="path"]').fill("result.txt");
       const saved = page.waitForEvent("download");
       await panel.locator("button").click();
       const artifact = await saved;
       assert.equal(artifact.suggestedFilename(), "result.txt");
-      assert.equal(await readFile(await artifact.path(), "utf8"), "ブラウザから\nfrom-linux\n");
+      assert.equal(await readFile(await artifact.path(), "utf8"), "ブラウザから\nfrom-linux\nafter-switch\n");
       console.log(JSON.stringify({ runtime, upload: "素材.in", download: artifact.suggestedFilename() }));
     } finally {
       await page.close();

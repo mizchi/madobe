@@ -162,6 +162,150 @@ export class MemoryTree {
     if (!n.children) throw fsError("ENOTDIR");
     return [...n.children.keys()];
   }
+  #rename(from, old, to, dest) {
+    const node = this.#child(from, old),
+      existing = to.children.get(dest);
+    if (node === existing) return;
+    for (let ancestor = to; ancestor; ancestor = ancestor.parent)
+      if (ancestor === node) throw fsError("EINVAL", "Directory is its own ancestor");
+    if (existing) {
+      if (!!existing.children !== !!node.children) throw fsError(existing.children ? "EISDIR" : "ENOTDIR");
+      if (existing.children?.size) throw fsError("ENOTEMPTY");
+      this.#unlink(existing);
+    }
+    from.children.delete(old);
+    to.children.set(dest, node);
+    this.#changed(from);
+    this.#changed(to);
+    node.name = dest;
+    node.parent = to;
+    node.list = undefined;
+    node.ctime = now();
+  }
+  #parent(path) {
+    const parts = path.split("/").filter(Boolean),
+      name = checkName(parts.pop() ?? "");
+    const parent = this.#resolve(parts.join("/"));
+    if (!parent.children) throw fsError("ENOTDIR");
+    return { parent, name };
+  }
+  #attributes(node) {
+    return {
+      type: node.children ? "dir" : "file",
+      mode: node.mode & 0o7777,
+      size: node.size,
+      uid: node.uid,
+      gid: node.gid,
+      nlink: node.children
+        ? 2 + [...node.children.values()].filter((n) => n.children).length
+        : Number(node.linked),
+      ino: node.id,
+      version: node.version,
+      atimeMs: node.atime * 1000,
+      mtimeMs: node.mtime * 1000,
+      ctimeMs: node.ctime * 1000,
+    };
+  }
+  #set(node, attr) {
+    if (attr.size !== undefined) this.#resize(node, attr.size);
+    if (attr.mode !== undefined) node.mode = (node.mode & 0o170000) | (attr.mode & 0o7777);
+    if (attr.uid !== undefined) node.uid = attr.uid;
+    if (attr.gid !== undefined) node.gid = attr.gid;
+    if (attr.atimeMs !== undefined) node.atime = Math.floor(attr.atimeMs / 1000);
+    if (attr.mtimeMs !== undefined) node.mtime = Math.floor(attr.mtimeMs / 1000);
+    node.ctime = now();
+    node.version++;
+  }
+  // The public methods implement the upstream Fs contract as well. The same
+  // storage object can therefore be handed to a new host after a snapshot.
+  getattr(path) {
+    return this.#attributes(this.#resolve(path));
+  }
+  readdir(path) {
+    const node = this.#resolve(path);
+    if (!node.children) throw fsError("ENOTDIR");
+    return [...node.children].map(([name, n]) => ({ name, type: n.children ? "dir" : "file", ino: n.id }));
+  }
+  open(path, flags) {
+    const node = this.#resolve(path);
+    if (node.children) throw fsError("EISDIR");
+    if (flags.truncate) {
+      this.#resize(node, 0);
+      this.#changed(node);
+    }
+    node.refs++;
+    let closed = false;
+    const live = () => {
+      if (closed) throw fsError("EBADF");
+    };
+    return {
+      read: (o, n) => {
+        live();
+        if (!flags.read) throw fsError("EBADF");
+        node.atime = now();
+        return node.data.slice(o, Math.min(node.size, o + n));
+      },
+      write: (o, data) => {
+        live();
+        if (!flags.write) throw fsError("EBADF");
+        return this.#write(node, flags.append ? node.size : o, data);
+      },
+      getattr: () => {
+        live();
+        return this.#attributes(node);
+      },
+      setattr: (a) => {
+        live();
+        this.#set(node, a);
+      },
+      close: () => {
+        if (!closed) {
+          closed = true;
+          node.refs--;
+          this.#collect(node);
+        }
+      },
+    };
+  }
+  create(path, mode) {
+    const { parent, name } = this.#parent(path);
+    this.#add(parent, name, 0o100000 | (mode & 0o7777), 0);
+    return this.open(path, { read: true, write: true });
+  }
+  mkdir(path, mode) {
+    const { parent, name } = this.#parent(path);
+    this.#add(parent, name, 0o40000 | (mode & 0o7777), 0);
+  }
+  remove(path, dir) {
+    const { parent, name } = this.#parent(path),
+      node = this.#child(parent, name);
+    if (!!node.children !== dir) throw fsError(node.children ? "EISDIR" : "ENOTDIR");
+    if (node.children?.size) throw fsError("ENOTEMPTY");
+    this.#unlink(node);
+  }
+  rename(from, to) {
+    const a = this.#parent(from),
+      b = this.#parent(to);
+    this.#rename(a.parent, a.name, b.parent, b.name);
+  }
+  setattr(path, attr) {
+    this.#set(this.#resolve(path), attr);
+  }
+  describeInode(id) {
+    const n = this.#nodes.get(id);
+    if (!n) return { path: "/", type: "file", gone: true };
+    const parts = [];
+    let linked = true;
+    for (let cur = n; cur.parent; cur = cur.parent) {
+      parts.push(cur.name);
+      linked &&= cur.linked;
+    }
+    return {
+      path: "/" + parts.reverse().join("/"),
+      type: n.children ? "dir" : "file",
+      ...(!linked ? { gone: true } : {}),
+    };
+  }
   // JS owns storage. The Odin server validates the wire protocol and fids.
   operations(getMemory, readOnly, counters) {
     const n = (id) => {
@@ -228,10 +372,7 @@ export class MemoryTree {
         [node.size, node.atime, node.mtime, node.ctime].forEach((x, i) =>
           v.setBigUint64(p + 8 * i, BigInt(x), true),
         );
-        const links = node.children
-          ? 2 + [...node.children.values()].filter((v) => v.children).length
-          : Number(node.linked);
-        [node.mode, node.uid, node.gid, links, node.version].forEach((x, i) =>
+        [node.mode, node.uid, node.gid, this.#attributes(node).nlink, node.version].forEach((x, i) =>
           v.setUint32(p + 32 + 4 * i, x, true),
         );
         return 0;
@@ -240,14 +381,14 @@ export class MemoryTree {
         writable();
         const node = n(id),
           t = now();
-        if (valid & 8) this.#resize(node, Number(size));
-        if (valid & 1) node.mode = (node.mode & 0o170000) | (mode & 0o7777);
-        if (valid & 2) node.uid = uid;
-        if (valid & 4) node.gid = gid;
-        if (valid & 16) node.atime = valid & 128 ? Number(atime) : t;
-        if (valid & 32) node.mtime = valid & 256 ? Number(mtime) : t;
-        node.ctime = t;
-        node.version++;
+        this.#set(node, {
+          ...(valid & 8 ? { size: Number(size) } : {}),
+          ...(valid & 1 ? { mode } : {}),
+          ...(valid & 2 ? { uid } : {}),
+          ...(valid & 4 ? { gid } : {}),
+          ...(valid & 16 ? { atimeMs: 1000 * (valid & 128 ? Number(atime) : t) } : {}),
+          ...(valid & 32 ? { mtimeMs: 1000 * (valid & 256 ? Number(mtime) : t) } : {}),
+        });
         return 0;
       },
       entry: (id, index, p, np) => {
@@ -262,29 +403,7 @@ export class MemoryTree {
       },
       rename_at: (id, p, l, did, dp, dl) => {
         writable();
-        const from = dir(id),
-          to = dir(did),
-          old = checkName(name(p, l)),
-          dest = checkName(name(dp, dl));
-        const node = this.#child(from, old),
-          existing = to.children.get(dest);
-        if (node === existing) return 0;
-        for (let a = to; a; a = a.parent)
-          if (a === node) throw fsError("EINVAL", "Directory is its own ancestor");
-        if (existing) {
-          if (!!existing.children !== !!node.children)
-            throw fsError(existing.children ? "EISDIR" : "ENOTDIR");
-          if (existing.children?.size) throw fsError("ENOTEMPTY");
-          this.#unlink(existing);
-        }
-        from.children.delete(old);
-        to.children.set(dest, node);
-        this.#changed(from);
-        this.#changed(to);
-        node.name = dest;
-        node.parent = to;
-        node.list = undefined;
-        node.ctime = now();
+        this.#rename(dir(id), checkName(name(p, l)), dir(did), checkName(name(dp, dl)));
         return 0;
       },
       unlink_at: (id, p, l, flags) => {

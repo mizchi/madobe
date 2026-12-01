@@ -13,7 +13,7 @@ REQUEST, RESPONSE, RESET, SHUTDOWN, DATA, CREDIT, ASK_CREDIT :: 1, 2, 3, 4, 5, 6
 OPENED, ACCEPTED, READABLE, READ_END, CLOSED, WRITABLE :: 1, 2, 3, 4, 5, 6
 Socket :: struct {
 	id, local, remote: u32,
-	established, asked: bool,
+	established, asked, preserved: bool,
 	local_shutdown, peer_shutdown: u32,
 	sent, received, consumed, advertised: u32,
 	peer_window, peer_consumed: u32,
@@ -244,4 +244,42 @@ vsock_shutdown :: proc "c" (id, flags: u32) {
 		send_packet(s, RESET)
 		end_socket(s, false)
 	}
+}
+
+// Only quiet, fully established filesystem streams survive a checkpoint.
+@(export)
+vsock_parked :: proc "c" (id:u32) -> bool {
+    s:=socket_by_id(id)
+    return s!=nil && s.established && !s.asked && s.local_shutdown==0 && s.peer_shutdown==0 && s.received==s.consumed
+}
+@(export)
+vsock_counter :: proc "c" (id,field:u32) -> u32 {
+    s:=socket_by_id(id)
+    if s==nil do return 0
+    switch field {
+    case 0: return s.received
+    case 1: return s.consumed
+    case 2: return s.advertised
+    case 3: return s.peer_window
+    case 4: return s.peer_consumed
+    case 5: return s.sent
+    }
+    return 0
+}
+@(export)
+vsock_adopt :: proc "c" (local,remote,received,consumed,advertised,window,peer_consumed,sent:u32)->bool {
+    if local!=564 || remote==0 || received!=consumed do return false
+    for s in sockets {if s.id!=0 && s.local==local && s.remote==remote do return false}
+    s:=new_socket(local,remote)
+    if s==nil do return false
+    s.established,s.preserved=true,true
+    s.received,s.consumed,s.advertised=received,consumed,advertised
+    s.peer_window,s.peer_consumed,s.sent=window,peer_consumed,sent
+    notify(s,7)
+    return true
+}
+@(export)
+vsock_keep :: proc "c" (guest,host:u32)->u32 {
+    for s in sockets {if s.id!=0 && s.preserved && s.remote==guest && s.local==host do return 1}
+    return 0
 }

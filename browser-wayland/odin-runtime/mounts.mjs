@@ -23,24 +23,64 @@ function loadProtocol() {
     },
   ));
 }
-async function serve(stream, module, exports, onEnd) {
+async function serve(stream, module, exports, onEnd, restoring) {
   const reader = stream.readable.getReader(),
     writer = stream.writable.getWriter();
   let core,
     owner,
     storage,
     chunk = new Uint8Array(0),
-    cursor = 0;
+    cursor = 0,
+    inFrame = false,
+    saving;
   const memory = () => core.memory.buffer;
+  function attach(share) {
+    owner = share;
+    owner.stream = stream;
+    storage = owner.tree.operations(memory, owner.readOnly, owner.stats);
+    owner.save = () => {
+      if (inFrame || cursor !== chunk.length)
+        throw fsError("EBUSY", "9P request still in flight at " + owner.path);
+      saving = [];
+      try {
+        const msize = core.p9_visit();
+        return {
+          name: owner.name,
+          msize,
+          fids: saving,
+          conn: { id: stream.socketId, localPort: stream.localPort, remotePort: stream.remotePort },
+        };
+      } finally {
+        saving = undefined;
+      }
+    };
+  }
   const fs = {
     attach(ptr, len) {
       const name = new TextDecoder().decode(new Uint8Array(memory(), ptr, len));
       const share = exports.get(name);
       if (!share || (owner && share !== owner) || (share.stream && share.stream !== stream)) return -13;
-      owner = share;
-      owner.stream = stream;
-      storage = owner.tree.operations(memory, owner.readOnly, owner.stats);
+      attach(share);
       return owner.tree.root.id;
+    },
+    save_fid(fid, inode, flags, opened) {
+      const desc = owner.tree.describeInode(inode);
+      const openedFile = opened && desc.type === "file";
+      saving.push({
+        fid: fid >>> 0,
+        ...desc,
+        ...(openedFile
+          ? {
+              open: {
+                read: (flags & 3) !== 1,
+                write: (flags & 3) !== 0,
+                append: !!(flags & 0o2000),
+                ino: String(inode >>> 0),
+              },
+            }
+          : {}),
+        ...(desc.gone && openedFile ? { orphan: true } : {}),
+      });
     },
   };
   for (const i of WebAssembly.Module.imports(module)) {
@@ -58,6 +98,7 @@ async function serve(stream, module, exports, onEnd) {
         chunk = next.value;
         cursor = 0;
       }
+      inFrame = true;
       const n = Math.min(chunk.length - cursor, dst.length - offset);
       dst.set(chunk.subarray(cursor, cursor + n), offset);
       offset += n;
@@ -67,6 +108,29 @@ async function serve(stream, module, exports, onEnd) {
   }
   try {
     core = (await WebAssembly.instantiate(module, { fs })).exports;
+    if (restoring) {
+      attach(restoring.share);
+      const state = restoring.saved;
+      if (!Number.isInteger(state.msize) || !core.p9_resume(state.msize) || !Array.isArray(state.fids))
+        throw fsError("EINVAL", "Invalid saved 9P session");
+      for (const f of state.fids) {
+        if (!Number.isInteger(f.fid) || f.fid < 0 || f.fid > 0xffffffff || typeof f.path !== "string")
+          throw fsError("EINVAL", "Invalid saved 9P fid");
+        let node = 0;
+        if (!f.gone && !f.orphan) {
+          try {
+            const info = owner.tree.getattr(f.path);
+            if (info.type === f.type && (!f.open || String(info.ino) === f.open.ino)) node = info.ino;
+          } catch (e) {
+            if (e.code !== "ENOENT" && e.code !== "ENOTDIR") throw e;
+          }
+        }
+        const flags = f.open ? (f.open.write ? (f.open.read ? 2 : 1) : 0) | (f.open.append ? 0o2000 : 0) : 0;
+        if (!core.p9_restore_fid(f.fid, node, flags, Number(!!f.open)))
+          throw fsError("EINVAL", "Duplicate or excess 9P fids");
+      }
+      restoring.ready.resolve();
+    }
     const rx = new Uint8Array(memory(), core.p9_input(), 131072);
     const tx = new Uint8Array(memory(), core.p9_output(), 131072);
     const header = new DataView(rx.buffer, rx.byteOffset, 4);
@@ -81,7 +145,11 @@ async function serve(stream, module, exports, onEnd) {
         if (tx[4] === 7) owner.stats.errors++;
       }
       await writer.write(tx.slice(0, n));
+      inFrame = false;
     }
+  } catch (error) {
+    restoring?.ready.reject(error);
+    throw error;
   } finally {
     core?.p9_reset();
     reader.releaseLock();
@@ -99,8 +167,8 @@ export async function mountService(vm, signal) {
     clients = new Set();
   let next = 1;
   function forget(share) {
-    exports.delete(share.name);
-    mounts.delete(share.path);
+    if (exports.get(share.name) === share) exports.delete(share.name);
+    if (mounts.get(share.path) === share) mounts.delete(share.path);
     share.mounted = false;
   }
   signal.addEventListener(
@@ -132,29 +200,75 @@ export async function mountService(vm, signal) {
       throw fsError(code, message.trim());
     }
   }
-  return {
-    mounts,
-    async mount(path, source, { readOnly = false } = {}) {
-      path = mountPath(path);
-      signal.throwIfAborted();
-      if (mounts.has(path)) throw fsError("EBUSY", "Mount already exists: " + path);
-      const tree = source instanceof MemoryTree ? source : new MemoryTree(source);
-      const share = {
-        path,
-        tree,
-        readOnly,
-        mounted: false,
-        name: "fs" + next++,
-        stats: { requests: 0, errors: 0, bytesRead: 0, bytesWritten: 0 },
-        async unmount() {
-          if (!share.mounted) return;
+  function register(path, name, source, readOnly) {
+    if (mounts.has(path) || exports.has(name)) throw fsError("EBUSY", "Mount already exists: " + path);
+    const tree = source instanceof MemoryTree ? source : new MemoryTree(source);
+    const share = {
+      path,
+      tree,
+      readOnly,
+      mounted: false,
+      name,
+      stats: { requests: 0, errors: 0, bytesRead: 0, bytesWritten: 0 },
+      async unmount() {
+        if (!share.mounted) return;
+        share.unmounting = true;
+        try {
           await run("umount", [path]);
           forget(share);
           share.stream?.close();
-        },
+        } finally {
+          share.unmounting = false;
+        }
+      },
+    };
+    exports.set(name, share);
+    mounts.set(path, share);
+    return share;
+  }
+  return {
+    mounts,
+    save() {
+      if (!mounts.size) return;
+      return {
+        next,
+        mounts: [...mounts.values()].map((m) => {
+          if (!m.mounted || m.unmounting || !m.save)
+            throw fsError("EBUSY", "9P mount is changing: " + m.path);
+          return { path: m.path, readOnly: !!m.readOnly, export: m.save() };
+        }),
       };
-      exports.set(share.name, share);
-      mounts.set(path, share);
+    },
+    async restore(state, supplied, sockets) {
+      next = state.next;
+      if (!Number.isInteger(next) || next < 1) throw fsError("EINVAL", "Invalid next 9P export");
+      for (const m of state.mounts) {
+        const p = mountPath(m.path),
+          spec = supplied.get(p);
+        if (!spec || !!spec.readOnly !== !!m.readOnly)
+          throw fsError("EINVAL", "Missing or incompatible host filesystem at " + p);
+        const e = m.export,
+          stream = sockets.get(e.conn.remotePort);
+        if (!stream || stream.localPort !== e.conn.localPort)
+          throw fsError("EINVAL", "Missing saved 9P stream");
+        sockets.delete(e.conn.remotePort);
+        const share = register(p, e.name, spec.source, !!m.readOnly);
+        const ready = Promise.withResolvers();
+        clients.add(stream);
+        serve(stream, module, exports, forget, { share, saved: e, ready })
+          .catch((error) => {
+            if (!signal.aborted) console.warn("Restored 9P stream ended", error);
+          })
+          .finally(() => clients.delete(stream));
+        await ready.promise;
+        share.mounted = true;
+        supplied.delete(p);
+      }
+    },
+    async mount(path, source, { readOnly = false } = {}) {
+      path = mountPath(path);
+      signal.throwIfAborted();
+      const share = register(path, "fs" + next++, source, readOnly);
       try {
         const cmd =
           'if test -x /opt/wayland/madobe-mount9p; then exec /opt/wayland/madobe-mount9p "$@"; else exec /usr/bin/kwbox 9p "$@"; fi';
@@ -169,4 +283,18 @@ export async function mountService(vm, signal) {
       }
     },
   };
+}
+
+export function mountSources(options) {
+  const sources = new Map();
+  for (const [path, spec] of Object.entries(options)) {
+    const wrapped =
+      spec?.fs &&
+      typeof spec.fs === "object" &&
+      Object.keys(spec).every((k) => k === "fs" || k === "readOnly");
+    const p = mountPath(path);
+    if (sources.has(p)) throw fsError("EINVAL", "Repeated mount point: " + p);
+    sources.set(p, { source: wrapped ? spec.fs : spec, readOnly: !!(wrapped && spec.readOnly) });
+  }
+  return sources;
 }

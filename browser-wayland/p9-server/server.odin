@@ -4,6 +4,7 @@ package p9
 
 foreign import fs "fs"
 foreign fs {
+	save_fid :: proc "c" (id, inode, flags, opened: u32) ---
 	attach :: proc "c" (name: rawptr, size: u32) -> i32 ---
 	lookup :: proc "c" (dir: u32, name: rawptr, size: u32) -> i32 ---
 	create :: proc "c" (dir: u32, name: rawptr, size, mode, gid: u32) -> i32 ---
@@ -66,34 +67,68 @@ put_string :: proc "contextless" (w: ^Writer, s: []u8) {
 }
 
 Fid :: struct {
-	id, inode, flags: u32,
-	used, opened:     bool,
+	id, inode, flags:      u32,
+	used, deleted, opened: bool,
 }
 fids: [4096]Fid
-fid :: proc "contextless" (id: u32) -> ^Fid {
-	for &f in fids {if f.used && f.id == id do return &f}
-	return nil
+
+// Linear probing keeps Linux's sparse 32-bit fids independent of the number
+// of files in the tree. Tombstones preserve colliding lookup chains.
+fid_slot :: proc "contextless" (id: u32, insert: bool) -> ^Fid {
+	start := (id * 2654435761) & 4095
+	free: ^Fid
+	for offset in u32(0) ..< 4096 {
+		f := &fids[(start + offset) & 4095]
+		if f.used {if f.id == id do return f; continue}
+		if free == nil do free = f
+		if !f.deleted do break
+	}
+	return free if insert else nil
 }
+fid :: proc "contextless" (id: u32) -> ^Fid {return fid_slot(id, false)}
 drop :: proc "contextless" (f: ^Fid) {
-	retain(f.inode, -1)
-	f^ = {}
+	if f.inode != 0 do retain(f.inode, -1)
+	f^ = {
+		deleted = true,
+	}
 }
 bind_fid :: proc "contextless" (id, inode: u32) -> i32 {
-	if fid(id) != nil do return -17
-	for &f in fids {
-		if !f.used {f = {
-				id    = id,
-				inode = inode,
-				used  = true,
-			}; retain(inode, 1); return 0}
+	f := fid_slot(id, true)
+	if f == nil do return -24
+	if f.used do return -17
+	f^ = {
+		id    = id,
+		inode = inode,
+		used  = true,
 	}
-	return -24
+	if inode != 0 do retain(inode, 1)
+	return 0
 }
 @(export)
 p9_reset :: proc "c" () {
-	for &f in fids {if f.used do drop(&f)}
+	for &f in fids {if f.used do drop(&f); f = {}}
 	negotiated = false
 	msize = LIMIT
+}
+@(export)
+p9_visit :: proc "c" () -> u32 {
+	for f in fids {
+		if f.used do save_fid(f.id, f.inode, f.flags, u32(f.opened))
+	}
+	return msize
+}
+@(export)
+p9_resume :: proc "c" (limit: u32) -> bool {
+	if limit < 256 || limit > LIMIT do return false
+	msize, negotiated = limit, true
+	return true
+}
+@(export)
+p9_restore_fid :: proc "c" (id, inode, flags, opened: u32) -> bool {
+	if bind_fid(id, inode) != 0 do return false
+	f := fid(id)
+	f.flags, f.opened = flags, opened != 0
+	return true
 }
 kind :: proc "contextless" (info: Stat) -> u32 {return (info.mode >> 12) & 15}
 qid :: proc "contextless" (w: ^Writer, node: u32, info: Stat) {
@@ -138,6 +173,7 @@ answer :: proc "contextless" (op: u32, r: ^Reader, w: ^Writer) -> i32 {
 	f := fid(id)
 	if f == nil do return -9
 	node := f.inode
+	if node == 0 && op != 120 do return -116
 	switch op {
 	case 110:
 		// Twalk; zero names clones a fid

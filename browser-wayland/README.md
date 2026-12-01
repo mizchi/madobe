@@ -92,7 +92,9 @@ Odin ホストでは Linux の `sched_yield` を Worker のメッセージキュ
 
 `?share=1` で Linux ターミナルを開く。「共有フォルダー /shared」でファイルを選ぶと、ゲストの `/shared` に現れる。端末で編集し、同じメニューに相対パスを入れると保存できる。ファイルツリーは実行中の VM に付属するブラウザのメモリ上に置く。[共有フォルダーのデモ](https://mizchi.github.io/madobe/?share=1) · [ブラウザでの往復試験](./shared-files-smoke.mjs)
 
-Odin の 9P2000.L サーバーが VSOCK 564 で Linux の v9fs に応答する。`vm.mount(path, tree, {readOnly})` と起動時の `mounts` をサポートする。通常ファイルの読み書き・追記、ディレクトリ、名前変更、削除、権限変更を実装した。AArch64 の Odin ヘルパーが Linux の `mount(2)` を呼ぶ。上流のヘルパーを退避して、日本語名と 1 MiB 超のバイナリ、名前変更・削除後のファイル記述子を照合した。ホストファイルシステム付き VM は共有をアンマウントしてからスナップショットを作れる。[プロトコル](./p9-server/server.odin) · [相互運用テスト](./mount-smoke.mjs)
+Odin の 9P2000.L サーバーが VSOCK 564 で Linux の v9fs に応答する。`vm.mount(path, tree, {readOnly})` と起動時の `mounts` をサポートする。通常ファイルの読み書き・追記、ディレクトリ、名前変更、削除、権限変更を実装した。AArch64 の Odin ヘルパーが Linux の `mount(2)` を呼ぶ。上流のヘルパーを退避して、日本語名と 1 MiB 超のバイナリ、名前変更・削除後のファイル記述子を照合した。共有をマウントした状態でもスナップショットを作れる。復元時には同じホスト側のファイルツリーを渡す。[プロトコル](./p9-server/server.odin) · [相互運用テスト](./mount-smoke.mjs)
+
+`?share=1&handoff=1` では共有中のブラウザファイルを持ったままホストを往復できる。9P のファイル識別子・開き方と VSOCK の流量制御を保存し、Linux が保存済みのソケットを再利用する。端末で開いた読み取り・追記用の 2 つの記述子を保ち、同じ PID が 3 ホストで順に別の行を読んだ。共有ツリーの実体はブラウザに残り、スナップショットには含まれない。[ファイル付き移行デモ](https://mizchi.github.io/madobe/?share=1&handoff=1) · [記述子とオフセットの試験](./mount-restore-smoke.mjs)
 
 ### ゲスト内の TCP サービスに接続する
 

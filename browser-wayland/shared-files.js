@@ -1,11 +1,8 @@
 // This filesystem belongs to the current VM. Browser files enter it only when
 // selected, and edited files leave it through an explicit download.
-export async function shareFiles(vm, provider, runtime, signal) {
-  const root = { "welcome.txt": "Madobe の共有フォルダーです。\n" };
-  const tree =
-    runtime === "odin"
-      ? new (await import("./odin-runtime/memory-fs.mjs")).MemoryTree(root)
-      : new provider.MemoryFs(root);
+export async function shareFiles(vm, signal) {
+  const { MemoryTree } = await import("./odin-runtime/memory-fs.mjs");
+  const tree = new MemoryTree({ "welcome.txt": "Madobe の共有フォルダーです。\n" });
   await vm.mount("/opt/wayland/shared", tree);
   signal.throwIfAborted();
   const panel = document.querySelector("#shared-files");
@@ -52,4 +49,5 @@ export async function shareFiles(vm, provider, runtime, signal) {
     { signal },
   );
   document.querySelector("#status").dataset.share = "true";
+  return tree;
 }

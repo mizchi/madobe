@@ -30,7 +30,9 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, cpu, cpuQuantum,
     streams = new Map(),
     connecting = new Map();
   let snapshotRequest, snapshotMemory, fingerprint, socketConfig;
-  let resumeSnapshot;
+  let resumeSnapshot, mountReport;
+  const restoredFiles = Promise.withResolvers();
+  const creditFields = ["rxCnt", "fwdCnt", "sentFwd", "peerBufAlloc", "peerFwdCnt", "txCnt"];
   let clockOffset = 0,
     consoleSize = 0,
     inputBytes = 0,
@@ -102,7 +104,7 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, cpu, cpuQuantum,
     stream.port.postMessage({ type: "written" });
   }
   function streamEvent(event, id, local, remote, ptr, size) {
-    if (event === 1 || event === 2) {
+    if (event === 1 || event === 2 || event === 7) {
       const { port1, port2 } = new MessageChannel();
       streams.set(id, { port: port1, write: null });
       port1.onmessage = ({ data }) => {
@@ -117,7 +119,17 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, cpu, cpuQuantum,
         } else if (data.type === "consumed") hostCore.vsock_consumed(id, data.bytes);
         else if (data.type === "shutdown") hostCore.vsock_shutdown(id, data.flags);
       };
-      postMessage({ type: "stream", local, remote, request: connecting.get(id), port: port2 }, [port2]);
+      postMessage(
+        {
+          type: event === 7 ? "adopted-stream" : "stream",
+          id,
+          local,
+          remote,
+          request: connecting.get(id),
+          port: port2,
+        },
+        [port2],
+      );
       connecting.delete(id);
       return;
     }
@@ -217,7 +229,12 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, cpu, cpuQuantum,
   const suspended = new Map();
   const dropped = Symbol("completed Linux task");
   dispatch = (data) => {
-    if (data.type === "connect") {
+    if (data.type === "mounts-ready") {
+      restoredFiles.resolve();
+    } else if (data.type === "mount-report") {
+      if (data.message) mountReport?.reject(Object.assign(new Error(data.message), { code: data.code }));
+      else mountReport?.resolve(data.mounts);
+    } else if (data.type === "connect") {
       const id = wasi.vsock_connect(data.port);
       if (id) connecting.set(id, data.request);
       else postMessage({ type: "refused", request: data.request });
@@ -362,11 +379,35 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, cpu, cpuQuantum,
     if (!pending) return -16;
     snapshotRequest = undefined;
     try {
-      if (result) throw new Error("Guest could not park all tasks: " + result + " " + stringAt(blocker, 64));
-      if (shared?.busy) throw new Error("A shared-memory request is still in flight");
-      if (wasi.block_busy()) throw new Error("A guest disk request is still in flight");
+      if (result)
+        throw Object.assign(
+          new Error("Guest could not park all tasks: " + result + " " + stringAt(blocker, 64)),
+          { code: result === -16 ? "EBUSY" : undefined },
+        );
+      if (shared?.busy)
+        throw Object.assign(new Error("A shared-memory request is still in flight"), { code: "EBUSY" });
+      if (wasi.block_busy())
+        throw Object.assign(new Error("A guest disk request is still in flight"), { code: "EBUSY" });
       if (packets.length || [...streams.values()].some((stream) => stream.write))
-        throw new Error("A VSOCK transfer is still in flight");
+        throw Object.assign(new Error("A VSOCK transfer is still in flight"), { code: "EBUSY" });
+      let mounts;
+      if (pending.withMounts) {
+        mountReport = Promise.withResolvers();
+        postMessage({ type: "mount-state" });
+        try {
+          mounts = await mountReport.promise;
+        } finally {
+          mountReport = undefined;
+        }
+        for (const m of mounts?.mounts ?? []) {
+          const { id, localPort, remotePort } = m.export.conn;
+          if (!streams.has(id) || !wasi.vsock_parked(id))
+            throw Object.assign(new Error("Host filesystem stream has data in flight"), { code: "EBUSY" });
+          m.export.conn = { localPort, remotePort };
+          for (const [index, key] of creditFields.entries())
+            m.export.conn[key] = wasi.vsock_counter(id, index) >>> 0;
+        }
+      }
       snapshotMemory = new Uint8Array(bytes.length);
       const freeBytes = Number(wasi.snapshot_copy(bytes.length, BigInt(bitmap), BigInt(bits)));
       if (freeBytes < 0) throw new Error("Invalid free page bitmap");
@@ -381,7 +422,10 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, cpu, cpuQuantum,
         consoleSize,
         input: savedInput(),
         disks: disk ? [disk.snapshotState()] : [],
-        devices: { vsock: socketConfig ?? null, ...(shared ? { shm: shared.save() } : {}) },
+        devices: {
+          vsock: mounts ? { ...socketConfig, mounts } : (socketConfig ?? null),
+          ...(shared ? { shm: shared.save() } : {}),
+        },
         ...(pending.ttys?.length ? { ttys: pending.ttys } : {}),
       };
       if (pending.format === "bytes") {
@@ -396,7 +440,12 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, cpu, cpuQuantum,
       if (pending.stop) return new Promise(() => {});
       return 0;
     } catch (error) {
-      postMessage({ type: "request-error", request: pending.request, message: String(error) });
+      postMessage({
+        type: "request-error",
+        request: pending.request,
+        message: String(error),
+        code: error.code,
+      });
       return result ? 0 : -16;
     } finally {
       snapshotMemory = undefined;
@@ -444,7 +493,7 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, cpu, cpuQuantum,
       if (ptr) bytes.set(packet.subarray(0, max), Number(ptr));
       return packet.length;
     },
-    wasm_driver_vsock_keep: () => 0,
+    wasm_driver_vsock_keep: (guest, host) => wasi.vsock_keep(guest, host),
     kw_host_jit_caps: wasi.jit_caps,
     kw_host_jit_compile: (p, n, slot, flags) => wasi.jit_compile(BigInt(p), BigInt(n), slot, flags),
     kw_host_jit_free: wasi.jit_free,
@@ -490,6 +539,7 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, cpu, cpuQuantum,
   if (Number(linux._end.value) + 32 * 1048576 + archive.length > bytes.length)
     throw new Error("Guest image exceeds its memory budget");
   fingerprint = stringAt(linux.linux_banner.value, 512).trim();
+  let waitingForMounts = false;
   if (restore) {
     if (
       restore.version !== 1 ||
@@ -502,8 +552,7 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, cpu, cpuQuantum,
     if (
       !Object.hasOwn(devices, "vsock") ||
       Object.hasOwn(devices, "shm") !== !!shared ||
-      Object.keys(devices).some((key) => key !== "vsock" && key !== "shm") ||
-      devices.vsock?.mounts
+      Object.keys(devices).some((key) => key !== "vsock" && key !== "shm")
     )
       throw new Error("Snapshot requires unsupported devices or host filesystem mounts");
     if (!Number.isFinite(restore.monotonicMs) || !(restore.input instanceof Uint8Array))
@@ -516,11 +565,22 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, cpu, cpuQuantum,
     consoleSize = restore.consoleSize >>> 0;
     if (devices.vsock && hostAbi.wasm_driver_vsock_init(devices.vsock.guestCid, devices.vsock.rxMax))
       throw new Error("Invalid VSOCK device in snapshot");
+    for (const mount of devices.vsock?.mounts?.mounts ?? []) {
+      const conn = mount.export.conn;
+      const fields = ["localPort", "remotePort", ...creditFields].map((k) => conn[k]);
+      if (
+        !fields.every((n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff) ||
+        !wasi.vsock_adopt(...fields)
+      )
+        throw new Error("Invalid VSOCK stream for the saved 9P mount");
+      waitingForMounts = true;
+    }
     if (devices.shm) shared.restore(devices.shm);
     consoleInput(restore.input);
     packed = restore = undefined;
   }
   const fork = WebAssembly.promising(linux.ret_from_fork);
   postMessage({ type: "start" });
+  if (waitingForMounts) await restoredFiles.promise;
   await WebAssembly.promising(resuming ? linux.kw_resume : linux._start)().catch(onTrap);
 }
