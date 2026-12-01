@@ -87,7 +87,11 @@ start_child :: proc "contextless" (fd: linux.Fd, cmd: ^Command, io: ^Child_IO) -
 			message = "setsid failed"
 		} else if !cmd.pipes && linux.ioctl(io.descriptors[0], TIOCSCTTY, 0) != 0 {
 			message = "setting controlling terminal failed"
-		} else if linux.chdir(cmd.cwd) != nil {
+		} else if !become_account(cmd,-1 if cmd.pipes else io.descriptors[0]) {
+			message = "cannot enter guest account"
+		} else if cmd.cwd != nil && linux.chdir(cmd.cwd) != nil {
+			message = "cannot change working directory"
+		} else if cmd.cwd == nil && linux.chdir(cmd.account.home) != nil && linux.chdir("/") != nil {
 			message = "cannot change working directory"
 		} else {
 			for child_fd, target in io.descriptors {

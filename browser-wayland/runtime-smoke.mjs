@@ -80,6 +80,34 @@ try {
             end,
           };
         }
+        async function accounts() {
+          const setup = await vm.exec("sh", [
+            "-ec",
+            [
+              "mkdir -p /home/editor; chown 1654:1840 /home/editor",
+              "echo 'editor:x:1654:1840::/home/editor:/bin/sh' >> /etc/passwd",
+              "echo 'editors:x:1840:' >> /etc/group; echo 'review:x:1998:editor' >> /etc/group",
+            ].join("; "),
+          ]);
+          if (setup.exitCode !== 0) throw new Error(setup.stderr);
+          const script = 'printf "%s|%s|%s|%s|%s|%s" "$(id -u)" "$(id -g)" "$(id -G)" "$HOME" "$PWD" "$USER"';
+          const named = await vm.exec("sh", ["-c", script], { user: "editor" });
+          const numbered = await vm.exec("sh", ["-c", script], {
+            user: 1654,
+            env: { USER: "custom" },
+            cwd: "/tmp",
+          });
+          const term = await vm.spawn("sh", ["-c", 'stat -c "%u:%g:%a" "$(tty)"'], { user: "editor" });
+          const stat = (await new Response(term.output).text()).trim();
+          const end = await term.ended;
+          let missing = false;
+          try {
+            await vm.exec("id", [], { user: "absent" });
+          } catch {
+            missing = true;
+          }
+          return { named: named.stdout, numbered: numbered.stdout, stat, end, missing };
+        }
         async function run() {
           const [identity, process, server] = await Promise.all([
             vm.exec("uname", ["-smr"]),
@@ -117,6 +145,7 @@ try {
             "-c",
             "dd if=/dev/zero bs=65536 count=32 2>/dev/null | sha256sum",
           ]);
+          const account = await accounts();
           const tcp = await loopback();
           const jit = runtime === "odin" ? await vm.jitStats() : null;
           return {
@@ -126,6 +155,7 @@ try {
             digest: digest.stdout.trim().split(" ")[0],
             jit,
             tcp,
+            account,
             roundTripBytes: same ? input.length : 0,
             binaryExit: binary.exitCode,
             tty,
@@ -160,6 +190,13 @@ try {
     assert.deepEqual(actual.process, { stdout: "日本語@/tmp", stderr: "err", exitCode: 23, signal: null });
     assert.equal(actual.roundTripBytes, 1024 * 1024 + 37);
     assert.equal(actual.binaryExit, 0);
+    assert.deepEqual(actual.account, {
+      named: "1654|1840|1840 1998|/home/editor|/home/editor|editor",
+      numbered: "1654|1840|1840 1998|/home/editor|/tmp|custom",
+      stat: "1654:5:620",
+      end: { type: "exit", code: 0 },
+      missing: true,
+    });
     assert.deepEqual(actual.tcp, {
       same: true,
       greeting: "ready\n",

@@ -35,6 +35,7 @@ run_session :: proc "contextless" (sock: linux.Fd) {
 		serve_tcp(sock, cmd.tcp_port)
 		return
 	}
+	if why := load_account(&cmd); why != "" do fail(sock,why)
 	io := open_io(sock, &cmd)
 	pid := start_child(sock, &cmd, &io)
 	reaped := false

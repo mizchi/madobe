@@ -60,6 +60,13 @@ function openRequest(file, args, pipes, options) {
     option(0x84, options.cwd);
   }
   if (pipes) option(0x85, "");
+  if (options.user !== undefined) {
+    const valid =
+      typeof options.user === "number"
+        ? Number.isInteger(options.user) && options.user >= 0 && options.user <= 0xffffffff
+        : typeof options.user === "string" && /^[^\0:\n]{1,64}$/.test(options.user);
+    if (!valid) throw new RangeError("Invalid guest user");
+  }
   option(
     options.user === undefined || options.user === 0 || options.user === "root" ? 7 : 0x87,
     String(options.user ?? ""),

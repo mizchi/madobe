@@ -52,7 +52,7 @@ RUNS=8 npm run bench -- "$BEFORE_URL" "$AFTER_URL"
 | CPU、OS、アプリ | 共通の Wasm 版 Linux カーネルと kwemu の AArch64 実行器を使う。kwemu が生成したホットブロックの範囲と寿命を Odin 側で管理し、Worker で Wasm 関数として登録・解放する。`jit=0` でインタープリターに切り替えられる。Wayland の wland、foot、Alpine の ELF と initramfs は両ホストで共通。 |
 | VM の構成 | 1 CPU、タイルの設定は RAM 96 MiB、起動ごとに新しい rootfs。名前付き ext4 ディスクを任意で接続できる。外向き NIC、スナップショット、SMP は今後の対象。 |
 
-ゲスト内のサービスも独立して選べる。`runtime=odin` は Odin ゲストを、`runtime=unkernel` は kwbox を既定とし、`agent=odin` または `agent=kwbox` で組み替えられる。Odin ゲストを選ぶと約 9.5 KB の圧縮 initramfs 層を追加する。[ゲスト内の実装](./odin-guest) · [クロスビルド](./build-guest-agent.py)
+ゲスト内のサービスも独立して選べる。`runtime=odin` は Odin ゲストを、`runtime=unkernel` は kwbox を既定とし、`agent=odin` または `agent=kwbox` で組み替えられる。Odin ゲストを選ぶと約 12.7 KB の圧縮 initramfs 層を追加する。[ゲスト内の実装](./odin-guest) · [クロスビルド](./build-guest-agent.py)
 
 ブラウザの同じテストをホストとゲストの 4 通りで実行し、並行したコマンド、環境変数と作業ディレクトリ、日本語とバイナリ入出力、1,048,613 バイトの往復、PTY のリサイズ、終了コード 23 と SIGTERM を照合している。デスクトップの E2E では選んだホストのモジュール取得も監視する。[プロセスの比較テスト](./runtime-smoke.mjs) · [Wayland の E2E](./desktop-smoke.mjs) · [Odin のホスト実装](./odin-runtime) · [対応する上流 ABI](https://github.com/pithings/unkernel/tree/3ef745b6d1bbe3c0af1f96cb0ed5591bf7ea2d56/js/core)
 
@@ -65,6 +65,8 @@ Odin のホスト JIT はゲストの同じ 2 MiB の SHA-256 計算で、イン
 Odin ホストでは Linux の `sched_yield` を Worker のメッセージキューに返し、4 ms 未満の時計待ちには `Atomics.waitAsync` が使えるときに使う。旧版のタイマーと 10 組交互に測ると、クリックからシェルまでの中央値は初回 1,044 → 976 ms、再起動 802 → 710 ms で、ともに 9 組で短縮した。2,000 行の描画は初回 274 → 299 ms、再起動 314 → 285 ms だった。[各回の起動・入力・描画](./benchmarks/2026-12-02-odin-worker.json)
 
 公開 Pages の同一リビジョン（`8e1f189`、Worker の待ち時間を変更する前）でも 6 組を採取した。クリックからシェルまでの中央値は初回が上流 2,794 ms、Odin 2,417 ms、開き直しが 1,232 ms、1,447 ms。最初の Enter から応答までは初回が 33 ms、223 ms、2,000 行の描画は 265 ms、796 ms。いずれも実際の Wayland 端末での値。[公開ページの全試行](./benchmarks/2026-12-02-pages-runtimes.json)
+
+ゲストの `spawn` と `exec` はユーザー名または UID を受け取る。Odin のサービスはゲストの `/etc/passwd` と `/etc/group` からホーム、シェル、補助グループを読み、子プロセスの UID・GID と PTY の所有者を設定する。4 構成の試験では UID 1654 のユーザーを作り、名前と数値による起動、補助グループ 1998、ホームと端末権限 0620 を照合した。[ゲストのアカウント処理](./odin-guest/account.odin)
 
 ### ゲスト内の TCP サービスに接続する
 

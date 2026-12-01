@@ -19,7 +19,8 @@ Command :: struct {
 	argc, envc: int,
 	storage: [MAX_FRAME + 512]u8,
 	used: int,
-	cwd: cstring,
+	cwd, user: cstring,
+	account: Account,
 	pipes: bool,
 	tcp_port: u16,
 	size: [4]u16,
@@ -99,10 +100,6 @@ set_env :: proc "contextless" (cmd: ^Command, value: cstring) -> bool {
 parse_open :: proc "contextless" (cmd: ^Command, payload: []u8) -> string {
 	if len(payload) < 10 || read16(payload) < 1 do return "invalid kwtty OPEN"
 	for i in 0..<4 { cmd.size[i] = read16(payload[2+i*2:]) }
-	cmd.cwd = "/root"
-	for value in ([5]cstring{"HOME=/root","USER=root","LOGNAME=root","SHELL=/bin/sh","PATH=/bin:/usr/bin:/sbin:/usr/sbin"}) {
-		set_env(cmd, value)
-	}
 	i := 10
 	for i < len(payload) {
 		if len(payload)-i < 3 do return "incomplete OPEN option"
@@ -139,24 +136,22 @@ parse_open :: proc "contextless" (cmd: ^Command, payload: []u8) -> string {
 			cmd.tcp_port = read16(transmute([]u8)value)
 			if cmd.tcp_port == 0 do return "invalid TCP port"
 		case 7:
-			if value != "" && value != "root" && value != "0" do return "guest has only the root account"
+			if n > 64 do return "invalid guest user"
+			cmd.user = stash(cmd, "",value)
+			if cmd.user == nil do return "invalid guest user"
 		case:
 			if tag & 0x80 != 0 do return "unsupported critical OPEN option"
 		}
 	}
 	if cmd.tcp_port != 0 && (cmd.pipes || cmd.argc != 0) do return "TCP connection cannot run a process"
-	if cmd.argc == 0 {
-		cmd.args[0] = "/bin/sh"
-		cmd.argc = 1
-	}
-	if len(string(cmd.args[0])) == 0 do return "empty program name"
+	if cmd.argc > 0 && len(string(cmd.args[0])) == 0 do return "empty program name"
 	return ""
 }
 
 send_opened :: proc "contextless" (fd: linux.Fd, pid, pts: u32) -> bool {
 	opened: [14]u8
 	opened[0] = 1
-	put32(opened[2:], 3) // PIPES and CONNECT
+	put32(opened[2:], 7) // PIPES, CONNECT and USER
 	put32(opened[6:], pid)
 	put32(opened[10:], pts)
 	return send_frame(fd, OPEN, opened[:])
