@@ -23,6 +23,9 @@ async function sample(result, run) {
     await page.goto(url.href);
     await page.locator("#screen, #desktop").first().waitFor({ state: "attached" });
     const desktop = await page.locator("#screen").count() > 0;
+    if (desktop && url.searchParams.get("backend") === "odin-gpu") {
+      await page.waitForFunction(() => window.gpuInstances?.() > 0);
+    }
     const terminal = desktop || url.searchParams.get("app") === "foot";
     const ready = terminal ? "data-shell" : "data-ready";
     for (const cache of ["cold", "warm"]) {
@@ -32,9 +35,11 @@ async function sample(result, run) {
       } else if (cache === "warm") await page.reload();
       let target = page.mainFrame();
       if (desktop) {
-        const loaded = page.waitForEvent("framenavigated", { predicate: f => f.url().includes("app=foot") });
         await page.locator('[data-launch="linux"]').click();
-        target = await loaded;
+        const tile = await page.locator("iframe.linux-surface").elementHandle();
+        target = await tile.contentFrame();
+        assert.ok(target, "Linux tile has no content frame");
+        await target.waitForURL(u => u.searchParams.get("app") === "foot");
       }
       await target.locator("#status[" + ready + "], #status[data-error]").waitFor();
       const status = target.locator("#status");
