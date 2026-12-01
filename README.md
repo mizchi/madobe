@@ -1,6 +1,16 @@
-# 2026-11-21-ai-native-desktop
+# Madobe（窓辺）
 
-AI と人間が同じ GUI 環境を安全に共同操作するための「AI ネイティブなデスクトップ」を考察する実験。
+Madobe は、人と AI エージェントが一緒に使うタイル型デスクトップ。ブラウザと Linux ネイティブで動き、人がエージェントの変更を確認して取り込める。ブラウザ版では Linux コンテナ内の Wayland 端末もタイルとして開ける。
+
+初めて試すなら、Node.js 24 以降と pnpm を用意し、リポジトリ直下から次のコマンドでブラウザ版を起動する。
+
+```sh
+cd proto-canvas
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+[ブラウザ版を開く](http://127.0.0.1:8123/) · [Linux ターミナルを含むデスクトップの起動](./browser-wayland/README.md#試し方) · [Odin ネイティブ版の起動](./proto-canvas/README.md#ネイティブのホスト-ブラウザを使わない)
 
 - **目的**: Linux デスクトップの構成要素を理解したうえで、Canvas / wasm / Odin で UI 体験のプロトタイプを作る
 - **現在地**　ブラウザ版と Linux ネイティブ版が動く。Odin の窓で、人が agent の保存内容を確認して自分のワークスペースに取り込める。[実装状況とロードマップ](#7-実装状況とロードマップ) · [起動方法](./proto-canvas/README.md#ネイティブのホスト-ブラウザを使わない)

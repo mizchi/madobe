@@ -5,7 +5,7 @@
 ## 準備
 
 ```sh
-cd 2026-11-21-ai-native-desktop/proto-canvas
+cd proto-canvas
 pnpm install
 pnpm dev          # http://127.0.0.1:8123 をブラウザで開く
 ```
