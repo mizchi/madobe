@@ -41,7 +41,7 @@ jobs:
           pnpm build
           pnpm fonts
           pnpm build:native
-          pnpm e2e:native
+          pnpm e2e:native --macos-window
 
   linux:
     runs-on: ubuntu-24.04

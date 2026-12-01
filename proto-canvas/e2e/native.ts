@@ -51,8 +51,8 @@ interface State {
 }
 
 /** ホストを起こし、--control で話す */
-async function startHost(extra: string[] = [], kv = kvFile) {
-  const p = spawn(process.execPath, [path.join(root, 'native', 'host.ts'), '--headless', '1500x860', '--control', '--kv', kv, ...extra], { env, stdio: ['pipe', 'pipe', 'pipe'] }) as ChildProcessWithoutNullStreams;
+async function startHost(extra: string[] = [], kv = kvFile, windowed = false) {
+  const p = spawn(process.execPath, [path.join(root, 'native', 'host.ts'), ...(windowed ? [] : ['--headless', '1500x860']), '--control', '--kv', kv, ...extra], { env, stdio: ['pipe', 'pipe', 'pipe'] }) as ChildProcessWithoutNullStreams;
   // 終わったことは起こした時点から覚えておく (テストの途中で落ちても、stop が待ち続けないように)
   const exited = new Promise<number | null>((r) => p.on('exit', (code) => r(code)));
   p.stdin.on('error', () => {});
@@ -399,5 +399,27 @@ try {
 } finally {
   await client.close();
 }
+if (process.argv.includes('--macos-window')) await step('macOS SDL3 の窓で Metal 描画と azooKey の変換結果を確認する', async () => {
+  const win = await startHost(['--fresh', '--ime', 'azookey'], path.join(tmp, 'mac-ime.json'), true);
+  try {
+    assert.match(String(win.ready.adapter), /Metal/);
+    await win.clickRect((await win.rects())['notes/input']);
+    const key = (code: string, key: string) => win.cmd({ t: 'key', code, key, alt: false, shift: false });
+    for (const c of 'nihongo') await key('Key' + c.toUpperCase(), c);
+    await key('Space', ' ');
+    const s = await win.state();
+    assert.ok(s.instances > 200);
+    assert.ok(s.texts.some(t => t.match(/^\d+  日本語$/)));
+    const file = path.join(tmp, 'mac-ime.png');
+    await win.capture(file);
+    assert.ok(statSync(file).size > 20000);
+    await key('Enter', 'Enter');
+    const node = await win.cmd({ t: 'tree', app: 'notes' }) as { tree: { nodes: { id: string; value?: string }[] }[] };
+    assert.equal(node.tree[0].nodes.find(n => n.id === 'input')?.value, '日本語');
+    console.log(`     ${win.ready.adapter}, SDL3 ${win.ready.w}×${win.ready.h} @${win.ready.scale}x`);
+  } finally {
+    await win.stop();
+  }
+});
 console.log(failures ? `${failures} failed` : 'all passed');
 process.exit(failures ? 1 : 0);

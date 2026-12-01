@@ -13,7 +13,7 @@ export async function instantiateGhostty(bytes: BufferSource): Promise<Ghostty> 
   const { instance } = await WebAssembly.instantiate(bytes, {
     env: {
       log: (ptr: number, len: number) => {
-        if (memory) console.log('[ghostty-vt]', new TextDecoder().decode(new Uint8Array(memory.buffer, ptr, len)));
+        if (memory) console.warn('[ghostty-vt]', new TextDecoder().decode(new Uint8Array(memory.buffer, ptr, len)));
       },
     },
   });
