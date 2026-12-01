@@ -1,4 +1,4 @@
-// Keyboard input is sent to the SDL renderer process on the test runner.
+// Send keys through the WindowServer keyboard path while the test window owns focus.
 #import <AppKit/AppKit.h>
 #import <Carbon/Carbon.h>
 #include <stdio.h>
@@ -54,11 +54,15 @@ int main(int argc, const char *argv[]) {
             char *end = NULL;
             long code = strtol(argv[i], &end, 10);
             if (end == argv[i] || *end || code < 0 || code > 127) return 1;
+            if (NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier != pid) {
+                fprintf(stderr, "The renderer no longer owns keyboard focus\n");
+                return 1;
+            }
             for (int down = 1; down >= 0; down--) {
                 CGEventRef event = CGEventCreateKeyboardEvent(NULL, (CGKeyCode)code, down);
                 if (!event) return 1;
                 CGEventSetFlags(event, 0);
-                CGEventPostToPid(pid, event);
+                CGEventPost(kCGHIDEventTap, event);
                 CFRelease(event);
                 usleep(30000);
             }
