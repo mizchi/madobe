@@ -447,13 +447,13 @@ if (process.argv.includes('--macos-keyboard')) {
         await waitFor(s => s.ime === 'ime-enable', 'Notes にフォーカス');
         const romaji = 'com.apple.inputmethod.Kotoeri.RomajiTyping';
         const source = backend === 'system' ? romaji + '.Japanese' : 'com.apple.keylayout.US';
-        if (input('enabled', source) !== 'true') {
-          // Input methods and their selectable typing modes are separate TIS entries.
-          for (const id of backend === 'system' ? [romaji, source] : [source]) {
-            if (input('enabled', id) === 'true') continue;
-            input('enable', id);
-            changed.push(id);
-          }
+        // TIS can report an enabled typing mode under a disabled input method.
+        for (const id of backend === 'system' ? [romaji, source] : [source]) {
+          const enabled = input('enabled', id);
+          console.log('     Input source:', id, 'enabled:', enabled);
+          if (enabled === 'true') continue;
+          input('enable', id);
+          changed.push(id);
         }
         input('select', source);
         console.log('     Selected input source:', input('current'));
