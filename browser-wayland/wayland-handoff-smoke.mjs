@@ -34,9 +34,11 @@ try {
         const canvas = [...document.querySelectorAll("#desktop canvas")].sort(
           (a, b) => b.width * b.height - a.width * a.height,
         )[0];
-        const data = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+        // During a reconnect foot can acknowledge a new outer size before
+        // painting the rest of the surface. The shell transcript stays at its origin.
+        const data = canvas.getContext("2d").getImageData(0,0,Math.min(480,canvas.width),Math.min(160,canvas.height)).data;
         const samples = [];
-        for (let i = 0; i < data.length; i += 4 * 83)
+        for (let i = 0; i < data.length; i += 4 * 7)
           samples.push(((data[i] >> 3) << 10) | ((data[i + 1] >> 3) << 5) | (data[i + 2] >> 3));
         return samples;
       });

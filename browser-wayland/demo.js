@@ -283,9 +283,10 @@ async function runWayland(provider,bootTimes,resume,loadProvider) {
   const ended = watchContainer().then(result => ({result}),error => ({error}));
   const event = await Promise.race([changed.promise,ended]);
   button.onclick = null;
-  button.hidden = true;
+  button.disabled = true;
   const transfer = switching && await switching.catch(() => undefined);
   if (transfer) return transfer;
+  button.hidden = true;
   if (event.error) throw event.error;
   if (event.result?.type === "exit" && event.result.code === 0) {
     status.textContent = "終了しました。";
