@@ -106,9 +106,13 @@ BusyBox のシェルと `sha256sum`、Wayland コンポジタ、端末のフォ�
 | kwemu | 1,506 ms | 1,195 ms | 122 ms | 778 ms |
 | Odin | 3,384 ms | 2,634 ms | 238 ms | 1,194 ms |
 
-Alpine 配布の SQLite 3.49.2 を実 Linux で起動し、上流で作った ext4 上の WAL データベースを Odin CPU で更新した。2,048 行のトランザクション、セーブポイントからのロールバック、索引検索と JSON 関数を実行し、両 CPU で更新後の集計・整合性検査が一致する。検証はこのディレクトリで `node cpu-sqlite-smoke.mjs <サイトの linux/ URL>`。追加パッケージは試験時だけ取得する。[SQLite の通し試験](./cpu-sqlite-smoke.mjs)
+Alpine 配布の SQLite 3.49.2 を実 Linux で起動し、上流で作った ext4 上の WAL データベースを Odin CPU で更新した。2,048 行のトランザクション、セーブポイントからのロールバック、索引検索と JSON 関数を実行し、両 CPU で更新後の集計・整合性検査が一致する。検証はこのディレクトリで `node cpu-sqlite-smoke.mjs <サイトの linux/ URL>`。追加パッケージは試験時だけ取得する。書き込みトランザクションを開いたまま独立 CPU の VM を保存・復元し、別の接続には以前の集計だけが見えることと、元の SQLite プロセスがコミットできることも確認する。[SQLite の通し試験](./cpu-sqlite-smoke.mjs)
 
 浮動小数点では binary32 / binary64 の加減乗除・平方根・融合積和、符号付きゼロ、非正規数、無限大、NaN と例外フラグを比較する。16 通りの FPCR 設定で 9 演算のビット列と FPSR を照合した。独立 CPU の JIT 有無も同じ ELF で走らせる。CPU に kwemu を選ぶ場合は Odin 命令実行器のコード・インポートを除いた 15,957 バイトのホストを使う。[端値の比較](./cpu-tests/fp-edges.S) · [ホストのビルド](./build-runtime.mjs)
+
+同じ `KernelHandle` の `write` / `input`、`resize`、`onOutput` / `output` で両ホストの Linux コンソールを操作できる。Odin ホストはバイト列を維持し、出力ストリームを初めて読むまで直近 1 MiB を保持する。実際の `/dev/hvc0` の非 UTF-8 入出力、39 行 × 94 桁のサイズ、`stop` と `exited` が返す終了結果を照合した。[コンソール互換試験](./console-smoke.mjs)
+
+独立 CPU のメモリ命令で、直前に変換したページを専用の短い経路から読む変更も試した。9 組で初回起動の中央値は 2,690 → 2,485 ms だったが、短縮は 4 組で、開き直しは 2,385 → 2,429 ms。入力と描画も結果が分かれたため、この変更は採用せず、公開版には共通のロード・ストア処理を使っている。[全 36 起動の試行](./benchmarks/2026-12-02-cached-scalar-trial.json)
 
 ## Linux の共有メモリをホストで読む
 

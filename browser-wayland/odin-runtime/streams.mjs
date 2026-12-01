@@ -132,3 +132,68 @@ export function listen(onClose) {
     },
   };
 }
+
+// Keep the boot console available to the first stream reader. A subscriber
+// sees new chunks immediately, and canceling the stream leaves the VM running.
+export function kernelConsole() {
+  const listeners = new Set();
+  const limit = 1024 * 1024;
+  let backlog = [],
+    head = 0,
+    length = 0;
+  let stream,
+    controller,
+    closed = false;
+  return {
+    emit(bytes) {
+      if (closed || !bytes.length) return;
+      if (controller) controller.enqueue(bytes);
+      else if (!stream) {
+        backlog.push(bytes);
+        length += bytes.length;
+        while (length > limit) {
+          const first = backlog[head],
+            excess = length - limit;
+          if (excess < first.length) {
+            backlog[head] = first.slice(excess);
+            length = limit;
+          } else {
+            length -= first.length;
+            backlog[head++] = undefined;
+          }
+        }
+        if (head > 512 && head * 2 > backlog.length) {
+          backlog = backlog.slice(head);
+          head = 0;
+        }
+      }
+      for (const listener of listeners) listener(bytes);
+    },
+    listen(listener) {
+      if (!closed) listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    get stream() {
+      return (stream ??= new ReadableStream({
+        start(sink) {
+          for (let i = head; i < backlog.length; i++) sink.enqueue(backlog[i]);
+          backlog = [];
+          length = head = 0;
+          if (closed) sink.close();
+          else controller = sink;
+        },
+        cancel() {
+          controller = undefined;
+        },
+      }));
+    },
+    close() {
+      closed = true;
+      backlog = [];
+      head = length = 0;
+      controller?.close();
+      controller = undefined;
+      listeners.clear();
+    },
+  };
+}

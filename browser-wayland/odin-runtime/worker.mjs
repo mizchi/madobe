@@ -54,7 +54,6 @@ async function boot({
     inputBytes = 0,
     inputOffset = 0;
   const input = [];
-  const consoleDecoders = [new TextDecoder(), new TextDecoder()];
   const monotonic = () => performance.now() + clockOffset;
   function raise(mask) {
     view.setUint32(irq, view.getUint32(irq, true) | mask, true);
@@ -254,12 +253,10 @@ async function boot({
       read_console: readConsole,
       copy_to_guest: (p, src, n) => bytes.set(hostBytes.subarray(src, src + n), p),
       copy_boot_asset: (p, offset, n) => bytes.set(archive.subarray(offset, offset + n), p),
-      write_console: (fd, p, n) =>
-        postMessage({
-          type: "console",
-          fd,
-          text: consoleDecoders[fd - 1].decode(bytes.subarray(p, p + n), { stream: true }),
-        }),
+      write_console(fd, p, n) {
+        const data = bytes.slice(p, p + n);
+        postMessage({ type: "console", fd, bytes: data }, [data.buffer]);
+      },
     },
     transport: {
       queue_packet(header, offset, n) {

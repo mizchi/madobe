@@ -1,4 +1,4 @@
-import { byteStream, listen } from "./streams.mjs";
+import { byteStream, listen, kernelConsole } from "./streams.mjs";
 import { attachProcess, connectGuest, execProcess, spawnProcess } from "./process.mjs";
 
 export async function loadKernelModule(url, { signal } = {}) {
@@ -108,11 +108,19 @@ export async function createKernel({
   // A boot failure can arrive before a consumer requests the first socket.
   started.promise.catch(() => {});
   probed.promise.catch(() => {});
-  let worker;
+  const consoleOutput = kernelConsole();
+  const decoders = onConsole ? [new TextDecoder(), new TextDecoder()] : null;
+  const exited = Promise.withResolvers();
+  let consoleInput, worker;
   let sequence = 0;
   let capturing = false;
-  const stop = (error = new Error("Linux VM stopped")) => {
-    if (abort.signal.aborted) return;
+  const stop = (
+    error = new Error("Linux VM stopped"),
+    result = { kind: "stopped", code: 0, reason: "stopped by the host" },
+  ) => {
+    if (abort.signal.aborted) return exited.promise;
+    consoleOutput.close();
+    exited.resolve(result);
     abort.abort(error);
     signal?.removeEventListener("abort", cancel);
     worker?.terminate();
@@ -122,6 +130,7 @@ export async function createKernel({
     for (const promise of requests.values()) promise.reject(error);
     requests.clear();
     for (const subscription of [...listeners.values()]) subscription.close();
+    return exited.promise;
   };
   const cancel = () => stop(signal.reason);
   signal?.addEventListener("abort", cancel, { once: true });
@@ -148,7 +157,8 @@ export async function createKernel({
       type: "module",
       name: "Madobe Odin Linux host",
     });
-    worker.onerror = (event) => stop(new Error(event.message));
+    worker.onerror = (event) =>
+      stop(new Error(event.message), { kind: "fatal", code: 255, reason: event.message });
     const graphicsModule = display ? await import("./graphics-client.mjs") : null;
     const graphics = graphicsModule?.graphicsClient(
       (data) => worker.postMessage(data),
@@ -262,13 +272,18 @@ export async function createKernel({
           requests.delete(data.request);
           break;
         case "console":
-          onConsole?.(data.text);
+          consoleOutput.emit(data.bytes);
+          if (onConsole) onConsole(decoders[data.fd - 1].decode(data.bytes, { stream: true }));
           break;
         case "error":
-          stop(new Error(data.message));
+          stop(new Error(data.message), { kind: "trap", code: 254, reason: data.message });
           break;
         case "halt":
-          stop(new Error("Linux halted with status " + data.code));
+          stop(new Error("Linux halted with status " + data.code), {
+            kind: data.code === 253 ? "panic" : "halt",
+            code: data.code,
+            reason: data.code === 253 ? "kernel panic" : "halt",
+          });
           break;
       }
     };
@@ -395,7 +410,26 @@ export async function createKernel({
       },
       vsock,
       shm: sharedMemory?.api,
-      stop: () => stop(),
+      memory64: false,
+      transport: "messages",
+      exited: exited.promise,
+      get output() {
+        return consoleOutput.stream;
+      },
+      onOutput: (listener) => consoleOutput.listen(listener),
+      get input() {
+        return (consoleInput ??= new WritableStream({ write: (chunk) => machine.write(chunk) }));
+      },
+      write(chunk) {
+        if (!abort.signal.aborted) machine.sendInput(chunk);
+      },
+      resize(cols, rows) {
+        if (abort.signal.aborted) return;
+        machine.setConsoleSize(cols, rows);
+        if (typeof display === "function") machine.updateDisplaySize();
+      },
+      stop: ({ code = 0, reason = "stopped by the host" } = {}) =>
+        stop(new Error(reason), { code, reason, kind: "stopped" }),
       cpuStats: () => ask("cpu-stats"),
       watchCpu(start, end) {
         if (![start, end].every((n) => Number.isSafeInteger(n) && n >= 0 && n <= 2 ** 48) || end < start)
@@ -492,8 +526,8 @@ export async function createKernel({
                 return state;
               }
             }
-            stop();
-          } else if (halt) stop();
+            stop(undefined, { code: 0, reason: "stopped after a snapshot", kind: "stopped" });
+          } else if (halt) stop(undefined, { code: 0, reason: "stopped after a snapshot", kind: "stopped" });
           return state;
         } finally {
           capturing = false;

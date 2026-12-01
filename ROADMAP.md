@@ -35,6 +35,11 @@
 
 [上流のデバイス構成](https://github.com/pithings/unkernel/blob/3ef745b6d1bbe3c0af1f96cb0ed5591bf7ea2d56/js/core/kernel.ts) · [CPU と SQLite の測定結果](./browser-wayland/README.md#kwemu-を外して-wayland-を動かす)
 
+## 長時間動作の結果
+
+- **ブラウザの開き直し**　04:11〜08:50 の同一 Chromium タブで Linux タイルを 42 回起動した。全回で前回のゲストファイルが消え、閉じた後の Worker は 0、親以外のフレームは 0。カーネル取得は合計 1 回だった。GC 後のドキュメント数は 2 で一定だった一方、最初と最後の観測で DOM ノードは 712 → 907、イベントリスナーは 62 → 101。次はタイルを閉じた後も参照されているノードとリスナーを特定する。対象は通常の上流 CPU、Chromium 153、Odin/WebGPU。[計測ごとの値](./browser-wayland/benchmarks/2026-12-02-long-run.json)
+- **ネイティブ IME**　Linux 上でビルドの異なる azooKey 変換プロセスを約 5 時間半と約 5 時間動かし、それぞれ 2,160 / 2,000 セッションで「東京」と「日本語」の確定、およびフォーカスを移した後の状態を確認した。08:50 の最後の各 160 回で Space から候補までの中央値は 4.41 / 4.26 ms、95 パーセンタイルは 6.23 / 6.70 ms。メモリの観測範囲は両ビルドとも約 33〜34 MiB RSS。Mac の実機での JIS 入力と読み上げは別の確認項目。[ビルドごとの生データ](./browser-wayland/benchmarks/2026-12-02-long-run.json)
+
 ## 検証の記録
 
 - **ネイティブ IME**　Linux の SDL3 / X11 の窓で OS 入力と `--ime azookey` の両方が通った。後者では `nihongo` の読みを表示し、「日本語」の候補選択・確定、取消、フォーカス移動、英数への切替を実際のキー入力で確認した。実辞書を使う単独試験は入力した「とうきょう」から「東京」を返すことも確かめる。[起動と操作方法](./proto-canvas/README.md#ネイティブの日本語入力)

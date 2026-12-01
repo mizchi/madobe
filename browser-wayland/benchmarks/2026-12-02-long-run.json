@@ -1,0 +1,700 @@
+{
+  "guest-uptime": {
+    "build": {
+      "commit": "49f4efb",
+      "browser": "153.0.8010.12",
+      "started": "2026-12-01T19:11:20.611Z",
+      "url": "http://127.0.0.1:4195/desktop/?backend=odin-gpu&font=fonts/ipaexg.ttf"
+    },
+    "samples": [
+      {
+        "time": "2026-12-01T19:11:29.902Z",
+        "cycle": 3,
+        "requests": 1,
+        "durations": [
+          1575,
+          2503,
+          4496
+        ],
+        "dom": {
+          "documents": 2,
+          "nodes": 712,
+          "jsEventListeners": 62
+        },
+        "heap": {
+          "usedSize": 7604756,
+          "totalSize": 8638464,
+          "embedderHeapUsedSize": 1738968,
+          "backingStorageSize": 9418696
+        },
+        "pssKiB": 644528
+      },
+      {
+        "time": "2026-12-01T19:34:57.434Z",
+        "cycle": 6,
+        "requests": 1,
+        "durations": [
+          1607,
+          2587,
+          2423
+        ],
+        "dom": {
+          "documents": 2,
+          "nodes": 727,
+          "jsEventListeners": 65
+        },
+        "heap": {
+          "usedSize": 7784936,
+          "totalSize": 9728000,
+          "embedderHeapUsedSize": 1794352,
+          "backingStorageSize": 9421231
+        },
+        "pssKiB": 627100
+      },
+      {
+        "time": "2026-12-01T19:58:38.028Z",
+        "cycle": 9,
+        "requests": 1,
+        "durations": [
+          4258,
+          7284,
+          5578
+        ],
+        "dom": {
+          "documents": 1,
+          "nodes": 644,
+          "jsEventListeners": 68
+        },
+        "heap": {
+          "usedSize": 6874032,
+          "totalSize": 8114176,
+          "embedderHeapUsedSize": 1799608,
+          "backingStorageSize": 9418390
+        },
+        "pssKiB": 609840
+      },
+      {
+        "time": "2026-12-01T20:22:05.152Z",
+        "cycle": 12,
+        "requests": 1,
+        "durations": [
+          3200,
+          3925,
+          4468
+        ],
+        "dom": {
+          "documents": 2,
+          "nodes": 757,
+          "jsEventListeners": 71
+        },
+        "heap": {
+          "usedSize": 8063000,
+          "totalSize": 8679424,
+          "embedderHeapUsedSize": 1940800,
+          "backingStorageSize": 9418892
+        },
+        "pssKiB": 613278
+      },
+      {
+        "time": "2026-12-01T20:45:21.870Z",
+        "cycle": 15,
+        "requests": 1,
+        "durations": [
+          876,
+          1799,
+          2278
+        ],
+        "dom": {
+          "documents": 2,
+          "nodes": 772,
+          "jsEventListeners": 74
+        },
+        "heap": {
+          "usedSize": 8585272,
+          "totalSize": 10776576,
+          "embedderHeapUsedSize": 1968600,
+          "backingStorageSize": 9423646
+        },
+        "pssKiB": 527516
+      },
+      {
+        "time": "2026-12-01T21:08:43.085Z",
+        "cycle": 18,
+        "requests": 1,
+        "durations": [
+          2893,
+          3860,
+          3716
+        ],
+        "dom": {
+          "documents": 2,
+          "nodes": 787,
+          "jsEventListeners": 77
+        },
+        "heap": {
+          "usedSize": 7746356,
+          "totalSize": 9728000,
+          "embedderHeapUsedSize": 1910600,
+          "backingStorageSize": 9420632
+        },
+        "pssKiB": 517032
+      },
+      {
+        "time": "2026-12-01T21:31:59.616Z",
+        "cycle": 21,
+        "requests": 1,
+        "durations": [
+          2057,
+          3106,
+          2441
+        ],
+        "dom": {
+          "documents": 2,
+          "nodes": 802,
+          "jsEventListeners": 80
+        },
+        "heap": {
+          "usedSize": 7706388,
+          "totalSize": 10514432,
+          "embedderHeapUsedSize": 2026112,
+          "backingStorageSize": 9423246
+        },
+        "pssKiB": 611792
+      },
+      {
+        "time": "2026-12-01T21:55:11.473Z",
+        "cycle": 24,
+        "requests": 1,
+        "durations": [
+          850,
+          1764,
+          1774
+        ],
+        "dom": {
+          "documents": 2,
+          "nodes": 817,
+          "jsEventListeners": 83
+        },
+        "heap": {
+          "usedSize": 7609588,
+          "totalSize": 10776576,
+          "embedderHeapUsedSize": 2084136,
+          "backingStorageSize": 9423272
+        },
+        "pssKiB": 613376
+      },
+      {
+        "time": "2026-12-01T22:18:21.199Z",
+        "cycle": 27,
+        "requests": 1,
+        "durations": [
+          854,
+          1762,
+          1760
+        ],
+        "dom": {
+          "documents": 2,
+          "nodes": 832,
+          "jsEventListeners": 86
+        },
+        "heap": {
+          "usedSize": 7613416,
+          "totalSize": 10252288,
+          "embedderHeapUsedSize": 2074312,
+          "backingStorageSize": 9423267
+        },
+        "pssKiB": 620362
+      },
+      {
+        "time": "2026-12-01T22:41:30.719Z",
+        "cycle": 30,
+        "requests": 1,
+        "durations": [
+          1515,
+          2430,
+          2405
+        ],
+        "dom": {
+          "documents": 2,
+          "nodes": 847,
+          "jsEventListeners": 89
+        },
+        "heap": {
+          "usedSize": 7624088,
+          "totalSize": 10514432,
+          "embedderHeapUsedSize": 2148376,
+          "backingStorageSize": 9423456
+        },
+        "pssKiB": 598764
+      },
+      {
+        "time": "2026-12-01T23:04:45.143Z",
+        "cycle": 33,
+        "requests": 1,
+        "durations": [
+          2090,
+          3326,
+          2528
+        ],
+        "dom": {
+          "documents": 2,
+          "nodes": 862,
+          "jsEventListeners": 92
+        },
+        "heap": {
+          "usedSize": 7725064,
+          "totalSize": 10252288,
+          "embedderHeapUsedSize": 2181968,
+          "backingStorageSize": 9423646
+        },
+        "pssKiB": 597983
+      },
+      {
+        "time": "2026-12-01T23:28:07.076Z",
+        "cycle": 36,
+        "requests": 1,
+        "durations": [
+          4111,
+          4678,
+          5359
+        ],
+        "dom": {
+          "documents": 2,
+          "nodes": 877,
+          "jsEventListeners": 95
+        },
+        "heap": {
+          "usedSize": 8145708,
+          "totalSize": 8679424,
+          "embedderHeapUsedSize": 2299216,
+          "backingStorageSize": 9418882
+        },
+        "pssKiB": 617146
+      },
+      {
+        "time": "2026-12-01T23:48:30.224Z",
+        "cycle": 39,
+        "requests": 1,
+        "durations": [
+          2957,
+          3268,
+          3765
+        ],
+        "dom": {
+          "documents": 2,
+          "nodes": 892,
+          "jsEventListeners": 98
+        },
+        "heap": {
+          "usedSize": 8252320,
+          "totalSize": 8941568,
+          "embedderHeapUsedSize": 2312104,
+          "backingStorageSize": 9419297
+        },
+        "pssKiB": 617213
+      },
+      {
+        "time": "2026-12-01T23:50:01.774Z",
+        "cycle": 42,
+        "requests": 1,
+        "durations": [
+          2227,
+          2499,
+          2377
+        ],
+        "dom": {
+          "documents": 2,
+          "nodes": 907,
+          "jsEventListeners": 101
+        },
+        "heap": {
+          "usedSize": 8135880,
+          "totalSize": 10252288,
+          "embedderHeapUsedSize": 2197536,
+          "backingStorageSize": 9422031
+        },
+        "pssKiB": 620328
+      }
+    ]
+  },
+  "ime-uptime": {
+    "build": {
+      "commit": "34237b267da77986989781031f54b5897c09f2f3",
+      "binarySHA256": "bb3439067ab27681a4dc9a525b8d5cfdbf11a4dca3fd4b94e2ea84a7902a6b8e"
+    },
+    "samples": [
+      {
+        "time": "2026-12-02T03:18:02.951779+09:00",
+        "session": 80,
+        "rssKiB": 34512,
+        "spaceMedianMs": 2.826,
+        "spaceP95Ms": 5.823
+      },
+      {
+        "time": "2026-12-02T03:32:06.767251+09:00",
+        "session": 160,
+        "rssKiB": 34512,
+        "spaceMedianMs": 4.804,
+        "spaceP95Ms": 8.088
+      },
+      {
+        "time": "2026-12-02T03:46:17.467273+09:00",
+        "session": 240,
+        "rssKiB": 34516,
+        "spaceMedianMs": 2.402,
+        "spaceP95Ms": 3.223
+      },
+      {
+        "time": "2026-12-02T04:00:19.231747+09:00",
+        "session": 320,
+        "rssKiB": 34516,
+        "spaceMedianMs": 4.957,
+        "spaceP95Ms": 14.091
+      },
+      {
+        "time": "2026-12-02T04:14:19.852478+09:00",
+        "session": 400,
+        "rssKiB": 34528,
+        "spaceMedianMs": 5.062,
+        "spaceP95Ms": 15.307
+      },
+      {
+        "time": "2026-12-02T04:28:19.833575+09:00",
+        "session": 480,
+        "rssKiB": 34532,
+        "spaceMedianMs": 5.143,
+        "spaceP95Ms": 12.279
+      },
+      {
+        "time": "2026-12-02T04:42:21.400320+09:00",
+        "session": 560,
+        "rssKiB": 34536,
+        "spaceMedianMs": 6.94,
+        "spaceP95Ms": 21.455
+      },
+      {
+        "time": "2026-12-02T04:56:21.390663+09:00",
+        "session": 640,
+        "rssKiB": 33668,
+        "spaceMedianMs": 4.7,
+        "spaceP95Ms": 14.258
+      },
+      {
+        "time": "2026-12-02T05:10:20.970282+09:00",
+        "session": 720,
+        "rssKiB": 33684,
+        "spaceMedianMs": 2.501,
+        "spaceP95Ms": 4.328
+      },
+      {
+        "time": "2026-12-02T05:24:15.862285+09:00",
+        "session": 800,
+        "rssKiB": 33688,
+        "spaceMedianMs": 2.599,
+        "spaceP95Ms": 3.343
+      },
+      {
+        "time": "2026-12-02T05:38:10.387281+09:00",
+        "session": 880,
+        "rssKiB": 33684,
+        "spaceMedianMs": 3.193,
+        "spaceP95Ms": 5.676
+      },
+      {
+        "time": "2026-12-02T05:52:04.520224+09:00",
+        "session": 960,
+        "rssKiB": 33692,
+        "spaceMedianMs": 4.586,
+        "spaceP95Ms": 10.54
+      },
+      {
+        "time": "2026-12-02T06:06:00.566207+09:00",
+        "session": 1040,
+        "rssKiB": 33696,
+        "spaceMedianMs": 3.126,
+        "spaceP95Ms": 5.157
+      },
+      {
+        "time": "2026-12-02T06:19:52.826611+09:00",
+        "session": 1120,
+        "rssKiB": 33692,
+        "spaceMedianMs": 4.166,
+        "spaceP95Ms": 6.767
+      },
+      {
+        "time": "2026-12-02T06:33:48.413889+09:00",
+        "session": 1200,
+        "rssKiB": 33736,
+        "spaceMedianMs": 2.565,
+        "spaceP95Ms": 3.842
+      },
+      {
+        "time": "2026-12-02T06:47:40.328801+09:00",
+        "session": 1280,
+        "rssKiB": 33736,
+        "spaceMedianMs": 4.451,
+        "spaceP95Ms": 7.392
+      },
+      {
+        "time": "2026-12-02T07:01:31.211925+09:00",
+        "session": 1360,
+        "rssKiB": 33736,
+        "spaceMedianMs": 2.709,
+        "spaceP95Ms": 3.131
+      },
+      {
+        "time": "2026-12-02T07:15:21.526001+09:00",
+        "session": 1440,
+        "rssKiB": 33748,
+        "spaceMedianMs": 2.872,
+        "spaceP95Ms": 5.367
+      },
+      {
+        "time": "2026-12-02T07:29:14.195313+09:00",
+        "session": 1520,
+        "rssKiB": 33752,
+        "spaceMedianMs": 3.295,
+        "spaceP95Ms": 5.503
+      },
+      {
+        "time": "2026-12-02T07:43:04.290190+09:00",
+        "session": 1600,
+        "rssKiB": 33756,
+        "spaceMedianMs": 2.978,
+        "spaceP95Ms": 5.129
+      },
+      {
+        "time": "2026-12-02T07:56:54.588775+09:00",
+        "session": 1680,
+        "rssKiB": 33760,
+        "spaceMedianMs": 3.517,
+        "spaceP95Ms": 9.038
+      },
+      {
+        "time": "2026-12-02T08:10:47.174894+09:00",
+        "session": 1760,
+        "rssKiB": 33764,
+        "spaceMedianMs": 2.957,
+        "spaceP95Ms": 5.704
+      },
+      {
+        "time": "2026-12-02T08:24:37.031103+09:00",
+        "session": 1840,
+        "rssKiB": 33764,
+        "spaceMedianMs": 2.465,
+        "spaceP95Ms": 2.916
+      },
+      {
+        "time": "2026-12-02T08:38:27.409638+09:00",
+        "session": 1920,
+        "rssKiB": 33752,
+        "spaceMedianMs": 4.433,
+        "spaceP95Ms": 8.901
+      },
+      {
+        "time": "2026-12-02T08:49:07.983896+09:00",
+        "session": 2000,
+        "rssKiB": 33752,
+        "spaceMedianMs": 4.732,
+        "spaceP95Ms": 9.537
+      },
+      {
+        "time": "2026-12-02T08:49:55.863272+09:00",
+        "session": 2080,
+        "rssKiB": 33752,
+        "spaceMedianMs": 4.474,
+        "spaceP95Ms": 6.607
+      },
+      {
+        "time": "2026-12-02T08:50:00.886534+09:00",
+        "session": 2160,
+        "rssKiB": 33752,
+        "spaceMedianMs": 4.408,
+        "spaceP95Ms": 6.23
+      }
+    ]
+  },
+  "ime-uptime-candidates": {
+    "build": {
+      "commit": "e6f15d37e2938e7d44be458dad60b13f1e6db86f",
+      "binarySHA256": "9a3cfbc14860db4c45cd974100f8caad440fe9767ebdf0aa039bcc83e1293006"
+    },
+    "samples": [
+      {
+        "time": "2026-12-02T03:52:16.078514+09:00",
+        "session": 80,
+        "rssKiB": 34436,
+        "spaceMedianMs": 5.36,
+        "spaceP95Ms": 23.691
+      },
+      {
+        "time": "2026-12-02T04:06:13.944434+09:00",
+        "session": 160,
+        "rssKiB": 34480,
+        "spaceMedianMs": 3.345,
+        "spaceP95Ms": 5.622
+      },
+      {
+        "time": "2026-12-02T04:20:14.694275+09:00",
+        "session": 240,
+        "rssKiB": 34500,
+        "spaceMedianMs": 2.716,
+        "spaceP95Ms": 4.418
+      },
+      {
+        "time": "2026-12-02T04:34:13.335554+09:00",
+        "session": 320,
+        "rssKiB": 34516,
+        "spaceMedianMs": 4.646,
+        "spaceP95Ms": 13.125
+      },
+      {
+        "time": "2026-12-02T04:48:15.492950+09:00",
+        "session": 400,
+        "rssKiB": 33664,
+        "spaceMedianMs": 5.034,
+        "spaceP95Ms": 14.099
+      },
+      {
+        "time": "2026-12-02T05:02:14.269998+09:00",
+        "session": 480,
+        "rssKiB": 33672,
+        "spaceMedianMs": 2.733,
+        "spaceP95Ms": 4.322
+      },
+      {
+        "time": "2026-12-02T05:16:11.301435+09:00",
+        "session": 560,
+        "rssKiB": 33724,
+        "spaceMedianMs": 4.856,
+        "spaceP95Ms": 12.358
+      },
+      {
+        "time": "2026-12-02T05:30:06.137918+09:00",
+        "session": 640,
+        "rssKiB": 33716,
+        "spaceMedianMs": 3.381,
+        "spaceP95Ms": 5.557
+      },
+      {
+        "time": "2026-12-02T05:44:03.448869+09:00",
+        "session": 720,
+        "rssKiB": 33716,
+        "spaceMedianMs": 5.298,
+        "spaceP95Ms": 16.05
+      },
+      {
+        "time": "2026-12-02T05:57:58.125812+09:00",
+        "session": 800,
+        "rssKiB": 33716,
+        "spaceMedianMs": 3.512,
+        "spaceP95Ms": 16.275
+      },
+      {
+        "time": "2026-12-02T06:11:51.663969+09:00",
+        "session": 880,
+        "rssKiB": 33704,
+        "spaceMedianMs": 3.894,
+        "spaceP95Ms": 5.843
+      },
+      {
+        "time": "2026-12-02T06:25:45.578220+09:00",
+        "session": 960,
+        "rssKiB": 33704,
+        "spaceMedianMs": 2.65,
+        "spaceP95Ms": 4.131
+      },
+      {
+        "time": "2026-12-02T06:39:37.164661+09:00",
+        "session": 1040,
+        "rssKiB": 33704,
+        "spaceMedianMs": 2.556,
+        "spaceP95Ms": 3.073
+      },
+      {
+        "time": "2026-12-02T06:53:28.935888+09:00",
+        "session": 1120,
+        "rssKiB": 33704,
+        "spaceMedianMs": 2.978,
+        "spaceP95Ms": 5.309
+      },
+      {
+        "time": "2026-12-02T07:07:22.029256+09:00",
+        "session": 1200,
+        "rssKiB": 33704,
+        "spaceMedianMs": 3.126,
+        "spaceP95Ms": 5.353
+      },
+      {
+        "time": "2026-12-02T07:21:12.135201+09:00",
+        "session": 1280,
+        "rssKiB": 33704,
+        "spaceMedianMs": 2.879,
+        "spaceP95Ms": 4.921
+      },
+      {
+        "time": "2026-12-02T07:35:03.250885+09:00",
+        "session": 1360,
+        "rssKiB": 33628,
+        "spaceMedianMs": 5.338,
+        "spaceP95Ms": 16.266
+      },
+      {
+        "time": "2026-12-02T07:48:53.337395+09:00",
+        "session": 1440,
+        "rssKiB": 33624,
+        "spaceMedianMs": 2.956,
+        "spaceP95Ms": 5.13
+      },
+      {
+        "time": "2026-12-02T08:02:46.399560+09:00",
+        "session": 1520,
+        "rssKiB": 33624,
+        "spaceMedianMs": 4.718,
+        "spaceP95Ms": 14.469
+      },
+      {
+        "time": "2026-12-02T08:16:36.663896+09:00",
+        "session": 1600,
+        "rssKiB": 33624,
+        "spaceMedianMs": 4.303,
+        "spaceP95Ms": 7.373
+      },
+      {
+        "time": "2026-12-02T08:30:27.324976+09:00",
+        "session": 1680,
+        "rssKiB": 33608,
+        "spaceMedianMs": 5.063,
+        "spaceP95Ms": 11.617
+      },
+      {
+        "time": "2026-12-02T08:44:17.347234+09:00",
+        "session": 1760,
+        "rssKiB": 33608,
+        "spaceMedianMs": 2.86,
+        "spaceP95Ms": 4.862
+      },
+      {
+        "time": "2026-12-02T08:49:36.179489+09:00",
+        "session": 1840,
+        "rssKiB": 33608,
+        "spaceMedianMs": 5.014,
+        "spaceP95Ms": 13.749
+      },
+      {
+        "time": "2026-12-02T08:49:58.357823+09:00",
+        "session": 1920,
+        "rssKiB": 33608,
+        "spaceMedianMs": 4.439,
+        "spaceP95Ms": 7.298
+      },
+      {
+        "time": "2026-12-02T08:50:00.967314+09:00",
+        "session": 2000,
+        "rssKiB": 33608,
+        "spaceMedianMs": 4.262,
+        "spaceP95Ms": 6.704
+      }
+    ]
+  }
+}
