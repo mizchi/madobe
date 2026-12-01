@@ -130,22 +130,42 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit }) {
   };
   const ns = () => BigInt(Math.round(performance.now() * 1e6));
   const realtime = () => BigInt(Date.now()) * 1000000n;
+  // A posted task yields to input without nesting a zero-delay browser timer.
+  const channel = new MessageChannel();
+  const yields = [];
+  channel.port1.onmessage = () => yields.shift()?.(0);
+  const yieldTask = () => new Promise(resolve => {
+    yields.push(resolve);
+    channel.port2.postMessage(0);
+  });
+  const clockWord = typeof SharedArrayBuffer === "function" && typeof Atomics.waitAsync === "function"
+    ? new Int32Array(new SharedArrayBuffer(4)) : null;
   const poll = (input, output, count, amount) => {
     if (!count) return 28;
     const start = ns(),
       wall = realtime();
     const events = () => wasi.poll_events(input, output, count, amount, start, wall, ns(), realtime());
     const wait = events();
-    if (wait === 0n) return 0;
+    if (wait === 0n || packets.length) return 0;
     return new Promise((resolve) => {
       let timer;
-      wake = () => {
-        clearTimeout(timer);
+      const finish = () => {
+        if (wake !== finish) return;
         wake = undefined;
+        clearTimeout(timer);
         events();
         resolve(0);
       };
-      if (wait >= 0n) timer = setTimeout(wake, Math.min(2147483647, Math.ceil(Number(wait) / 1e6)));
+      wake = finish;
+      if (wait < 0n) return; // Wait for a device interrupt.
+      const ms = Math.min(2147483647, Number(wait) / 1e6);
+      if (clockWord && ms > 0 && ms < 4) {
+        const pending = Atomics.waitAsync(clockWord, 0, 0, ms);
+        if (pending.async) pending.value.then(finish);
+        else finish();
+      } else {
+        timer = setTimeout(finish, Math.ceil(ms));
+      }
     });
   };
   const wasiImports = {
@@ -161,7 +181,7 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit }) {
       return 0;
     },
     poll_oneoff: new WebAssembly.Suspending(poll),
-    sched_yield: new WebAssembly.Suspending(() => new Promise((resolve) => setTimeout(resolve, 0, 0))),
+    sched_yield: new WebAssembly.Suspending(yieldTask),
     proc_exit: new WebAssembly.Suspending((code) => {
       postMessage({ type: "halt", code });
       return new Promise(() => {});

@@ -62,6 +62,8 @@ Odin ホストと JIT を固定し、ゲスト内のサービスだけを切り�
 
 Odin のホスト JIT はゲストの同じ 2 MiB の SHA-256 計算で、インタープリターと同じダイジェストを返した。手元の単独試行は JIT あり 122 ms と 111 ms、なし 856 ms。対話端末は別に 8 組交互に比べた。初回のシェル準備は 2,113 → 2,229 ms、2,000 行の描画は 917 → 856 ms。再起動時の描画は 516 → 986 ms で、JIT の有効化だけでタイルの描画が速くなるという結果は得られなかった。[8 組の記録](./benchmarks/2026-12-02-odin-jit.json) · [JIT の寿命管理](./odin-runtime/jit.odin)
 
+Odin ホストでは Linux の `sched_yield` を Worker のメッセージキューに返し、4 ms 未満の時計待ちには `Atomics.waitAsync` が使えるときに使う。旧版のタイマーと 10 組交互に測ると、クリックからシェルまでの中央値は初回 1,044 → 976 ms、再起動 802 → 710 ms で、ともに 9 組で短縮した。2,000 行の描画は初回 274 → 299 ms、再起動 314 → 285 ms だった。[各回の起動・入力・描画](./benchmarks/2026-12-02-odin-worker.json)
+
 ## kido.sh で何が動いているか
 
 [kido](https://github.com/kido-sh/kido) のネイティブ版は Apple Silicon または ARM64 Linux 上で Darwin の micro-VM を起動する。ブラウザ版は同じ目的に別の実装を使う。公開デモを Chromium で開き、シリアル端末で `uname -smr` を実行した結果は `Darwin 25.5.0 arm64` だった。[公開デモ](https://play.kido.sh/) · [kido-wasm の構成](https://github.com/kido-sh/kido-wasm/tree/db147cc768ab357c43c57ce5d79e325de311b516)

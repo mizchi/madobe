@@ -1,0 +1,276 @@
+{
+  "environment": "Ryzen 7 7700, WSL2, Chromium 153.0.8010.12, 1600 x 920, SwiftShader. Separate local static sites with the same kernel and rootfs, Odin host + guest and JIT.",
+  "order": "AB/BA",
+  "runs": [
+    {
+      "run": 1,
+      "timer": {
+        "cold": {
+          "launchToShell": 1622,
+          "enterToReply": 125,
+          "output2000Drawn": 531
+        },
+        "warm": {
+          "launchToShell": 939,
+          "enterToReply": 76,
+          "output2000Drawn": 368
+        }
+      },
+      "postedTask": {
+        "cold": {
+          "launchToShell": 1198,
+          "enterToReply": 103,
+          "output2000Drawn": 386
+        },
+        "warm": {
+          "launchToShell": 977,
+          "enterToReply": 106,
+          "output2000Drawn": 455
+        }
+      }
+    },
+    {
+      "run": 2,
+      "timer": {
+        "cold": {
+          "launchToShell": 1198,
+          "enterToReply": 76,
+          "output2000Drawn": 478
+        },
+        "warm": {
+          "launchToShell": 925,
+          "enterToReply": 84,
+          "output2000Drawn": 349
+        }
+      },
+      "postedTask": {
+        "cold": {
+          "launchToShell": 1333,
+          "enterToReply": 83,
+          "output2000Drawn": 321
+        },
+        "warm": {
+          "launchToShell": 875,
+          "enterToReply": 93,
+          "output2000Drawn": 343
+        }
+      }
+    },
+    {
+      "run": 3,
+      "timer": {
+        "cold": {
+          "launchToShell": 1387,
+          "enterToReply": 95,
+          "output2000Drawn": 382
+        },
+        "warm": {
+          "launchToShell": 826,
+          "enterToReply": 100,
+          "output2000Drawn": 313
+        }
+      },
+      "postedTask": {
+        "cold": {
+          "launchToShell": 1130,
+          "enterToReply": 83,
+          "output2000Drawn": 339
+        },
+        "warm": {
+          "launchToShell": 824,
+          "enterToReply": 87,
+          "output2000Drawn": 299
+        }
+      }
+    },
+    {
+      "run": 4,
+      "timer": {
+        "cold": {
+          "launchToShell": 1148,
+          "enterToReply": 78,
+          "output2000Drawn": 318
+        },
+        "warm": {
+          "launchToShell": 914,
+          "enterToReply": 85,
+          "output2000Drawn": 343
+        }
+      },
+      "postedTask": {
+        "cold": {
+          "launchToShell": 1051,
+          "enterToReply": 88,
+          "output2000Drawn": 356
+        },
+        "warm": {
+          "launchToShell": 740,
+          "enterToReply": 93,
+          "output2000Drawn": 315
+        }
+      }
+    },
+    {
+      "run": 5,
+      "timer": {
+        "cold": {
+          "launchToShell": 1083,
+          "enterToReply": 66,
+          "output2000Drawn": 270
+        },
+        "warm": {
+          "launchToShell": 955,
+          "enterToReply": 212,
+          "output2000Drawn": 410
+        }
+      },
+      "postedTask": {
+        "cold": {
+          "launchToShell": 955,
+          "enterToReply": 47,
+          "output2000Drawn": 295
+        },
+        "warm": {
+          "launchToShell": 724,
+          "enterToReply": 67,
+          "output2000Drawn": 280
+        }
+      }
+    },
+    {
+      "run": 6,
+      "timer": {
+        "cold": {
+          "launchToShell": 1004,
+          "enterToReply": 49,
+          "output2000Drawn": 267
+        },
+        "warm": {
+          "launchToShell": 764,
+          "enterToReply": 65,
+          "output2000Drawn": 266
+        }
+      },
+      "postedTask": {
+        "cold": {
+          "launchToShell": 967,
+          "enterToReply": 77,
+          "output2000Drawn": 302
+        },
+        "warm": {
+          "launchToShell": 686,
+          "enterToReply": 63,
+          "output2000Drawn": 290
+        }
+      }
+    },
+    {
+      "run": 7,
+      "timer": {
+        "cold": {
+          "launchToShell": 972,
+          "enterToReply": 63,
+          "output2000Drawn": 278
+        },
+        "warm": {
+          "launchToShell": 729,
+          "enterToReply": 60,
+          "output2000Drawn": 279
+        }
+      },
+      "postedTask": {
+        "cold": {
+          "launchToShell": 924,
+          "enterToReply": 59,
+          "output2000Drawn": 287
+        },
+        "warm": {
+          "launchToShell": 681,
+          "enterToReply": 57,
+          "output2000Drawn": 265
+        }
+      }
+    },
+    {
+      "run": 8,
+      "timer": {
+        "cold": {
+          "launchToShell": 970,
+          "enterToReply": 64,
+          "output2000Drawn": 265
+        },
+        "warm": {
+          "launchToShell": 739,
+          "enterToReply": 68,
+          "output2000Drawn": 272
+        }
+      },
+      "postedTask": {
+        "cold": {
+          "launchToShell": 910,
+          "enterToReply": 64,
+          "output2000Drawn": 273
+        },
+        "warm": {
+          "launchToShell": 695,
+          "enterToReply": 70,
+          "output2000Drawn": 253
+        }
+      }
+    },
+    {
+      "run": 9,
+      "timer": {
+        "cold": {
+          "launchToShell": 973,
+          "enterToReply": 52,
+          "output2000Drawn": 270
+        },
+        "warm": {
+          "launchToShell": 737,
+          "enterToReply": 83,
+          "output2000Drawn": 282
+        }
+      },
+      "postedTask": {
+        "cold": {
+          "launchToShell": 941,
+          "enterToReply": 57,
+          "output2000Drawn": 267
+        },
+        "warm": {
+          "launchToShell": 676,
+          "enterToReply": 69,
+          "output2000Drawn": 219
+        }
+      }
+    },
+    {
+      "run": 10,
+      "timer": {
+        "cold": {
+          "launchToShell": 990,
+          "enterToReply": 67,
+          "output2000Drawn": 270
+        },
+        "warm": {
+          "launchToShell": 778,
+          "enterToReply": 72,
+          "output2000Drawn": 314
+        }
+      },
+      "postedTask": {
+        "cold": {
+          "launchToShell": 985,
+          "enterToReply": 60,
+          "output2000Drawn": 246
+        },
+        "warm": {
+          "launchToShell": 686,
+          "enterToReply": 66,
+          "output2000Drawn": 249
+        }
+      }
+    }
+  ]
+}
