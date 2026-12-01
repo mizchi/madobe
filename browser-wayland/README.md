@@ -72,7 +72,7 @@ Odin ホストでは Linux の `sched_yield` を Worker のメッセージキュ
 
 `?cpu=hybrid` は Odin ホストを選び、Linux がユーザープロセスを走らせる `kw_run` で Odin の命令実行器を呼ぶ。Linux の 4 段のページテーブルから命令を読み、整数の加減算・論理演算・比較・分岐・サブルーチン呼び出し・SVC を実行する。ページフォルトと割り込みは Linux へ返す。未対応命令に到達すると、その時点の PC、レジスタ、残り命令数を使い、kwemu が続行する。既定は従来の kwemu。拡張カーネルは指定時だけ取得する。[ハイブリッド CPU のデモ](https://mizchi.github.io/madobe/?cpu=hybrid) · [Odin 実装](./odin-runtime/cpu.odin) · [上流の CPU ABI](https://github.com/pithings/unkernel/blob/3ef745b6d1bbe3c0af1f96cb0ed5591bf7ea2d56/include/kw_emu.h)
 
-同一の AArch64 ELF を上流の CPU と比較した。整数テストのテキスト領域では Odin が 60,037 命令を実行し、kwemu への引き継ぎは 0 回。両 CPU で `ODIN-OK` と終了コード 19 が一致した。SIMD を含む別の ELF は該当命令で kwemu に戻り、双方で 49 を返した。Wayland の `foot` もこの構成で実際に起動する。Linux 自体と未対応の命令実行は引き続き上流に依存する。[整数テスト](./cpu-tests/integer.S) · [Linux 上での比較](./cpu-smoke.mjs)
+同一の AArch64 ELF を上流の CPU と比較した。整数テストのテキスト領域では Odin が 60,037 命令を実行し、kwemu への引き継ぎは 0 回。両 CPU で `ODIN-OK` と終了コード 19 が一致した。テーブル参照命令 TBL を含む別の ELF はそこで kwemu に戻り、双方で 49 を返した。Wayland の `foot` もこの構成で実際に起動する。Linux 自体と未対応の命令実行は引き続き上流に依存する。[整数テスト](./cpu-tests/integer.S) · [Linux 上での比較](./cpu-smoke.mjs)
 
 単一・ペアの整数ロード／ストア、符号拡張、前後のインデックス更新、ページをまたぐ非整列アクセスにも対応する。実際の子プロセスを読み取り専用ページへの書き込みで SIGSEGV にし、手前のページが変わらないことを確認した。同じ memfd の書き込み用・実行用マッピングで命令を書き換えた場合も、kwemu が古い命令を再実行せず、新しい値が返る。[ページ境界](./cpu-tests/fault.S) · [異なるマッピング](./cpu-tests/alias.S)
 
@@ -80,7 +80,11 @@ Odin ホストでは Linux の `sched_yield` を Worker のメッセージキュ
 
 128 命令設定で Odin の割合は約 41%。5 組の中央値で従来の kwemu と比べ、初回起動は 1,047 → 2,015 ms、2,000 行描画は 274 → 698 ms だった。CPU の既定値は kwemu を維持している。[CPU の割合と所要時間](./benchmarks/2026-12-02-cpu-coverage.json)
 
-### Linux の共有メモリをホストで読む
+#条件付き比較、桁上がり、長い乗算、TLS、128 ビットのベクター転送、レーン演算・並べ替えを追加した。初回描画時の `profile=1` は kwemu に戻った命令を上位 12 ビットで集計する。追加前後の AB/BA 5 組で Odin の命令割合は 25.7% → 92.7%、クリックからシェルは 1,394 → 2,361 ms、2,000 行描画は 471 → 588 ms だった。いずれも同じ 1,024 命令の引き継ぎ単位。広い命令範囲をインタープリターで処理した結果を含む。[対応前後の全測定](./benchmarks/2026-12-02-cpu-vector.json)
+
+FPCR の 4 種の丸めモード、FPSR のフラグ、binary32 / binary64 の正規数の加減乗除を Odin に実装した。実 Linux で 32,768 件の値と例外フラグを集約したダイジェストは両 CPU で一致し、対象 ELF の 327,887 命令で kwemu への引き継ぎは 0 回だった。非正規数やオーバーフローなど、対応範囲外の演算はレジスタを変更する前に kwemu が引き継ぐ。[演算と丸め](./odin-runtime/cpu_float.odin) · [比較用 ELF](./cpu-tests/floating.S)
+
+## Linux の共有メモリをホストで読む
 
 `?buffers=kwshm` でブラウザ側に Wayland コンポジタを置き、`foot` が提供するピクセル領域を ID で読む。Odin が Linux のページ一覧を検査・連結し、Worker が 1 回のメッセージでそのフレームの変更領域をコピーする。`?buffers=copy&runtime=odin` は同じコンポジタへピクセルを VSOCK で送る比較用。通常のデモとホスト引き継ぎにはゲスト側のコンポジタを使う。[共有メモリ版の端末](https://mizchi.github.io/madobe/?buffers=kwshm) · [ピクセルの読み込み](./wayland-buffers.js)
 

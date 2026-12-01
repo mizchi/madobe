@@ -46,6 +46,11 @@ map:
     mov x0,#0
     mov x1,#4096
     mov x3,#1
+    cmp x2,#5
+    b.ne 1f
+    mov x0,#0x23000000
+    orr x3,x3,#0x100000  // MAP_FIXED_NOREPLACE, independently watched RX page
+1:
     mov x4,x19
     mov x5,#0
     mov x8,#222
@@ -58,7 +63,7 @@ done:
     mov x8,#93
     svc #0
 original:
-    movi v0.16b,#0
+    tbl v1.16b,{v0.16b},v0.16b
     mov w0,#17
     ret
 replacement:

@@ -12,7 +12,17 @@ const base = new URL(process.argv[2] ?? "http://127.0.0.1:4173/desktop/linux/");
 const dir = await mkdtemp(join(tmpdir(), "madobe-cpu-"));
 try {
   const binaries = {};
-  for (const name of ["integer", "loads", "stores", "fault", "alias", "simd"]) {
+  for (const name of [
+    "integer",
+    "loads",
+    "stores",
+    "fault",
+    "alias",
+    "arithmetic",
+    "vector",
+    "floating",
+    "simd",
+  ]) {
     const src = fileURLToPath(new URL("cpu-tests/" + name + ".S", import.meta.url));
     const obj = join(dir, name + ".o"),
       elf = join(dir, name);
@@ -63,7 +73,10 @@ try {
                 input: Uint8Array.from(bytes),
               });
               if (setup.exitCode) throw new Error(setup.stderr);
-              if (cpu === "hybrid") await vm.watchCpu(0x21234000, 0x21235000);
+              if (cpu === "hybrid") {
+                const page = name === "alias" ? 0x23000000 : 0x21234000;
+                await vm.watchCpu(page, page + 4096);
+              }
               const process = await vm.exec("/tmp/probe");
               out[cpu][name] = { process, stats: cpu === "hybrid" ? await vm.cpuStats() : null };
             }
@@ -83,12 +96,22 @@ try {
       exitCode: 19,
       signal: null,
     });
-    for (const [name, status] of Object.entries({ loads: 37, stores: 41, fault: 57, alias: 53 }))
+    for (const [name, status] of Object.entries({
+      loads: 37,
+      stores: 41,
+      fault: 57,
+      alias: 53,
+      arithmetic: 61,
+      vector: 67,
+      floating: 71,
+    }))
       assert.equal(results.kwemu[name].process.exitCode, status, name);
-    for (const name of ["loads", "stores", "fault"]) {
+    for (const name of ["loads", "stores", "fault", "arithmetic", "vector", "floating"]) {
       assert.equal(results.hybrid[name].stats.watchedFallbacks, 0, name);
       assert.ok(results.hybrid[name].stats.watched > 25, name);
     }
+    assert.match(results.kwemu.floating.process.stdout, /^[0-9a-f]{16}\n$/);
+    assert.ok(results.hybrid.alias.stats.watchedFallbacks > 0, "reference code cache must be exercised");
     assert.equal(results.kwemu.simd.process.exitCode, 49);
     assert.ok(results.hybrid.integer.stats.watched > 60000);
     assert.equal(results.hybrid.integer.stats.watchedFallbacks, 0);

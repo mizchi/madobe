@@ -281,7 +281,7 @@ integer_step :: proc "contextless" (w, regs: u32, pc: u64) -> (u64, Step) {
 		if w & 0xfffffc1f == 0xd63f0000 do set_gpr(regs, 30, next)
 		next = target
 	case:
-		return pc, .Fallback
+		if !arithmetic_step(w, regs, width, mask) && !vector_step(w, regs) && !floating_step(w, regs) do return pc, .Fallback
 	}
 	return next, .Next
 }

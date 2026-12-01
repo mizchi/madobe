@@ -7,6 +7,7 @@ Data_Page :: struct {
 	vpn:      u64,
 	physical: u32,
 }
+vector_register :: proc "contextless" (regs, number: u32) -> u32 {return regs + 288 + 16 * number}
 Memory_State :: enum {
 	Unsupported,
 	Done,
@@ -64,7 +65,7 @@ load_scalar :: proc "contextless" (
 store_span :: proc "contextless" (
 	cpu: u32,
 	first, second, first_bytes, total: u32,
-	a, b: u64,
+	values: ^[4]u64,
 	size: u32,
 ) {
 	// kwemu tracks decoded code by physical page, including writable aliases.
@@ -73,7 +74,7 @@ store_span :: proc "contextless" (
 	if first_bytes < total do notify_store(u64(cpu), u64(second), u64(total - first_bytes))
 	if first_bytes == total {
 		for offset := u32(0); offset < total; offset += size {
-			value := a if offset == 0 else b
+			value := values[offset / size]
 			switch size {
 			case 8:
 				write_u64(first + offset, value)
@@ -90,7 +91,7 @@ store_span :: proc "contextless" (
 	}
 	for i in 0 ..< total {
 		ptr := first + i if i < first_bytes else second + i - first_bytes
-		value := a if i < size else b
+		value := values[i / size]
 		put_u8(ptr, u32(value >> (8 * (i % size))))
 	}
 }
@@ -106,33 +107,51 @@ memory_step :: proc "contextless" (
 	u64,
 ) {
 	rt, rn, rt2 := w & 31, (w >> 5) & 31, (w >> 10) & 31
+	vector := w & (1 << 26) != 0
+	encoding := w &~ (1 << 26)
 	size := u32(1) << (w >> 30)
 	addr, updated: u64
 	signed_value, narrow, writeback, pair, store: bool
 	switch {
-	case w & 0x3f000000 == 0x18000000:
+	case w & 0x3ffffc00 == 0x08dffc00 || w & 0x3ffffc00 == 0x089ffc00:
+		// Ordered loads/stores on the single CPU. kwemu raises the
+		// architectural alignment error before touching unaligned data.
+		store = w & (1 << 22) == 0
+		addr = gpr(regs, rn, true)
+		if addr & u64(size - 1) != 0 do return .Unsupported, 0
+	case encoding & 0x3f000000 == 0x18000000:
 		// LDR / LDRSW literal
 		op := w >> 30
 		if op == 3 do return .Unsupported, 0
 		size = 8 if op == 1 else 4
-		signed_value = op == 2
+		signed_value = !vector && op == 2
+		if vector do size = 4 << op
 		addr = pc + (sign_extend(u64((w >> 5) & 0x7ffff), 19) << 2)
-	case w & 0x3e000000 == 0x28000000:
+	case encoding & 0x3e000000 == 0x28000000:
 		// integer pair load / store
 		op, mode := w >> 30, (w >> 23) & 3
 		store = w & (1 << 22) == 0
-		if op == 3 || (op == 1 && (store || mode == 0)) || (!store && rt == rt2) do return .Unsupported, 0
-		pair, signed_value = true, op == 1
+		if op == 3 || (!vector && op == 1 && (store || mode == 0)) || (!store && rt == rt2) do return .Unsupported, 0
+		pair, signed_value = true, !vector && op == 1
 		size = 8 if op == 2 else 4
+		if vector do size = 4 << op
 		addr = gpr(regs, rn, true)
 		updated = addr + sign_extend(u64((w >> 15) & 127), 7) * u64(size)
 		writeback = mode == 1 || mode == 3
 		if mode != 1 do addr = updated
-	case w & 0x3f000000 == 0x39000000 || w & 0x3f000000 == 0x38000000:
+	case encoding & 0x3f000000 == 0x39000000 || encoding & 0x3f000000 == 0x38000000:
 		op := (w >> 22) & 3
-		store = op == 0
-		if (op == 2 && size == 8) || (op == 3 && size >= 4) do return .Unsupported, 0
-		signed_value, narrow = op >= 2, op == 3
+		if vector {
+			store = op & 1 == 0
+			if op >= 2 {
+				if size != 1 do return .Unsupported, 0
+				size = 16
+			}
+		} else {
+			store = op == 0
+			if (op == 2 && size == 8) || (op == 3 && size >= 4) do return .Unsupported, 0
+			signed_value, narrow = op >= 2, op == 3
+		}
 		addr = gpr(regs, rn, true)
 		if w & (1 << 24) != 0 { 	// scaled unsigned immediate
 			addr += u64((w >> 10) & 4095) * u64(size)
@@ -161,7 +180,7 @@ memory_step :: proc "contextless" (
 	case:
 		return .Unsupported, 0
 	}
-	if writeback && rn != 31 && (rn == rt || (pair && rn == rt2)) do return .Unsupported, 0
+	if !vector && writeback && rn != 31 && (rn == rt || (pair && rn == rt2)) do return .Unsupported, 0
 	if store {
 		total := 2 * size if pair else size
 		first, valid := data_address(base, pgd, addr, 4 | 128, write_cache) // W and D
@@ -173,7 +192,35 @@ memory_step :: proc "contextless" (
 			second, valid = data_address(base, pgd, cross, 4 | 128, write_cache)
 			if !valid do return .Write_Fault, cross
 		}
-		store_span(cpu, first, second, first_bytes, total, gpr(regs, rt), gpr(regs, rt2), size)
+		values: [4]u64
+		if vector {
+			values[0] = read_u64(vector_register(regs, rt))
+			if size == 16 {
+				values[1] = read_u64(vector_register(regs, rt) + 8)
+				if pair {values[2] = read_u64(vector_register(regs, rt2)); values[3] = read_u64(vector_register(regs, rt2) + 8)}
+			} else if pair {values[1] = read_u64(vector_register(regs, rt2))}
+		} else {values[0] = gpr(regs, rt); values[1] = gpr(regs, rt2)}
+		store_span(cpu, first, second, first_bytes, total, &values, min(size, 8))
+		if writeback do set_gpr(regs, rn, updated, true)
+		return .Done, 0
+	}
+	if vector {
+		// A fault on the last element must leave both destinations intact.
+		total := 2 * size if pair else size
+		unit := min(size, 8)
+		values: [4]u64
+		for i := u32(0); i < total / unit; i += 1 {
+			v, fault, ok := load_scalar(base, pgd, addr + u64(i * unit), unit, read_cache)
+			if !ok do return .Read_Fault, fault
+			values[i] = v
+		}
+		dest := vector_register(regs, rt)
+		write_u64(dest, values[0]); write_u64(dest + 8, values[1] if size == 16 else 0)
+		if pair {
+			other := vector_register(regs, rt2)
+			index := size / unit
+			write_u64(other, values[index]); write_u64(other + 8, values[3] if size == 16 else 0)
+		}
 		if writeback do set_gpr(regs, rn, updated, true)
 		return .Done, 0
 	}
