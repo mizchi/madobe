@@ -52,7 +52,7 @@ RUNS=8 npm run bench -- "$BEFORE_URL" "$AFTER_URL"
 | CPU、OS、アプリ | 共通の Wasm 版 Linux カーネルと kwemu の AArch64 実行器を使う。kwemu が生成したホットブロックの範囲と寿命を Odin 側で管理し、Worker で Wasm 関数として登録・解放する。`jit=0` でインタープリターに切り替えられる。Wayland の wland、foot、Alpine の ELF と initramfs は両ホストで共通。 |
 | VM の構成 | 1 CPU、タイルの設定は RAM 96 MiB、起動ごとに新しい rootfs。名前付き ext4 ディスクを任意で接続できる。外向き NIC、スナップショット、SMP は今後の対象。 |
 
-ゲスト内のサービスも独立して選べる。`runtime=odin` は Odin ゲストを、`runtime=unkernel` は kwbox を既定とし、`agent=odin` または `agent=kwbox` で組み替えられる。Odin ゲストを選ぶと約 8.5 KB の圧縮 initramfs 層を追加する。[ゲスト内の実装](./odin-guest) · [クロスビルド](./build-guest-agent.py)
+ゲスト内のサービスも独立して選べる。`runtime=odin` は Odin ゲストを、`runtime=unkernel` は kwbox を既定とし、`agent=odin` または `agent=kwbox` で組み替えられる。Odin ゲストを選ぶと約 9.5 KB の圧縮 initramfs 層を追加する。[ゲスト内の実装](./odin-guest) · [クロスビルド](./build-guest-agent.py)
 
 ブラウザの同じテストをホストとゲストの 4 通りで実行し、並行したコマンド、環境変数と作業ディレクトリ、日本語とバイナリ入出力、1,048,613 バイトの往復、PTY のリサイズ、終了コード 23 と SIGTERM を照合している。デスクトップの E2E では選んだホストのモジュール取得も監視する。[プロセスの比較テスト](./runtime-smoke.mjs) · [Wayland の E2E](./desktop-smoke.mjs) · [Odin のホスト実装](./odin-runtime) · [対応する上流 ABI](https://github.com/pithings/unkernel/tree/3ef745b6d1bbe3c0af1f96cb0ed5591bf7ea2d56/js/core)
 
@@ -63,6 +63,10 @@ Odin ホストと JIT を固定し、ゲスト内のサービスだけを切り�
 Odin のホスト JIT はゲストの同じ 2 MiB の SHA-256 計算で、インタープリターと同じダイジェストを返した。手元の単独試行は JIT あり 122 ms と 111 ms、なし 856 ms。対話端末は別に 8 組交互に比べた。初回のシェル準備は 2,113 → 2,229 ms、2,000 行の描画は 917 → 856 ms。再起動時の描画は 516 → 986 ms で、JIT の有効化だけでタイルの描画が速くなるという結果は得られなかった。[8 組の記録](./benchmarks/2026-12-02-odin-jit.json) · [JIT の寿命管理](./odin-runtime/jit.odin)
 
 Odin ホストでは Linux の `sched_yield` を Worker のメッセージキューに返し、4 ms 未満の時計待ちには `Atomics.waitAsync` が使えるときに使う。旧版のタイマーと 10 組交互に測ると、クリックからシェルまでの中央値は初回 1,044 → 976 ms、再起動 802 → 710 ms で、ともに 9 組で短縮した。2,000 行の描画は初回 274 → 299 ms、再起動 314 → 285 ms だった。[各回の起動・入力・描画](./benchmarks/2026-12-02-odin-worker.json)
+
+### ゲスト内の TCP サービスに接続する
+
+`await vm.connect(port)` はゲストの `127.0.0.1` に接続し、ブラウザに読み書き用ストリームを返す。ホストとゲストの両方を Odin にしても、Wayland と同じ VM の VSOCK を経由して通信できる。書き込み側を閉じた後もサーバーの応答を最後まで読める。CI はゲスト上の BusyBox `nc` を使い、1 MiB を超えるバイナリの往復、送信前の挨拶と EOF 後の応答、未使用ポートの接続拒否をホスト・ゲストの 4 組で照合する。[TCP 中継の Odin 実装](./odin-guest/tcp.odin) · [相互運用テスト](./runtime-smoke.mjs)
 
 ## 両ホストで同じデータディスクを使う
 

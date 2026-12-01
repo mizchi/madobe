@@ -31,6 +31,10 @@ run_session :: proc "contextless" (sock: linux.Fd) {
 	if !read_all(sock, input[:open_size]) do return
 	cmd: Command
 	if message := parse_open(&cmd, input[:open_size]); message != "" do fail(sock, message)
+	if cmd.tcp_port != 0 {
+		serve_tcp(sock, cmd.tcp_port)
+		return
+	}
 	io := open_io(sock, &cmd)
 	pid := start_child(sock, &cmd, &io)
 	reaped := false
@@ -43,12 +47,7 @@ run_session :: proc "contextless" (sock: linux.Fd) {
 			}
 		}
 	}
-	opened: [14]u8
-	opened[0] = 1
-	put32(opened[2:], 1) // PIPES, EOF and STDERR
-	put32(opened[6:], u32(pid))
-	put32(opened[10:], io.pts)
-	if !send_frame(sock, OPEN, opened[:]) do return
+	if !send_opened(sock, u32(pid), io.pts) do return
 	for fd in ([4]linux.Fd{sock, io.input, io.output, io.errors}) {
 		if fd >= 0 && !nonblocking(fd) do return
 	}

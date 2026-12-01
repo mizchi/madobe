@@ -1,5 +1,5 @@
 import { byteStream, listen } from "./streams.mjs";
-import { execProcess, spawnProcess } from "./process.mjs";
+import { connectGuest, execProcess, spawnProcess } from "./process.mjs";
 
 export async function loadKernelModule(url, { signal } = {}) {
   const response = await fetch(url, { signal });
@@ -182,6 +182,7 @@ export async function createKernel({
         worker.postMessage({ type: "jit-stats", request });
         return pending.promise;
       },
+      connect: (port, opts) => connectGuest(agent, port, opts),
       exec: (file, args, opts) => execProcess(agent, file, args, opts),
       spawn: (file, args, opts) => spawnProcess(agent, file, args, opts),
     };

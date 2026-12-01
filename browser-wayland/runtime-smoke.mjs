@@ -33,6 +33,53 @@ try {
           memoryMiB: 96,
           memoryFallbackMiB: [],
         });
+        async function loopback() {
+          // nc runs in the guest. Its child replies both before and after TCP FIN.
+          const handler = '#!/bin/sh\nprintf "ready\\n"\ncat\nprintf "done\\n"\n';
+          await vm.exec("sh", ["-ec", "cat >/tmp/tcp-echo; chmod +x /tmp/tcp-echo"], { input: handler });
+          const server = await vm.spawn(
+            "nc",
+            ["-l", "-p", "18081", "-s", "127.0.0.1", "-e", "/tmp/tcp-echo"],
+            { pty: false },
+          );
+          const drained = Promise.all([
+            new Response(server.stdout).text(),
+            new Response(server.stderr).text(),
+          ]);
+          let tcp;
+          for (let attempt = 0; attempt < 80; attempt++) {
+            try {
+              tcp = await vm.connect(18081);
+              break;
+            } catch (error) {
+              if (error.code !== "ECONNREFUSED") throw error;
+              await new Promise((resolve) => setTimeout(resolve, 25));
+            }
+          }
+          if (!tcp) throw new Error("Guest TCP listener did not start");
+          const received = new Response(tcp.readable).arrayBuffer();
+          const writer = tcp.writable.getWriter();
+          const data = Uint8Array.from({ length: 1024 * 1024 + 3 }, (_, i) => i % 197);
+          await writer.write(data);
+          await writer.close();
+          const reply = new Uint8Array(await received);
+          await tcp.close();
+          await drained;
+          const end = await server.ended;
+          let refused = false;
+          try {
+            await vm.connect(18082);
+          } catch (error) {
+            refused = error.code === "ECONNREFUSED";
+          }
+          return {
+            same: reply.length === data.length + 11 && data.every((byte, i) => reply[i + 6] === byte),
+            greeting: new TextDecoder().decode(reply.subarray(0, 6)),
+            trailer: new TextDecoder().decode(reply.subarray(-5)),
+            refused,
+            end,
+          };
+        }
         async function run() {
           const [identity, process, server] = await Promise.all([
             vm.exec("uname", ["-smr"]),
@@ -70,6 +117,7 @@ try {
             "-c",
             "dd if=/dev/zero bs=65536 count=32 2>/dev/null | sha256sum",
           ]);
+          const tcp = await loopback();
           const jit = runtime === "odin" ? await vm.jitStats() : null;
           return {
             server: server.stdout,
@@ -77,6 +125,7 @@ try {
             process,
             digest: digest.stdout.trim().split(" ")[0],
             jit,
+            tcp,
             roundTripBytes: same ? input.length : 0,
             binaryExit: binary.exitCode,
             tty,
@@ -111,6 +160,13 @@ try {
     assert.deepEqual(actual.process, { stdout: "日本語@/tmp", stderr: "err", exitCode: 23, signal: null });
     assert.equal(actual.roundTripBytes, 1024 * 1024 + 37);
     assert.equal(actual.binaryExit, 0);
+    assert.deepEqual(actual.tcp, {
+      same: true,
+      greeting: "ready\n",
+      trailer: "done\n",
+      refused: true,
+      end: { type: "exit", code: 0 },
+    });
     assert.equal(actual.digest, "5647f05ec18958947d32874eeb788fa396a05d0bab7c1b71f112ceb7e9b31eee");
     if (runtime === "odin") {
       assert.ok(actual.jit.enabled && actual.jit.compiled > 0, JSON.stringify(actual.jit));

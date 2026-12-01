@@ -63,6 +63,8 @@ export function byteStream(port, signal) {
   );
   const writable = new WritableStream({
     write(bytes) {
+      if (typeof bytes === "string") bytes = new TextEncoder().encode(bytes);
+      if (!(bytes instanceof Uint8Array)) throw new TypeError("Expected a string or byte array");
       if (ended) throw brokenPipe();
       return new Promise((resolve, reject) => {
         write = { resolve, reject };

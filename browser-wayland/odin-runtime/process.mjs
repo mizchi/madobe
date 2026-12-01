@@ -320,3 +320,77 @@ export async function execProcess(connect, file, args, opts = {}) {
     void process.close();
   }
 }
+
+// After OPENED, kwtty CONNECT switches the same stream to raw TCP bytes.
+// The peer may send its greeting in the very same VSOCK packet as OPENED.
+export async function connectGuest(connect, port, options = {}) {
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new RangeError("Invalid guest TCP port");
+  const deadline = AbortSignal.timeout(options.timeout ?? 30000);
+  const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
+  const stream = await connect(options.ttyPort ?? 1022, signal);
+  const writer = stream.writable.getWriter();
+  const reader = stream.readable.getReader();
+  const cancel = () => {
+    void reader.cancel(signal.reason);
+    void stream.close();
+  };
+  signal.addEventListener("abort", cancel, { once: true });
+  let rest = new Uint8Array();
+  try {
+    signal.throwIfAborted();
+    const open = new Uint8Array(15);
+    open[0] = 1;
+    open.set([0x86, 2, 0, port & 255, port >>> 8], 10);
+    await writer.write(frame(OPEN, open));
+    let length = 0;
+    while (rest.length < 4 || rest.length < 4 + length) {
+      const { done, value } = await reader.read();
+      signal.throwIfAborted();
+      if (done) throw new Error("Guest closed before TCP handshake");
+      const data = new Uint8Array(rest.length + value.length);
+      data.set(rest);
+      data.set(value, rest.length);
+      rest = data;
+      if (rest.length >= 4) length = rest[2] + 256 * rest[3];
+    }
+    if (rest[0] === ERROR) {
+      const message = text.decode(rest.subarray(4, 4 + length));
+      throw Object.assign(new Error(message), {
+        code: message.startsWith("ECONNREFUSED:") ? "ECONNREFUSED" : "EREMOTE",
+      });
+    }
+    if (rest[0] !== OPEN || length < 14 || rest[4] !== 1 || rest[5] !== 0 || !(rest[6] & 2))
+      throw new Error("Guest does not support TCP connections");
+    rest = rest.slice(4 + length);
+  } catch (error) {
+    void stream.close();
+    throw error;
+  } finally {
+    writer.releaseLock();
+    signal.removeEventListener("abort", cancel);
+  }
+  const readable = new ReadableStream(
+    {
+      async pull(controller) {
+        if (rest.length) {
+          controller.enqueue(rest);
+          rest = new Uint8Array();
+          return;
+        }
+        const { done, value } = await reader.read();
+        if (done) controller.close();
+        else controller.enqueue(value);
+      },
+      cancel: (reason) => reader.cancel(reason),
+    },
+    { highWaterMark: 0 },
+  );
+  return {
+    port,
+    readable,
+    writable: stream.writable,
+    closed: stream.closed,
+    close: stream.close,
+    [Symbol.asyncDispose]: stream.close,
+  };
+}

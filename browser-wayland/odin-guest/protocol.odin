@@ -21,6 +21,7 @@ Command :: struct {
 	used: int,
 	cwd: cstring,
 	pipes: bool,
+	tcp_port: u16,
 	size: [4]u16,
 }
 
@@ -133,16 +134,30 @@ parse_open :: proc "contextless" (cmd: ^Command, payload: []u8) -> string {
 		case 5:
 			if n != 0 do return "invalid pipes option"
 			cmd.pipes = true
+		case 6:
+			if n != 2 || cmd.tcp_port != 0 do return "invalid CONNECT option"
+			cmd.tcp_port = read16(transmute([]u8)value)
+			if cmd.tcp_port == 0 do return "invalid TCP port"
 		case 7:
 			if value != "" && value != "root" && value != "0" do return "guest has only the root account"
 		case:
 			if tag & 0x80 != 0 do return "unsupported critical OPEN option"
 		}
 	}
+	if cmd.tcp_port != 0 && (cmd.pipes || cmd.argc != 0) do return "TCP connection cannot run a process"
 	if cmd.argc == 0 {
 		cmd.args[0] = "/bin/sh"
 		cmd.argc = 1
 	}
 	if len(string(cmd.args[0])) == 0 do return "empty program name"
 	return ""
+}
+
+send_opened :: proc "contextless" (fd: linux.Fd, pid, pts: u32) -> bool {
+	opened: [14]u8
+	opened[0] = 1
+	put32(opened[2:], 3) // PIPES and CONNECT
+	put32(opened[6:], pid)
+	put32(opened[10:], pts)
+	return send_frame(fd, OPEN, opened[:])
 }
