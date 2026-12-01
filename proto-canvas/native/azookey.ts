@@ -10,6 +10,8 @@ export interface ImeUpdate {
   cursor: number;
   candidates: string[];
   selected: number;
+  candidateOffset?: number;
+  totalCandidates?: number;
   commit: string;
 }
 
@@ -54,16 +56,21 @@ export async function openAzookey(path: string) {
 export function candidateMenu(state: ImeUpdate | null, caret: Rect, width: number, height: number, measure: Measure) {
   if (!state?.candidates.length) return null;
   const rows = state.candidates.map((candidate, i) => `${i + 1}  ${candidate}`);
-  const w = Math.min(width, Math.max(100, ...rows.map(s => measure(s, 14, 400) + 20)));
-  const h = 8 + 22 * rows.length;
+  const offset = state.candidateOffset ?? 0;
+  const total = state.totalCandidates ?? rows.length;
+  const pageLabel = total > rows.length ? `候補 ${offset + 1}–${offset + rows.length} / ${total}` : '';
+  const headingHeight = pageLabel ? 20 : 0;
+  const w = Math.min(width, Math.max(100, measure(pageLabel, 12, 400) + 16, ...rows.map(s => measure(s, 14, 400) + 20)));
+  const h = 8 + headingHeight + 22 * rows.length;
   const x = Math.max(0, Math.min(caret.x, width - w));
   const y = caret.y + caret.h + h <= height ? caret.y + caret.h : Math.max(0, caret.y - h);
   const ops: DrawOp[] = [
     ['rect', { x, y, w, h, radius: 4, fill: 'surface', stroke: 'border', lineWidth: 1 }],
     ['clip', { x, y, w, h }],
   ];
+  if (pageLabel) ops.push(['text', { x: x + 8, y: y + 16, str: pageLabel, size: 12, color: 'muted' }]);
   const items = rows.map((str, i) => {
-    const top = y + 4 + 22 * i;
+    const top = y + 4 + headingHeight + 22 * i;
     const rect = { x: x + 2, y: top, w: w - 4, h: 22 };
     if (i === state.selected) ops.push(['rect', { ...rect, fill: 'accent' }]);
     ops.push(['text', { x: x + 8, y: top + 15, str, size: 14, weight: 400, color: i === state.selected ? 'accentText' : 'text' }]);

@@ -141,7 +141,7 @@ pnpm native --ime azookey
 pnpm native --ime system
 ```
 
-Notes の入力欄に `nihongo` と打つと「にほんご」が未確定で表示される。Space で変換し、Space / ↓ で次の候補、Shift+Space / ↑ で前の候補に移る。Enter は表示中の候補または読みを確定し、数字 1〜9 または候補のクリックで、その候補を確定する。Esc は候補から読みへ戻り、もう一度押すと入力を取り消す。Alt+`Backquote` または JIS キーボードの「かな」「英数」で入力モードを切り替えられる。
+Notes の入力欄に `nihongo` と打つと「にほんご」が未確定で表示される。Space で変換し、Space / ↓ で次の候補、Shift+Space / ↑ で前の候補に移る。Enter は表示中の候補または読みを確定し、数字 1〜9 または候補のクリックで、その候補を確定する。候補は 9 件ずつ表示され、Page Down / Page Up でページを移れる。数字は表示中のページに対応する。Esc は候補から読みへ戻り、もう一度押すと入力を取り消す。Alt+`Backquote` または JIS キーボードの「かな」「英数」で入力モードを切り替えられる。
 
 読みを入力中は ← / →、Home / End で未確定文字の中を移動し、入力、Backspace、Delete で読みを直せる。Space と Enter は、どの位置からも読み全体を変換・確定する。
 

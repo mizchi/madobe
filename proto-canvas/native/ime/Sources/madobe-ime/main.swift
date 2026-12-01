@@ -16,6 +16,8 @@ struct Update: Encodable {
     let cursor: Int
     let candidates: [String]
     let selected: Int
+    let candidateOffset: Int
+    let totalCandidates: Int
     let commit: String
 }
 
@@ -33,7 +35,9 @@ final class InputMethod {
         let count: ComposingCount
     }
     private var candidates: [Choice] = []
+    private static let pageSize = 9
     private var selected = 0
+    private var pageStart: Int { selected / Self.pageSize * Self.pageSize }
     private var converter: KanaKanjiConverter?
     private lazy var options = ConvertRequestOptions(
         N_best: 10, requireJapanesePrediction: false, requireEnglishPrediction: false,
@@ -84,9 +88,8 @@ final class InputMethod {
                 let count = prefixLength.map(ComposingCount.surfaceCount) ?? candidate.composingCount
                 candidates.append(Choice(label: candidate.text, candidate: candidate, count: count))
             }
-            if candidates.count == 9 { break }
         }
-        if candidates.count < 9 && !seen.contains(target.convertTarget) {
+        if !seen.contains(target.convertTarget) {
             candidates.append(Choice(label: target.convertTarget, candidate: nil, count: .surfaceCount(target.convertTarget.count)))
         }
     }
@@ -191,12 +194,17 @@ final class InputMethod {
         case " " where !candidates.isEmpty, "ArrowDown" where !candidates.isEmpty, "ArrowUp" where !candidates.isEmpty:
             let step = key == "ArrowUp" || (key == " " && event.shift) ? -1 : 1
             selected = (selected + step + candidates.count) % candidates.count
+        case "PageUp" where !candidates.isEmpty, "PageDown" where !candidates.isEmpty:
+            let delta = key == "PageUp" ? -Self.pageSize : Self.pageSize
+            if candidates.indices.contains(pageStart + delta) {
+                selected = min(candidates.count - 1, selected + delta)
+            }
         case " " where !reading.isEmpty, "ArrowDown" where !reading.isEmpty:
             finishReading()
             convert()
         case "1"..."9" where key.count == 1 && !candidates.isEmpty:
-            if let index = Int(key), index <= candidates.count {
-                selected = index - 1
+            if let index = Int(key), pageStart + index <= candidates.count {
+                selected = pageStart + index - 1
                 commit = accept()
             }
         default:
@@ -216,7 +224,8 @@ final class InputMethod {
         let prefix = candidates.isEmpty ? String(text.convertTarget.prefix(text.convertTargetCursorPosition)) : candidates[selected].label
         let caret = prefix.unicodeScalars.count
         return Update(handled: handled, mode: japanese ? "kana" : "latin",
-                      preedit: preview, cursor: caret, candidates: candidates.map(\.label), selected: selected, commit: commit)
+                      preedit: preview, cursor: caret, candidates: candidates.dropFirst(pageStart).prefix(Self.pageSize).map(\.label),
+                      selected: selected - pageStart, candidateOffset: pageStart, totalCandidates: candidates.count, commit: commit)
     }
 }
 

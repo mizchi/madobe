@@ -24,7 +24,8 @@ if (mozc && !process.env.MADOBE_TEST_IBUS) {
 }
 const tmp = mkdtempSync(path.join(tmpdir(), 'native-win-'));
 const env: NodeJS.ProcessEnv = { ...process.env, VK_ICD_FILENAMES: process.env.VK_ICD_FILENAMES ?? '/opt/lavapipe/lvp_icd.json', SDL_VIDEO_DRIVER: 'x11' };
-const xvfb = spawn('Xvfb', ['-displayfd', '1', '-screen', '0', '1600x900x24', '-nolisten', 'tcp'], { stdio: ['ignore', 'pipe', 'inherit'] });
+// An explicit private display also works when WSLg mounts /tmp/.X11-unix read-only.
+const xvfb = spawn('Xvfb', [`:${100 + process.pid}`, '-displayfd', '1', '-screen', '0', '1600x900x24', '-nolisten', 'tcp'], { stdio: ['ignore', 'pipe', 'inherit'] });
 env.DISPLAY = await new Promise<string>((resolve, reject) => {
   xvfb.once('error', reject);
   xvfb.once('exit', code => reject(new Error(`Xvfb exited (${code})`)));
@@ -217,7 +218,17 @@ if (azookey) await step('azooKey で「日本語」を選んで確定し、取�
   x('key', 'alt+grave');
   await until(async () => (await state()).composition?.mode === 'latin', '英数モード');
   x('type', 'buy eggs!');
-  await until(async () => (await tree('todo')).find(n => n.id === 'input')?.value === 'buy eggs!', '英数を直接入力');
+  const todo = async () => (await tree('todo')).find(n => n.id === 'input')?.value;
+  await until(async () => (await todo()) === 'buy eggs!', '英数を直接入力');
+  x('key', 'alt+grave');
+  x('type', 'kouka');
+  x('key', 'space', 'Next');
+  await until(async () => (await state()).composition?.candidateOffset === 9, '同音語の次の候補ページ');
+  const second = await state();
+  assert.ok(second.texts.includes(`候補 10–18 / ${second.composition?.totalCandidates}`));
+  const choice = second.candidateRows[1];
+  x('mousemove', ...at(choice.rect), 'click', '1');
+  await until(async () => (await todo()) === 'buy eggs!' + choice.label, '2 ページ目の候補をクリックして確定');
 });
 else if (mozc) await step('IBus の Mozc が未確定の読みと漢字候補を表示し、確定した日本語だけが Notes に入る', async () => {
   const r = await rects();

@@ -451,8 +451,8 @@ async function applyImeKey(key: string, shift: boolean) {
     if (next.commit) shell.input({ t: 'ime-commit', text: next.commit });
     if (next.preedit !== previous?.preedit || next.cursor !== previous?.cursor || next.commit && next.preedit)
       shell.input({ t: 'ime-preedit', text: next.preedit, cursor: next.cursor });
-    if (a11y && next.candidates.length && (previous?.selected !== next.selected || previous.preedit !== next.preedit || !previous.candidates.length)) {
-      a11y.stdin!.write(JSON.stringify({ t: 'announce', text: `候補 ${next.selected + 1} / ${next.candidates.length}、${next.candidates[next.selected]}` }) + '\n');
+    if (a11y && next.candidates.length && (previous?.selected !== next.selected || previous.candidateOffset !== next.candidateOffset || previous.preedit !== next.preedit || !previous.candidates.length)) {
+      a11y.stdin!.write(JSON.stringify({ t: 'announce', text: `候補 ${(next.candidateOffset ?? 0) + next.selected + 1} / ${next.totalCandidates ?? next.candidates.length}、${next.candidates[next.selected]}` }) + '\n');
     }
     return next.handled;
   } catch (e) {
