@@ -164,6 +164,11 @@ final class InputMethod {
             commit = preview
             reset()
             japanese = key == "ToggleKana" ? !japanese : key == "KanaMode"
+        case "NonConvert":
+            finishReading()
+            commit = text.convertTarget
+            reset()
+            japanese = false
         case "Escape" where !candidates.isEmpty, "Backspace" where !candidates.isEmpty:
             converter?.stopComposition()
             candidates = []
@@ -191,7 +196,7 @@ final class InputMethod {
             _ = text.moveCursorFromCursorPosition(count: target - pos)
         case "Enter" where !reading.isEmpty:
             commit = accept()
-        case " " where !candidates.isEmpty, "ArrowDown" where !candidates.isEmpty, "ArrowUp" where !candidates.isEmpty:
+        case " " where !candidates.isEmpty, "Convert" where !candidates.isEmpty, "ArrowDown" where !candidates.isEmpty, "ArrowUp" where !candidates.isEmpty:
             let step = key == "ArrowUp" || (key == " " && event.shift) ? -1 : 1
             selected = (selected + step + candidates.count) % candidates.count
         case "PageUp" where !candidates.isEmpty, "PageDown" where !candidates.isEmpty:
@@ -199,9 +204,11 @@ final class InputMethod {
             if candidates.indices.contains(pageStart + delta) {
                 selected = min(candidates.count - 1, selected + delta)
             }
-        case " " where !reading.isEmpty, "ArrowDown" where !reading.isEmpty:
+        case " " where !reading.isEmpty, "Convert" where !reading.isEmpty, "ArrowDown" where !reading.isEmpty:
             finishReading()
             convert()
+        case "Convert":
+            japanese = true
         case "1"..."9" where key.count == 1 && !candidates.isEmpty:
             if let index = Int(key), pageStart + index <= candidates.count {
                 selected = pageStart + index - 1

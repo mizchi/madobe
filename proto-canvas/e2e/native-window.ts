@@ -230,6 +230,14 @@ if (azookey) await step('azooKey で「日本語」を選んで確定し、取�
   const choice = second.candidateRows[1];
   x('mousemove', ...at(choice.rect), 'click', '1');
   await until(async () => (await todo()) === 'buy eggs!' + choice.label, '2 ページ目の候補をクリックして確定');
+  x('key', 'Muhenkan');
+  await until(async () => (await state()).composition?.mode === 'latin', 'JIS 無変換キーで英数へ');
+  x('key', 'Henkan_Mode');
+  x('type', 'nihongo');
+  x('key', 'Henkan_Mode');
+  await until(async () => !!(await state()).composition?.candidates.includes('日本語'), 'JIS 変換キーでかな漢字変換');
+  x('key', 'Muhenkan');
+  await until(async () => (await todo()) === 'buy eggs!' + choice.label + 'にほんご', '無変換なら読みのまま確定');
 });
 else if (mozc) await step('IBus の Mozc が未確定の読みと漢字候補を表示し、確定した日本語だけが Notes に入る', async () => {
   const r = await rects();
@@ -262,6 +270,30 @@ else await step('キーボード: 入力欄を押すと SDL3 の文字入力が�
   await until(async () => (await tree('todo')).find((n) => n.id === 'input')!.value === 'buy eggs', '入力欄が buy eggs');
   x('mousemove', ...at(r['todo/add']), 'click', '1');
   await until(async () => (await state()).texts.includes('buy eggs'), '項目が増える');
+});
+
+if (azookey || mozc) await step('端末では変換の Enter で入力を確定し、次の Enter でコマンドを送る', async () => {
+  await cmd({ t: 'launch', app: 'terminal' });
+  await until(async () => !!(await rects())['terminal/input'], '端末の入力欄');
+  x('mousemove', ...at((await rects())['terminal/input']), 'click', '1');
+  await until(async () => (await state()).ime === 'ime-enable', '端末の IME');
+  if (azookey) x('key', 'Henkan_Mode');
+  else assert.equal(execFileSync('ibus', ['engine'], { env, encoding: 'utf8' }).trim(), 'mozc-jp');
+  const screen = async () => (await tree('terminal')).find(n => n.id === 'screen')?.value ?? '';
+  const before = await screen();
+  x('type', '--delay', '65', 'gakkou');
+  await until(async () => (await state()).texts.includes('がっこう'), '未確定の読み');
+  assert.equal(await screen(), before, '未確定の読みは端末に書かない');
+  x('key', 'space');
+  await until(async () => (await state()).texts.includes('学校'), '変換候補');
+  x('key', 'Return');
+  x('type', '--delay', '65', 'desu');
+  await until(async () => (await state()).texts.includes('です'), '確定済みの「学校」に続けて入力');
+  x('key', 'Return');
+  await until(async () => (await state()).texts.includes('学校です'), '2 回の確定で入力欄に「学校です」');
+  assert.equal(await screen(), before.trimEnd() + ' 学校です', '変換の Enter はプロンプトの行だけを編集する');
+  x('key', 'Return');
+  await until(async () => (await screen()).includes('学校です:'), '次の Enter で模擬シェルに「学校です」を送信');
 });
 
 await step('キー: Alt+2 / Alt+1 でワークスペースを切り替える (code で見るので配列に依らない)', async () => {

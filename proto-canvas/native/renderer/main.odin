@@ -348,6 +348,10 @@ code_name :: proc(sc: sdl.Scancode) -> string {
 		return fmt.tprintf("F%d", 6 + int(sc) - int(sdl.Scancode.F6))
 	case .GRAVE:
 		return "Backquote"
+	case .INTERNATIONAL4:
+		return "Convert"
+	case .INTERNATIONAL5:
+		return "NonConvert"
 	case .LANG1:
 		return "KanaMode"
 	case .LANG2:
@@ -359,7 +363,7 @@ code_name :: proc(sc: sdl.Scancode) -> string {
 /// 文字キーは使用中の配列と Shift を反映する (物理位置は code で別に送る)。
 key_name :: proc(code: string, sc: sdl.Scancode, mods: sdl.Keymod) -> string {
 	switch code {
-	case "Enter", "Escape", "Backspace", "Delete", "Home", "End", "Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "PageUp", "PageDown", "F6", "F7", "F8", "F9", "F10", "KanaMode", "Alphanumeric":
+	case "Enter", "Escape", "Backspace", "Delete", "Home", "End", "Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "PageUp", "PageDown", "F6", "F7", "F8", "F9", "F10", "KanaMode", "Alphanumeric", "Convert", "NonConvert":
 		return code
 	}
 	key := u32(sdl.GetKeyFromScancode(sc, mods, false))

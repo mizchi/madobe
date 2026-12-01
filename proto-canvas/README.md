@@ -147,6 +147,8 @@ Notes の入力欄に `nihongo` と打つと「にほんご」が未確定で表
 
 読みを入力中は ← / →、Home / End で未確定文字の中を移動し、入力、Backspace、Delete で読みを直せる。Space と Enter は、どの位置からも読み全体を変換・確定する。
 
+JIS キーボードでは「変換」でかな入力に入り、読みの入力後にもう一度押すと辞書の候補が出る。候補表示中に「変換」を押すと次の候補に移る。「無変換」は読みをそのまま確定して英数入力に戻る。
+
 Shift+← / Shift+→ で変換する文節を 1 文字ずつ縮めたり伸ばしたりできる。確定すると後続の読みが残る。未確定中に F6 / F7 / F8 を押すと、ひらがな・全角カタカナ・半角カタカナで確定する。F9 / F10 は打鍵したローマ字を全角・半角で確定する。未確定文字がないときは F6 でホストのパネルへ移動する。
 
 変換には macOS 版 azooKey と同じ Swift ライブラリを使い、Madobe 側が候補の表示、キー操作、フォーカスを担当する。候補を選んでいるあいだの文字はアプリに保存されない。[azooKey for macOS](https://github.com/azooKey/azooKey-Desktop) · [変換エンジン](https://github.com/azooKey/AzooKeyKanaKanjiConverter/tree/v0.11.2)

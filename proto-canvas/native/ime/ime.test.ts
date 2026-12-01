@@ -119,6 +119,16 @@ test('azooKey dictionary, candidate selection, composition lifetime and direct i
     assert.equal(direct.commit, c);
     assert.equal(direct.preedit, '');
   }
+  assert.equal((await key('Convert')).mode, 'kana');
+  await type('nihongo');
+  const jis = await key('Convert');
+  assert.ok(jis.candidates.includes('日本語'));
+  assert.equal((await key('Convert')).selected, 1);
+  const unconverted = await key('NonConvert');
+  assert.equal(unconverted.commit, 'にほんご');
+  assert.equal(unconverted.preedit, '');
+  assert.equal(unconverted.mode, 'latin');
+  assert.equal((await key('a')).commit, 'a');
   assert.equal((await key('KanaMode')).mode, 'kana');
   await type('ka');
   assert.equal((await key('Alphanumeric')).commit, 'か');
