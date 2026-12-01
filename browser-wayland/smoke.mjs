@@ -95,7 +95,9 @@ try {
     }
     files.push({path:asset.pathname,bytes});
   }
-  for (const asset of [url.searchParams.get("cpu") === "hybrid" ? "guest-kernel-cpu.wasm.gz" : "guest-kernel.wasm.gz", "wland.wasm", "guest.cpio.gz"]) {
+  const cpu = url.searchParams.get("cpu") ?? (url.searchParams.get("cpujit") === "1" ? "hybrid" : "kwemu");
+  const kernelFile = {kwemu:"guest-kernel.wasm.gz", hybrid:"guest-kernel-cpu.wasm.gz", odin:"guest-kernel-odin.wasm.gz"}[cpu];
+  for (const asset of [kernelFile, "wland.wasm", "guest.cpio.gz"]) {
     assert.ok(files.some(f => f.path.endsWith("/" + asset)), asset);
   }
   assert.ok(!files.some(f => f.path.endsWith("/foot.cpio.gz")), "wev should load only its own boot image");

@@ -696,5 +696,333 @@
         "spaceP95Ms": 6.704
       }
     ]
+  },
+  "standalone-retention": {
+    "commit": "ae5d6bb",
+    "browser": "153.0.8010.12",
+    "cpu": "odin",
+    "backend": "odin-gpu",
+    "samples": [
+      {
+        "driver": "locator",
+        "cycle": 1,
+        "dom": {
+          "documents": 1,
+          "nodes": 589,
+          "jsEventListeners": 60
+        },
+        "survivingGuestObjects": [
+          1,
+          0,
+          0
+        ],
+        "workers": 0,
+        "frames": 1
+      },
+      {
+        "driver": "locator",
+        "cycle": 2,
+        "dom": {
+          "documents": 1,
+          "nodes": 594,
+          "jsEventListeners": 61
+        },
+        "survivingGuestObjects": [
+          2,
+          0,
+          0
+        ],
+        "workers": 0,
+        "frames": 1
+      },
+      {
+        "driver": "locator",
+        "cycle": 3,
+        "dom": {
+          "documents": 1,
+          "nodes": 599,
+          "jsEventListeners": 62
+        },
+        "survivingGuestObjects": [
+          3,
+          0,
+          0
+        ],
+        "workers": 0,
+        "frames": 1
+      },
+      {
+        "driver": "locator",
+        "cycle": 4,
+        "dom": {
+          "documents": 1,
+          "nodes": 621,
+          "jsEventListeners": 63
+        },
+        "survivingGuestObjects": [
+          4,
+          0,
+          0
+        ],
+        "workers": 0,
+        "frames": 1
+      },
+      {
+        "driver": "locator",
+        "cycle": 5,
+        "dom": {
+          "documents": 1,
+          "nodes": 626,
+          "jsEventListeners": 64
+        },
+        "survivingGuestObjects": [
+          5,
+          0,
+          0
+        ],
+        "workers": 0,
+        "frames": 1
+      },
+      {
+        "driver": "locator",
+        "cycle": 6,
+        "dom": {
+          "documents": 1,
+          "nodes": 631,
+          "jsEventListeners": 65
+        },
+        "survivingGuestObjects": [
+          6,
+          0,
+          0
+        ],
+        "workers": 0,
+        "frames": 1
+      },
+      {
+        "driver": "locator",
+        "cycle": 7,
+        "dom": {
+          "documents": 1,
+          "nodes": 619,
+          "jsEventListeners": 66
+        },
+        "survivingGuestObjects": [
+          7,
+          0,
+          0
+        ],
+        "workers": 0,
+        "frames": 1
+      },
+      {
+        "driver": "locator",
+        "cycle": 8,
+        "dom": {
+          "documents": 1,
+          "nodes": 641,
+          "jsEventListeners": 67
+        },
+        "survivingGuestObjects": [
+          8,
+          0,
+          0
+        ],
+        "workers": 0,
+        "frames": 1
+      },
+      {
+        "driver": "locator",
+        "cycle": 9,
+        "dom": {
+          "documents": 1,
+          "nodes": 629,
+          "jsEventListeners": 68
+        },
+        "survivingGuestObjects": [
+          9,
+          0,
+          0
+        ],
+        "workers": 0,
+        "frames": 1
+      },
+      {
+        "driver": "locator",
+        "cycle": 10,
+        "dom": {
+          "documents": 1,
+          "nodes": 651,
+          "jsEventListeners": 69
+        },
+        "survivingGuestObjects": [
+          10,
+          0,
+          0
+        ],
+        "workers": 0,
+        "frames": 1
+      },
+      {
+        "driver": "mouse",
+        "cycle": 1,
+        "dom": {
+          "documents": 1,
+          "nodes": 601,
+          "jsEventListeners": 59
+        },
+        "survivingGuestObjects": [
+          0,
+          0,
+          0
+        ],
+        "workers": 0,
+        "frames": 1
+      },
+      {
+        "driver": "mouse",
+        "cycle": 2,
+        "dom": {
+          "documents": 1,
+          "nodes": 601,
+          "jsEventListeners": 59
+        },
+        "survivingGuestObjects": [
+          0,
+          0,
+          0
+        ],
+        "workers": 0,
+        "frames": 1
+      },
+      {
+        "driver": "mouse",
+        "cycle": 3,
+        "dom": {
+          "documents": 1,
+          "nodes": 601,
+          "jsEventListeners": 59
+        },
+        "survivingGuestObjects": [
+          0,
+          0,
+          0
+        ],
+        "workers": 0,
+        "frames": 1
+      },
+      {
+        "driver": "mouse",
+        "cycle": 4,
+        "dom": {
+          "documents": 1,
+          "nodes": 601,
+          "jsEventListeners": 59
+        },
+        "survivingGuestObjects": [
+          0,
+          0,
+          0
+        ],
+        "workers": 0,
+        "frames": 1
+      },
+      {
+        "driver": "mouse",
+        "cycle": 5,
+        "dom": {
+          "documents": 1,
+          "nodes": 601,
+          "jsEventListeners": 59
+        },
+        "survivingGuestObjects": [
+          0,
+          0,
+          0
+        ],
+        "workers": 0,
+        "frames": 1
+      },
+      {
+        "driver": "mouse",
+        "cycle": 6,
+        "dom": {
+          "documents": 1,
+          "nodes": 601,
+          "jsEventListeners": 59
+        },
+        "survivingGuestObjects": [
+          0,
+          0,
+          0
+        ],
+        "workers": 0,
+        "frames": 1
+      },
+      {
+        "driver": "mouse",
+        "cycle": 7,
+        "dom": {
+          "documents": 1,
+          "nodes": 601,
+          "jsEventListeners": 59
+        },
+        "survivingGuestObjects": [
+          0,
+          0,
+          0
+        ],
+        "workers": 0,
+        "frames": 1
+      },
+      {
+        "driver": "mouse",
+        "cycle": 8,
+        "dom": {
+          "documents": 1,
+          "nodes": 601,
+          "jsEventListeners": 59
+        },
+        "survivingGuestObjects": [
+          0,
+          0,
+          0
+        ],
+        "workers": 0,
+        "frames": 1
+      },
+      {
+        "driver": "mouse",
+        "cycle": 9,
+        "dom": {
+          "documents": 1,
+          "nodes": 601,
+          "jsEventListeners": 59
+        },
+        "survivingGuestObjects": [
+          0,
+          0,
+          0
+        ],
+        "workers": 0,
+        "frames": 1
+      },
+      {
+        "driver": "mouse",
+        "cycle": 10,
+        "dom": {
+          "documents": 1,
+          "nodes": 601,
+          "jsEventListeners": 59
+        },
+        "survivingGuestObjects": [
+          0,
+          0,
+          0
+        ],
+        "workers": 0,
+        "frames": 1
+      }
+    ]
   }
 }

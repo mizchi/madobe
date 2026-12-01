@@ -58,6 +58,7 @@ jobs:
           node desktop-smoke.mjs 'http://127.0.0.1:4182/site/?backend=odin-gpu&font=fonts/ipaexg.ttf'
           node desktop-smoke.mjs 'http://127.0.0.1:4182/site/?backend=odin-gpu&font=fonts/ipaexg.ttf&runtime=odin'
           node smoke.mjs 'http://127.0.0.1:4182/site/linux/?runtime=odin'
+          node smoke.mjs 'http://127.0.0.1:4182/site/linux/?cpu=odin'
           node runtime-smoke.mjs 'http://127.0.0.1:4182/site/linux/'
           node cpu-smoke.mjs 'http://127.0.0.1:4182/site/linux/'
           node cpu-sqlite-smoke.mjs 'http://127.0.0.1:4182/site/linux/'
