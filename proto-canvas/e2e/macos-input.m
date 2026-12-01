@@ -23,7 +23,8 @@ static int selectSource(NSString *identifier) {
 static bool foreground(pid_t pid) {
     pid_t active = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
     if (active == pid) return true;
-    fprintf(stderr, "Renderer %d is not the active application (frontmost PID %d)\n", pid, active);
+    fprintf(stderr, "Renderer %d is not active (frontmost PID %d, %s)\n", pid, active,
+            NSWorkspace.sharedWorkspace.frontmostApplication.localizedName.UTF8String);
     return false;
 }
 
@@ -35,7 +36,22 @@ static int click(pid_t pid, double height, double x, double y) {
         CGRect bounds;
         if (!CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)window[(__bridge NSString *)kCGWindowBounds], &bounds)) continue;
         CGPoint point = CGPointMake(CGRectGetMinX(bounds) + x, CGRectGetMaxY(bounds) - height + y);
-        if (!CGRectContainsPoint(bounds, point) || !foreground(pid)) return 1;
+        if (!CGRectContainsPoint(bounds, point)) return 1;
+        // A real click is what activates an inactive app on macOS. Verify that
+        // WindowServer's front-to-back list assigns the location to this renderer.
+        for (NSDictionary *visible in windows) {
+            CGRect other;
+            if (![visible[(__bridge NSString *)kCGWindowAlpha] doubleValue] ||
+                !CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)visible[(__bridge NSString *)kCGWindowBounds], &other) ||
+                !CGRectContainsPoint(other, point)) continue;
+            if ([visible[(__bridge NSString *)kCGWindowOwnerPID] intValue] != pid) {
+                fprintf(stderr, "Window at %.0f,%.0f belongs to %s (PID %d, layer %d)\n", point.x, point.y,
+                        [visible[(__bridge NSString *)kCGWindowOwnerName] UTF8String],
+                        [visible[(__bridge NSString *)kCGWindowOwnerPID] intValue], [visible[(__bridge NSString *)kCGWindowLayer] intValue]);
+                return 1;
+            }
+            break;
+        }
         fprintf(stderr, "Window %.0f,%.0f %.0fx%.0f, content height %.0f, click %.0f,%.0f\n",
                 bounds.origin.x, bounds.origin.y, bounds.size.width, bounds.size.height, height, point.x, point.y);
         CGEventType types[] = { kCGEventMouseMoved, kCGEventLeftMouseDown, kCGEventLeftMouseUp };
@@ -72,8 +88,11 @@ int main(int argc, const char *argv[]) {
         if (!app) return 1;
         if (!strcmp(argv[1], "click") && argc == 6) {
             [app activateWithOptions:0];
-            for (int i = 0; i < 30 && !app.active; i++) usleep(50000);
-            return click(pid, atof(argv[3]), atof(argv[4]), atof(argv[5]));
+            usleep(150000);
+            int result = click(pid, atof(argv[3]), atof(argv[4]), atof(argv[5]));
+            if (result) return result;
+            for (int i = 0; i < 25 && !app.active; i++) usleep(50000);
+            return foreground(pid) ? 0 : 1;
         }
         if (strcmp(argv[1], "keys") || !foreground(pid)) return 1;
         for (int i = 3; i < argc; i++) {

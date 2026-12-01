@@ -34,6 +34,7 @@ jobs:
           gh run download 46718699788 -n madobe-macos-arm64 -D "$RUNNER_TEMP/package"
           ditto -x -k "$RUNNER_TEMP/package/madobe-macos-arm64.zip" "$RUNNER_TEMP/配布物"
           export MADOBE_EXECUTABLE="$RUNNER_TEMP/配布物/Madobe.app/Contents/MacOS/Madobe"
+          export SDL_MAC_BACKGROUND_APP=0
           export MADOBE_MAC_INPUT_DRIVER="$RUNNER_TEMP/mac-input"
           clang -Wall -Werror -fobjc-arc -framework AppKit -framework Carbon e2e/macos-input.m -o "$MADOBE_MAC_INPUT_DRIVER"
           npm install --global pnpm@10.4.1
