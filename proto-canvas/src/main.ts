@@ -3,6 +3,7 @@ import { terminalManifest } from './apps/terminal/terminal.ts';
 import { wsPtyConnector } from './apps/terminal/pty-link.ts';
 import { createTodoApp } from './apps/todo.ts';
 import { createAriaMirror } from './backend/aria.ts';
+import { linuxTile } from './backend/linux-tile.ts';
 import { createCanvasBackend } from './backend/canvas.ts';
 import type { CacheEntry, Storage } from './cache.ts';
 import type { ViewTemplate } from './catalog.ts';
@@ -182,7 +183,12 @@ const packageUrls: string[] = (() => {
 })();
 const packageManifests: AppManifest[] = [];
 // 同梱のアプリと、先に読んだパッケージの id は使わせない (後から同じ id を返すようになったパッケージで、起動が止まらないように)
-const takenIds = new Set([...builtinManifests.map((m) => m.id), terminal.id]);
+// The combined static server mounts the guest at linux/. The regular shell can also run alone.
+const linuxAvailable = crossOriginIsolated && await fetch('linux/index.html', { method: 'HEAD' })
+  .then(r => r.ok && r.headers.get('Content-Type')?.includes('text/html')).catch(() => false);
+const linux = linuxAvailable ? linuxTile(document.getElementById('stage')!, () => shell, backend.focusInput) : null;
+const browserApps = linux ? [terminal, linux.manifest] : [terminal];
+const takenIds = new Set([...builtinManifests.map((m) => m.id), ...browserApps.map(m => m.id)]);
 // 起動の見張り: コンポーネントは UI スレッドで同期に動くので、止まらないコンポーネントは画面ごと固める (期限では止められない)。
 // 読み込み中のパッケージを記録し、起動が終わったら消す。前回の起動が終わらなかったら、そのパッケージを隔離して読み込まない。
 // (根本の対策は、コンポーネントを Worker で動かして止められるようにすること。PLATFORM.md)
@@ -222,7 +228,7 @@ for (const url of packageUrls) {
 // 窓の復元でもコンポーネントを動かすので、読み込んだパッケージ全体を見張りに入れておく
 localKeyValue.set(STARTUP_KEY, JSON.stringify(packageUrls.filter((u) => !quarantined.has(u) && !safeMode)));
 const platform = createPlatform({
-  apps: [...(perf ? builtinManifests.map((m) => (m.id === 'todo' ? perfTodo : m)) : builtinManifests), terminal, ...packageManifests],
+  apps: [...(perf ? builtinManifests.map((m) => (m.id === 'todo' ? perfTodo : m)) : builtinManifests), ...browserApps, ...packageManifests],
   initial: ['todo', 'settings', 'notes', ...Array.from({ length: Number(params.get('extra') ?? 0) }, () => 'todo')],
   measure: (s, z, w) => measureImpl(s, z, w),
   templates: storage,
@@ -462,13 +468,13 @@ $('proposals').addEventListener('click', (e) => {
 const sigSel = $<HTMLSelectElement>('sigSel');
 const fillSigs = () => {
   const prev = sigSel.value;
-  sigSel.innerHTML = openApps()
+  const signatures = openApps()
     .flatMap((app) => shell.signatures(app).map((s) => ({ app, ...s })))
-    .filter((s) => s.role !== 'paragraph' && s.role !== 'heading')
-    .map((s) => `<option value="${escapeHtml(s.sig)}">${escapeHtml(`${s.app}/${s.node}`)} (${s.role}${s.label ? ` "${escapeHtml(s.label)}"` : ''})</option>`)
+    .filter((s) => s.role !== 'paragraph' && s.role !== 'heading');
+  sigSel.innerHTML = signatures.map((s) => `<option value="${escapeHtml(s.sig)}">${escapeHtml(`${s.app}/${s.node}`)} (${s.role}${s.label ? ` "${escapeHtml(s.label)}"` : ''})</option>`)
     .join('');
   if ([...sigSel.options].some((o) => o.value === prev)) sigSel.value = prev;
-  else sigSel.value = shell.signatures('todo').find((s) => s.node === 'list')?.sig ?? sigSel.options[0]?.value ?? '';
+  else sigSel.value = signatures.find((s) => s.app === 'todo' && s.node === 'list')?.sig ?? sigSel.options[0]?.value ?? '';
 };
 $('sampleCard').addEventListener('click', () => {
   $<HTMLTextAreaElement>('tplJson').value = JSON.stringify(SAMPLE_CARD, null, 2);
@@ -671,6 +677,7 @@ function render() {
   backend.draw(frame.ops);
   const t2 = performance.now();
   Object.assign(window, { lastFrame: { windows: frame.windows, animating: frame.animating, cursor: frame.cursor, shellMs: t1 - t0, drawMs: t2 - t1, ops: frame.ops.length } });
+  linux?.draw(frame, shell);
   backend.ime(frame.ime);
   backend.setCursor(frame.cursor);
   // パネルの DOM はアニメーション中は更新しない (重い)。止まったら更新する

@@ -1,0 +1,149 @@
+import { createKernel } from "./node_modules/unkernel/dist/web.mjs";
+import { createStreamLink, createWland, ROLE_TOPLEVEL } from "./node_modules/wland/dist/client.mjs";
+
+const status = document.querySelector("#status");
+const log = document.querySelector("#log");
+const params = new URLSearchParams(location.search);
+const app = params.get("app") === "foot" ? "foot" : "wev";
+const lifetime = new AbortController();
+let viewer;
+let vm;
+let shellReady = false;
+
+function timing(name, label, start = 0) {
+  const entry = performance.measure("linux." + name, { start, end: performance.now() });
+  const item = document.createElement("li");
+  item.textContent = label + "　" + Math.round(entry.duration) + " ms";
+  document.querySelector("#timings").append(item);
+  return Math.round(entry.duration);
+}
+
+function append(text) {
+  log.textContent = (log.textContent + text.replace(/\x1b\[[0-9;]*m/g, "")).slice(-16000);
+  log.scrollTop = log.scrollHeight;
+}
+
+function dispose() {
+  viewer?.dispose();
+  viewer = undefined;
+  lifetime.abort();
+}
+
+async function boot() {
+  const start = performance.now();
+  let kernelStart;
+  const initrd = app === "foot" ? "foot.cpio.gz" : "guest.cpio.gz";
+  vm = await createKernel({
+    kernel: new URL("guest-kernel.wasm.gz", import.meta.url),
+    initrd: new URL(initrd, import.meta.url),
+    cmdline: "console=hvc0 rdinit=/opt/wayland/vm-init",
+    worker: true, cpus: 1, memoryMiB: 96, memoryFallbackMiB: [], signal: lifetime.signal,
+    onProgress(event) {
+      if (event.stage === "download" && event.what === "initrd" && event.done) {
+        timing("assets", "VM 作成 → initramfs 受信完了", start);
+      }
+      if (event.stage === "start") {
+        kernelStart = performance.now();
+        timing("load", "VM 作成 → カーネル開始", start);
+      }
+    },
+  });
+  return { start, kernelStart };
+}
+
+async function readIdentity({ start, kernelStart }) {
+  const identity = await vm.exec("uname", ["-smr"]);
+  if (identity.exitCode !== 0) throw new Error(identity.stderr);
+  if (kernelStart !== undefined) timing("bootToUname", "カーネル開始 → uname 応答", kernelStart);
+  timing("kernel", "VM 作成 → uname 応答（rootfs 展開込み）", start);
+  append(identity.stdout);
+  return identity.stdout.trim();
+}
+
+async function main() {
+  const embedded = params.has("tile");
+  document.documentElement.classList.toggle("tile", embedded);
+  document.querySelector("#foot-help").hidden = app !== "foot";
+  document.querySelector("#wev-help").hidden = app === "foot";
+  document.querySelector("h1").textContent = app === "foot" ? "Linux ターミナル" : "Linux / Wayland 入力デモ";
+  if (!crossOriginIsolated || typeof WebAssembly.Suspending !== "function") {
+    throw new Error("cross-origin isolation と WebAssembly JSPI に対応したブラウザが必要です。");
+  }
+  timing("modules", "ページと JS モジュール");
+  const bootTimes = await boot();
+  const listener = vm.vsock.listen(1023);
+  const startViewer = performance.now();
+  let launched;
+  let connected;
+  let identity;
+  const desktop = document.querySelector("#desktop");
+  if (embedded) {
+    // Mapping a late first frame must not take focus back from Notes.
+    desktop.addEventListener("pointerdown", () => viewer?.windows()[0]?.raise(), { capture: true });
+  }
+  const viewing = createWland({
+    container: desktop, autoFocus: !embedded,
+    link: createStreamLink({
+      async *[Symbol.asyncIterator]() {
+        for await (const stream of listener) {
+          connected = performance.now();
+          timing("link", "コンテナ起動から Wayland 接続まで", launched);
+          yield stream;
+        }
+      },
+      close: () => listener.close(),
+    }),
+    webgl: "never", clipboard: false, dnd: false,
+    onEvent(event) {
+      if (event.type === "title") {
+        document.title = event.title;
+        if (event.title === "Linux shell") shellReady = true;
+      }
+      if (event.type === "commit" && event.role === ROLE_TOPLEVEL && !status.dataset.ready && viewer.engine.session()) {
+        status.dataset.ready = "true";
+        status.dataset.memoryMiB = String(vm.memoryMiB);
+        timing("client", "Wayland 接続からアプリの初回描画まで", connected);
+        status.dataset.firstFrameMs = String(timing("firstFrame", "ページ開始 → 初回描画"));
+        status.textContent = identity + " · Wayland 接続済み";
+      }
+      if (shellReady && status.dataset.ready && !status.dataset.shell) {
+        status.dataset.shell = "true";
+        timing("shell", "ページ開始 → シェル初期化・初回描画");
+      }
+    },
+  }).then(session => {
+    if (lifetime.signal.aborted) {
+      session.dispose();
+      return;
+    }
+    viewer = session;
+    timing("viewer", "Wayland ビューアの準備", startViewer);
+  });
+  [identity] = await Promise.all([readIdentity(bootTimes), viewing]);
+  launched = performance.now();
+  const container = await vm.spawn("/bin/sh", ["-ec", `
+    cp /bin/busybox /opt/wayland/bin/
+    echo "guest pidns=$(readlink /proc/self/ns/pid) mntns=$(readlink /proc/self/ns/mnt)"
+    exec /bin/unshare -mupif /bin/chroot /opt/wayland /bin/busybox sh /init "$1"
+  `, "sh", app]);
+  const stream = container.output.pipeThrough(new TextDecoderStream());
+  for await (const chunk of stream) append(chunk);
+  const result = await container.ended;
+  if (result.type === "exit" && result.code === 0) {
+    status.textContent = "終了しました。";
+    document.querySelector("#restart").hidden = false;
+    dispose();
+  } else {
+    throw new Error("コンテナが終了しました " + JSON.stringify(result));
+  }
+}
+
+document.querySelector("#restart").onclick = () => location.reload();
+window.addEventListener("pagehide", dispose, { once: true });
+main().catch(error => {
+  if (lifetime.signal.aborted) return;
+  status.dataset.error = "true";
+  status.textContent = String(error);
+  document.querySelector("#restart").hidden = false;
+  dispose();
+});

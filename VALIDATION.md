@@ -21,7 +21,7 @@
 | 6a | 性能 (1000 件のリスト、窓 10 枚) | 済 (スクロールが無い穴を塞いだ) |
 | 6b | スクリーンリーダー向けの ARIA のミラー DOM | 済 (自動検証まで。実際の VoiceOver は human_checks.md の H4) |
 | 7 | AI 向けの口 (MCP サーバ) | 済 |
-| 8i | ネイティブのホスト (Node + Odin の描画プロセス、SDL3 + wgpu-native)。パッケージ (worker_threads) と AT-SPI | 済 (Linux の X11 まで。mac・実際の IME・Orca は [human_checks.md](./human_checks.md) の H14) |
+| 8i | ネイティブのホスト (Node + Odin の描画プロセス、SDL3 + wgpu-native)。パッケージ (worker_threads) と AT-SPI | Linux の X11 は E2E、WSL2 の Wayland は初回描画と終了まで確認。mac・実際の IME・Orca は [human_checks.md](./human_checks.md) の H14 |
 
 ## 1a. 提案から承認までの間に状況が変わる問題
 
@@ -436,6 +436,11 @@ GTK3 アプリを AT-SPI で読み、意味ツリー (ARIA の語彙) に写し�
   - 文字の境界 (GetTextAtOffset / GetStringAtOffset の文字・単語・行)、GetAccessibleAtPoint、GetPosition / GetSize、InsertText の長さ (UTF-8 のバイト数、文字の途中では切らない) が AT-SPI の形で答えられる
   - checked の変化は `state-changed:checked`、項目の追加は、親のリスト「タスク」の `children-changed:add` (位置と子を付けて) で届く
 - コンポーネントには環境変数・引数・作業ディレクトリを渡さない (Node の preview2-shim は、そのままだとホストの process.env (この環境では 181 個) と cwd を渡していた)。コンポーネントの標準出力は、ホストの `--control` の口に混ぜず、標準エラーに印を付けて流す
+
+**2026-12-02 に追加で確認したこと**
+
+- WSL2 の Wayland セッションで `SDL_VIDEO_DRIVER=wayland` を指定し、`node native/host.ts --control --fresh --kv <一時ファイル>` で SDL3 の窓を開いた。`ready` のアダプターは llvmpipe (LLVM 20.1.2, Vulkan)、表面は BGRA8Unorm。1280×800、倍率 1 で、最初の `state` は Todo・Settings・Notes の 3 窓、263 インスタンスを返した。`quit` 後に描画プロセスとホストはともに終了コード 0。
+- 作業ツリーのネイティブ E2E で、agent の Notes の保存内容を承認前にページ送りし、末尾を確認してから人の Notes に反映できた。長い値の表示とスクロールのテストは `test/native.test.ts`、MCP からの操作は `e2e/native.ts` にある。
 
 ### 見つけたこと
 

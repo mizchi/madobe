@@ -128,6 +128,8 @@ pnpm e2e:native-window   # Xvfb の X11 の窓で、xdotool のマウス・キ�
 pnpm e2e:native-a11y     # AT-SPI (Linux のスクリーンリーダーの口) に意味ツリーを出し、pyatspi から読んで操作する
 ```
 
+右のパネルには、agent が人のワークスペースに持ち込みたい変更がキーごとに並ぶ。「変更前」「変更後」で保存値を確認し、「人のワークスペースに書く」か「却下」を選ぶ。長い値はホイール、または F6 でパネルに移って Page Up / Page Down で読める。Tab でボタンを選び、Enter で確定する。
+
 ### AI (MCP クライアント) からつなぐ
 
 ```sh
@@ -156,7 +158,7 @@ Node 24 以上が必要 (`.node-version`)。veriss がそれを要求する。�
 
 ## 結果
 
-- 単体テスト 152 件 (うち veriss の検証 12 件、sway への写像 4 件)、E2E 12 件、レイアウト操作の E2E 14 件、Terminal の E2E 15 件、Calendar の E2E 6 件、テーマの E2E 6 件、パッケージの E2E 9 件、ワークスペースの E2E 4 件、通知の E2E 5 件、ネイティブのホストの E2E 14 件 (窓なし)、7 件 (X11 の窓)、6 件 (AT-SPI) が通る (Node 24、Playwright の Chromium)
+- 単体テスト 153 件 (うち veriss の検証 12 件、sway への写像 4 件)、E2E 12 件、レイアウト操作の E2E 14 件、Terminal の E2E 15 件、Calendar の E2E 6 件、テーマの E2E 6 件、パッケージの E2E 9 件、ワークスペースの E2E 4 件、通知の E2E 5 件、ネイティブのホストの E2E 14 件 (窓なし)、8 件 (X11 の窓)、6 件 (AT-SPI) が通る (Node 24、Playwright の Chromium)
 - E2E の IME は、CDP の `Input.imeSetComposition` で実際の composition イベントを起こして確かめた。preedit は木に入らず、確定した `卵` だけが値になる
 - LLM の template の代わりに「カード」template を適用すると、件数が変わっても (3 件 → 5 件) 同じキャッシュに当たる。pin すると再読み込み後も残る
 - 操作を落とす template は、既定レンダラに戻り、理由がパネルに出る

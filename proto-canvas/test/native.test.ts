@@ -8,6 +8,7 @@ import { mapKey } from '../src/backend/keys.ts';
 import { THEMES } from '../src/theme.ts';
 import { fileKeyValue } from '../native/kv.ts';
 import { PANEL_W, drawPanel, wrap } from '../native/panel.ts';
+import type { PanelState } from '../native/panel.ts';
 import { MSG, encodeFrame, message, rgba } from '../native/wire.ts';
 
 const measure = (s: string, size: number) => [...s].length * size * 0.6;
@@ -82,7 +83,7 @@ test('ホストのパネル: 待っているものごとに答えるボタンを
   const f = drawPanel(
     {
       workspace: 1,
-      merges: [{ id: 'm1', by: 'agent', intent: 'メモを足す', changes: [{ app: 'notes', key: 'notes' }] }],
+      merges: [{ id: 'm1', by: 'agent', intent: 'メモを足す', changes: [{ app: 'notes', key: 'notes', before: '旧  メモ', after: '新\nメモ' }] }],
       intents: [{ id: 'i9', text: 'Terminal が Calendar に頼んでいる: 2026-11-24 に予定「会議」を追加する' }],
       prompts: [{ id: 'g1', text: 'Todo が 通知 の許可を求めている' }],
       proposals: [{ id: 'p1', intent: 'あ'.repeat(200), steps: ['todo / i1 を click'], sensitive: true }],
@@ -95,6 +96,10 @@ test('ホストのパネル: 待っているものごとに答えるボタンを
   );
   assert.deepEqual(f.buttons.map((b) => b.action), ['ws:1', 'ws:2', 'merge:m1:1', 'merge:m1:0', 'intent:i9:1', 'intent:i9:0', 'grant:g1:1', 'grant:g1:0', 'prop:p1:1', 'prop:p1:0']);
   for (const b of f.buttons) assert.ok(b.rect.x >= 1000 && b.rect.x + b.rect.w <= 1000 + PANEL_W, `${b.label} はパネルの中`);
+  for (const field of ['変更前　"旧  メモ"', '変更後　"新\\nメモ"']) {
+    assert.ok(f.ops.some((op) => op[0] === 'text' && op[1].str === field));
+    for (const b of f.buttons.filter((b) => b.action.startsWith('merge:'))) assert.ok(b.context?.includes(field));
+  }
   // フォーカスの輪は 3 番目のボタン (merge:m1:1) の周り
   const ring = f.ops.find((o) => o[0] === 'rect' && (o[1] as { lineWidth?: number }).lineWidth === 2 && (o[1] as { stroke?: string }).stroke === 'accent');
   assert.ok(ring && Math.abs((ring[1] as { x: number }).x - (f.buttons[2].rect.x - 3)) < 0.01);
@@ -113,4 +118,27 @@ test('ホストのパネル: 待っているものごとに答えるボタンを
   const lines = wrap('あ'.repeat(200), 100, 10, measure, 2);
   assert.equal(lines.length, 2);
   assert.ok(lines[1].endsWith('…') && measure(lines[1], 10) <= 100);
+});
+
+test('持ち込みの長い値は画面内の行を描き、末尾まで読んでから承認できる', () => {
+  const s: PanelState = {
+    workspace: 1, prompts: [], proposals: [], intents: [], status: [],
+    merges: [{ id: 'm7', by: 'agent', intent: '設定を更新', changes: [
+      { app: 'settings', key: 'existing', before: undefined, after: '' },
+      { app: 'notes', key: 'notes', before: '', after: 'あ'.repeat(40000) + '末尾' },
+    ] }],
+  };
+  const frame = (scroll: number) => drawPanel(s, 0, 400, measure, null, scroll);
+  const top = frame(0);
+  const bottom = frame(top.contentH - 400);
+  const textOf = (f: typeof top) => f.ops.flatMap((op) => op[0] === 'text' ? [op[1].str] : []);
+  assert.ok(textOf(top).includes('変更前　（未設定）'));
+  assert.ok(textOf(top).includes('変更後　""'));
+  assert.ok(textOf(top).includes('変更前　""'));
+  assert.ok(!textOf(top).join('').includes('末尾'));
+  assert.ok(textOf(bottom).join('').includes('末尾"'));
+  assert.ok(top.ops.length < 100 && bottom.ops.length < 100);
+  assert.equal(bottom.contentH, top.contentH);
+  assert.equal(top.buttons.find((b) => b.action === 'merge:m7:1')?.visible, false);
+  assert.equal(bottom.buttons.find((b) => b.action === 'merge:m7:1')?.visible, true);
 });

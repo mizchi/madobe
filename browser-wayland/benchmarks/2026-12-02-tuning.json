@@ -1,0 +1,789 @@
+{
+  "date": "2026-12-02",
+  "host": "WSL2 x86_64 / Ryzen 7 7700",
+  "renderer": "Odin/WebGPU, ANGLE SwiftShader",
+  "viewport": [
+    1600,
+    920
+  ],
+  "guestCPUs": 1,
+  "guestMemoryMiB": 96,
+  "unit": "ms",
+  "order": "AB/BA",
+  "method": "Local HTTP. Each trial starts with a new browser. The warm sample closes the tile and reopens it in the same desktop. Both events for launchToShell use the parent performance clock.",
+  "kernelAndRootfsBytes": {
+    "before": {
+      "unkernel.wasm": 12692003,
+      "guest.tar.gz": 999439,
+      "foot.tar.gz": 3114694
+    },
+    "after": {
+      "guest-kernel.wasm.gz": 2990663,
+      "foot.cpio.gz": 4988545
+    }
+  },
+  "before": {
+    "url": "http://127.0.0.1:4190/desktop/?backend=odin-gpu&font=fonts/ipaexg.ttf",
+    "runs": 8,
+    "samples": [
+      {
+        "run": 1,
+        "cache": "cold",
+        "ms": {
+          "modules": 145,
+          "firstFrame": 2344,
+          "shell": 2351,
+          "kernel": 722,
+          "assets": 124,
+          "rootfs": 443,
+          "viewer": 24,
+          "link": 52,
+          "client": 958,
+          "launchToShell": 2514
+        }
+      },
+      {
+        "run": 1,
+        "cache": "warm",
+        "ms": {
+          "modules": 83,
+          "firstFrame": 2031,
+          "shell": 2037,
+          "kernel": 530,
+          "assets": 247,
+          "rootfs": 444,
+          "viewer": 12,
+          "link": 40,
+          "client": 922,
+          "launchToShell": 2041
+        }
+      },
+      {
+        "run": 2,
+        "cache": "cold",
+        "ms": {
+          "modules": 122,
+          "firstFrame": 1681,
+          "shell": 1685,
+          "kernel": 547,
+          "assets": 162,
+          "rootfs": 282,
+          "viewer": 14,
+          "link": 37,
+          "client": 679,
+          "launchToShell": 1832
+        }
+      },
+      {
+        "run": 2,
+        "cache": "warm",
+        "ms": {
+          "modules": 17,
+          "firstFrame": 1752,
+          "shell": 1754,
+          "kernel": 562,
+          "assets": 182,
+          "rootfs": 336,
+          "viewer": 11,
+          "link": 28,
+          "client": 798,
+          "launchToShell": 1767
+        }
+      },
+      {
+        "run": 3,
+        "cache": "cold",
+        "ms": {
+          "modules": 133,
+          "firstFrame": 1765,
+          "shell": 1769,
+          "kernel": 669,
+          "assets": 219,
+          "rootfs": 166,
+          "viewer": 23,
+          "link": 28,
+          "client": 745,
+          "launchToShell": 1775
+        }
+      },
+      {
+        "run": 3,
+        "cache": "warm",
+        "ms": {
+          "modules": 25,
+          "firstFrame": 1584,
+          "shell": 1588,
+          "kernel": 390,
+          "assets": 159,
+          "rootfs": 352,
+          "viewer": 7,
+          "link": 28,
+          "client": 782,
+          "launchToShell": 1597
+        }
+      },
+      {
+        "run": 4,
+        "cache": "cold",
+        "ms": {
+          "modules": 130,
+          "firstFrame": 1926,
+          "shell": 1940,
+          "kernel": 687,
+          "assets": 156,
+          "rootfs": 359,
+          "viewer": 13,
+          "link": 25,
+          "client": 711,
+          "launchToShell": 1946
+        }
+      },
+      {
+        "run": 4,
+        "cache": "warm",
+        "ms": {
+          "modules": 17,
+          "firstFrame": 1607,
+          "shell": 1608,
+          "kernel": 424,
+          "assets": 251,
+          "rootfs": 361,
+          "viewer": 21,
+          "link": 30,
+          "client": 753,
+          "launchToShell": 1617
+        }
+      },
+      {
+        "run": 5,
+        "cache": "cold",
+        "ms": {
+          "modules": 118,
+          "firstFrame": 1805,
+          "shell": 1807,
+          "kernel": 680,
+          "assets": 223,
+          "rootfs": 191,
+          "viewer": 16,
+          "link": 33,
+          "client": 767,
+          "launchToShell": 1815
+        }
+      },
+      {
+        "run": 5,
+        "cache": "warm",
+        "ms": {
+          "modules": 42,
+          "firstFrame": 1664,
+          "shell": 1666,
+          "kernel": 395,
+          "assets": 220,
+          "rootfs": 452,
+          "viewer": 7,
+          "link": 24,
+          "client": 743,
+          "launchToShell": 1680
+        }
+      },
+      {
+        "run": 6,
+        "cache": "cold",
+        "ms": {
+          "modules": 166,
+          "firstFrame": 2163,
+          "shell": 2164,
+          "kernel": 784,
+          "assets": 166,
+          "rootfs": 365,
+          "viewer": 23,
+          "link": 47,
+          "client": 777,
+          "launchToShell": 2179
+        }
+      },
+      {
+        "run": 6,
+        "cache": "warm",
+        "ms": {
+          "modules": 50,
+          "firstFrame": 2409,
+          "shell": 2411,
+          "kernel": 807,
+          "assets": 221,
+          "rootfs": 400,
+          "viewer": 15,
+          "link": 37,
+          "client": 1099,
+          "launchToShell": 2419
+        }
+      },
+      {
+        "run": 7,
+        "cache": "cold",
+        "ms": {
+          "modules": 206,
+          "firstFrame": 2148,
+          "shell": 2154,
+          "kernel": 735,
+          "assets": 124,
+          "rootfs": 296,
+          "viewer": 14,
+          "link": 37,
+          "client": 859,
+          "launchToShell": 2161
+        }
+      },
+      {
+        "run": 7,
+        "cache": "warm",
+        "ms": {
+          "modules": 28,
+          "firstFrame": 1625,
+          "shell": 1630,
+          "kernel": 419,
+          "assets": 247,
+          "rootfs": 371,
+          "viewer": 8,
+          "link": 27,
+          "client": 771,
+          "launchToShell": 1638
+        }
+      },
+      {
+        "run": 8,
+        "cache": "cold",
+        "ms": {
+          "modules": 133,
+          "firstFrame": 2334,
+          "shell": 2343,
+          "kernel": 714,
+          "assets": 153,
+          "rootfs": 418,
+          "viewer": 24,
+          "link": 80,
+          "client": 964,
+          "launchToShell": 2356
+        }
+      },
+      {
+        "run": 8,
+        "cache": "warm",
+        "ms": {
+          "modules": 54,
+          "firstFrame": 2199,
+          "shell": 2209,
+          "kernel": 595,
+          "assets": 195,
+          "rootfs": 402,
+          "viewer": 12,
+          "link": 33,
+          "client": 1104,
+          "launchToShell": 2217
+        }
+      }
+    ],
+    "browser": "153.0.8010.12",
+    "summary": {
+      "cold": {
+        "modules": {
+          "median": 133,
+          "min": 118,
+          "max": 206
+        },
+        "firstFrame": {
+          "median": 2037,
+          "min": 1681,
+          "max": 2344
+        },
+        "shell": {
+          "median": 2047,
+          "min": 1685,
+          "max": 2351
+        },
+        "kernel": {
+          "median": 700.5,
+          "min": 547,
+          "max": 784
+        },
+        "assets": {
+          "median": 159,
+          "min": 124,
+          "max": 223
+        },
+        "rootfs": {
+          "median": 327.5,
+          "min": 166,
+          "max": 443
+        },
+        "viewer": {
+          "median": 19.5,
+          "min": 13,
+          "max": 24
+        },
+        "link": {
+          "median": 37,
+          "min": 25,
+          "max": 80
+        },
+        "client": {
+          "median": 772,
+          "min": 679,
+          "max": 964
+        },
+        "launchToShell": {
+          "median": 2053.5,
+          "min": 1775,
+          "max": 2514
+        }
+      },
+      "warm": {
+        "modules": {
+          "median": 35,
+          "min": 17,
+          "max": 83
+        },
+        "firstFrame": {
+          "median": 1708,
+          "min": 1584,
+          "max": 2409
+        },
+        "shell": {
+          "median": 1710,
+          "min": 1588,
+          "max": 2411
+        },
+        "kernel": {
+          "median": 477,
+          "min": 390,
+          "max": 807
+        },
+        "assets": {
+          "median": 220.5,
+          "min": 159,
+          "max": 251
+        },
+        "rootfs": {
+          "median": 385.5,
+          "min": 336,
+          "max": 452
+        },
+        "viewer": {
+          "median": 11.5,
+          "min": 7,
+          "max": 21
+        },
+        "link": {
+          "median": 29,
+          "min": 24,
+          "max": 40
+        },
+        "client": {
+          "median": 790,
+          "min": 743,
+          "max": 1104
+        },
+        "launchToShell": {
+          "median": 1723.5,
+          "min": 1597,
+          "max": 2419
+        }
+      }
+    }
+  },
+  "after": {
+    "url": "http://127.0.0.1:4173/desktop/?backend=odin-gpu&font=fonts/ipaexg.ttf",
+    "runs": 8,
+    "samples": [
+      {
+        "run": 1,
+        "cache": "cold",
+        "ms": {
+          "modules": 148,
+          "firstFrame": 1843,
+          "shell": 1846,
+          "assets": 183,
+          "load": 203,
+          "kernel": 771,
+          "bootToUname": 567,
+          "viewer": 20,
+          "link": 64,
+          "client": 838,
+          "launchToShell": 1861
+        }
+      },
+      {
+        "run": 1,
+        "cache": "warm",
+        "ms": {
+          "modules": 25,
+          "firstFrame": 1307,
+          "shell": 1329,
+          "assets": 168,
+          "load": 201,
+          "kernel": 458,
+          "bootToUname": 257,
+          "viewer": 13,
+          "link": 52,
+          "client": 758,
+          "launchToShell": 1344
+        }
+      },
+      {
+        "run": 2,
+        "cache": "cold",
+        "ms": {
+          "modules": 131,
+          "firstFrame": 2082,
+          "shell": 2095,
+          "assets": 188,
+          "load": 208,
+          "kernel": 844,
+          "bootToUname": 636,
+          "viewer": 37,
+          "link": 84,
+          "client": 985,
+          "launchToShell": 2107
+        }
+      },
+      {
+        "run": 2,
+        "cache": "warm",
+        "ms": {
+          "modules": 55,
+          "firstFrame": 1320,
+          "shell": 1322,
+          "assets": 216,
+          "load": 221,
+          "kernel": 496,
+          "bootToUname": 275,
+          "viewer": 8,
+          "link": 48,
+          "client": 714,
+          "launchToShell": 1339
+        }
+      },
+      {
+        "run": 3,
+        "cache": "cold",
+        "ms": {
+          "modules": 116,
+          "firstFrame": 1491,
+          "shell": 1492,
+          "assets": 161,
+          "load": 194,
+          "kernel": 683,
+          "bootToUname": 489,
+          "viewer": 20,
+          "link": 58,
+          "client": 614,
+          "launchToShell": 1499
+        }
+      },
+      {
+        "run": 3,
+        "cache": "warm",
+        "ms": {
+          "modules": 15,
+          "firstFrame": 1118,
+          "shell": 1120,
+          "assets": 151,
+          "load": 174,
+          "kernel": 420,
+          "bootToUname": 246,
+          "viewer": 12,
+          "link": 60,
+          "client": 612,
+          "launchToShell": 1133
+        }
+      },
+      {
+        "run": 4,
+        "cache": "cold",
+        "ms": {
+          "modules": 133,
+          "firstFrame": 1475,
+          "shell": 1479,
+          "assets": 157,
+          "load": 181,
+          "kernel": 609,
+          "bootToUname": 427,
+          "viewer": 22,
+          "link": 60,
+          "client": 650,
+          "launchToShell": 1483
+        }
+      },
+      {
+        "run": 4,
+        "cache": "warm",
+        "ms": {
+          "modules": 17,
+          "firstFrame": 1160,
+          "shell": 1168,
+          "assets": 165,
+          "load": 191,
+          "kernel": 435,
+          "bootToUname": 245,
+          "viewer": 10,
+          "link": 46,
+          "client": 651,
+          "launchToShell": 1178
+        }
+      },
+      {
+        "run": 5,
+        "cache": "cold",
+        "ms": {
+          "modules": 116,
+          "firstFrame": 1519,
+          "shell": 1520,
+          "assets": 191,
+          "load": 208,
+          "kernel": 641,
+          "bootToUname": 433,
+          "viewer": 30,
+          "link": 52,
+          "client": 679,
+          "launchToShell": 1529
+        }
+      },
+      {
+        "run": 5,
+        "cache": "warm",
+        "ms": {
+          "modules": 15,
+          "firstFrame": 1173,
+          "shell": 1176,
+          "assets": 170,
+          "load": 191,
+          "kernel": 446,
+          "bootToUname": 255,
+          "viewer": 15,
+          "link": 58,
+          "client": 639,
+          "launchToShell": 1188
+        }
+      },
+      {
+        "run": 6,
+        "cache": "cold",
+        "ms": {
+          "modules": 123,
+          "firstFrame": 1485,
+          "shell": 1488,
+          "assets": 174,
+          "load": 192,
+          "kernel": 657,
+          "bootToUname": 465,
+          "viewer": 27,
+          "link": 68,
+          "client": 610,
+          "launchToShell": 1501
+        }
+      },
+      {
+        "run": 6,
+        "cache": "warm",
+        "ms": {
+          "modules": 59,
+          "firstFrame": 1388,
+          "shell": 1393,
+          "assets": 212,
+          "load": 237,
+          "kernel": 506,
+          "bootToUname": 269,
+          "viewer": 10,
+          "link": 51,
+          "client": 761,
+          "launchToShell": 1398
+        }
+      },
+      {
+        "run": 7,
+        "cache": "cold",
+        "ms": {
+          "modules": 143,
+          "firstFrame": 1669,
+          "shell": 1676,
+          "assets": 172,
+          "load": 192,
+          "kernel": 755,
+          "bootToUname": 563,
+          "viewer": 18,
+          "link": 54,
+          "client": 699,
+          "launchToShell": 1718
+        }
+      },
+      {
+        "run": 7,
+        "cache": "warm",
+        "ms": {
+          "modules": 55,
+          "firstFrame": 2299,
+          "shell": 2302,
+          "assets": 312,
+          "load": 346,
+          "kernel": 814,
+          "bootToUname": 468,
+          "viewer": 17,
+          "link": 94,
+          "client": 1319,
+          "launchToShell": 2314
+        }
+      },
+      {
+        "run": 8,
+        "cache": "cold",
+        "ms": {
+          "modules": 215,
+          "firstFrame": 1977,
+          "shell": 1997,
+          "assets": 260,
+          "load": 286,
+          "kernel": 884,
+          "bootToUname": 598,
+          "viewer": 33,
+          "link": 90,
+          "client": 754,
+          "launchToShell": 2134
+        }
+      },
+      {
+        "run": 8,
+        "cache": "warm",
+        "ms": {
+          "modules": 43,
+          "firstFrame": 1922,
+          "shell": 1923,
+          "assets": 213,
+          "load": 244,
+          "kernel": 501,
+          "bootToUname": 257,
+          "viewer": 12,
+          "link": 90,
+          "client": 1275,
+          "launchToShell": 1936
+        }
+      }
+    ],
+    "browser": "153.0.8010.12",
+    "summary": {
+      "cold": {
+        "modules": {
+          "median": 132,
+          "min": 116,
+          "max": 215
+        },
+        "firstFrame": {
+          "median": 1594,
+          "min": 1475,
+          "max": 2082
+        },
+        "shell": {
+          "median": 1598,
+          "min": 1479,
+          "max": 2095
+        },
+        "assets": {
+          "median": 178.5,
+          "min": 157,
+          "max": 260
+        },
+        "load": {
+          "median": 198.5,
+          "min": 181,
+          "max": 286
+        },
+        "kernel": {
+          "median": 719,
+          "min": 609,
+          "max": 884
+        },
+        "bootToUname": {
+          "median": 526,
+          "min": 427,
+          "max": 636
+        },
+        "viewer": {
+          "median": 24.5,
+          "min": 18,
+          "max": 37
+        },
+        "link": {
+          "median": 62,
+          "min": 52,
+          "max": 90
+        },
+        "client": {
+          "median": 689,
+          "min": 610,
+          "max": 985
+        },
+        "launchToShell": {
+          "median": 1623.5,
+          "min": 1483,
+          "max": 2134
+        }
+      },
+      "warm": {
+        "modules": {
+          "median": 34,
+          "min": 15,
+          "max": 59
+        },
+        "firstFrame": {
+          "median": 1313.5,
+          "min": 1118,
+          "max": 2299
+        },
+        "shell": {
+          "median": 1325.5,
+          "min": 1120,
+          "max": 2302
+        },
+        "assets": {
+          "median": 191,
+          "min": 151,
+          "max": 312
+        },
+        "load": {
+          "median": 211,
+          "min": 174,
+          "max": 346
+        },
+        "kernel": {
+          "median": 477,
+          "min": 420,
+          "max": 814
+        },
+        "bootToUname": {
+          "median": 257,
+          "min": 245,
+          "max": 468
+        },
+        "viewer": {
+          "median": 12,
+          "min": 8,
+          "max": 17
+        },
+        "link": {
+          "median": 55,
+          "min": 46,
+          "max": 94
+        },
+        "client": {
+          "median": 736,
+          "min": 612,
+          "max": 1319
+        },
+        "launchToShell": {
+          "median": 1341.5,
+          "min": 1133,
+          "max": 2314
+        }
+      }
+    }
+  }
+}

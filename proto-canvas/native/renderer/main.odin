@@ -176,7 +176,7 @@ capture_png :: proc(path: string) -> bool {
 	for gpu.capture_state() == 1 do wgpu.DevicePoll(gpu.state.device, true)
 	if gpu.capture_state() != 2 do return false
 	cpath := strings.clone_to_cstring(path, context.temp_allocator)
-	return stbi.write_png(cpath, i32(gpu.W), i32(gpu.H), 4, gpu.capture_ptr(), c.ptrdiff_t(gpu.W) * 4) != 0
+	return stbi.write_png(cpath, i32(gpu.W), i32(gpu.H), 4, gpu.capture_ptr(), auto_cast (gpu.W * 4)) != 0
 }
 
 cursors: [sdl.SystemCursor]^sdl.Cursor
@@ -334,6 +334,10 @@ code_name :: proc(sc: sdl.Scancode) -> string {
 		return "ArrowUp"
 	case .DOWN:
 		return "ArrowDown"
+	case .PAGEUP:
+		return "PageUp"
+	case .PAGEDOWN:
+		return "PageDown"
 	case .F6:
 		return "F6"
 	}
@@ -343,7 +347,7 @@ code_name :: proc(sc: sdl.Scancode) -> string {
 /// KeyboardEvent.key に当たる名前 (文字のキーは文字入力 (text) で届くので、特別なキーだけ)
 key_name :: proc(code: string) -> string {
 	switch code {
-	case "Enter", "Escape", "Backspace", "Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "F6":
+	case "Enter", "Escape", "Backspace", "Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "PageUp", "PageDown", "F6":
 		return code
 	case "Space":
 		return " "

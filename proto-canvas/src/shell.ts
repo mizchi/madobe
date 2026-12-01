@@ -94,6 +94,8 @@ export interface WindowInfo {
   app: AppId;
   title: string;
   tile: Rect;
+  /** Visible client area below the title bar, in CSS pixels. */
+  content: Rect | null;
   minWidth: number;
   overflow: Overflow[];
   issues: ExpandIssue[];
@@ -1053,7 +1055,7 @@ export class Shell {
         const f = w.tree.get(w.tree.focus);
         ime = { t: 'ime-enable', node: w.tree.focus, surrounding: f?.value ?? '', cursor: [...(f?.value ?? '')].length, caret: pt.caret };
       }
-      windows.push({ app, title, tile, minWidth: lo.minWidth, overflow: settled && this.zoomed !== app ? lo.overflow : [], issues });
+      windows.push({ app, title, tile, content: hidden ? null : content, minWidth: lo.minWidth, overflow: settled && this.zoomed !== app ? lo.overflow : [], issues });
     }
     if (!this.zoomed)
       for (const d of this.dividers) {

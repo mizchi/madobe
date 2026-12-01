@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Linux / Wayland 入力デモ</title>
+<style>
+  :root { color-scheme: dark; font: 16px/1.6 system-ui, sans-serif; background: #141820; color: #f0f1ed; }
+  body { max-width: 58rem; margin: 1.5rem auto; padding: 0 1rem; }
+  h1 { margin: 0; font-size: 1.65rem; } h2 { font-size: 1rem; margin-bottom: .35rem; }
+  #status { color: #a9dad5; } #desktop { position: relative; height: min(36rem, 75vh); overflow: hidden; background: #263238; border: 1px solid #617678; }
+  pre { height: 12rem; overflow: auto; margin: 0; padding: .8rem; background: #080d11; white-space: pre-wrap; }
+  .tile body { margin: 0; padding: 0; max-width: none; height: 100dvh; display: flex; flex-direction: column; font-size: 12px; }
+  .tile header, .tile .diagnostics { display: none; }
+  .tile #desktop { flex: 1; min-height: 0; border: 0; }
+  .tile #bar { padding: 2px 6px; }
+  #status { margin: 0; }
+  details { padding: .2rem 0; }
+  summary { cursor: pointer; }
+  #bar { position: relative; }
+  .tile #timings { position: absolute; z-index: 1; margin: 0; background: #141820; padding: .5em .5em .5em 2em; }
+  .tile #status[data-error] { color: #ffacac; }
+  a { color: #a9dad5; }
+</style>
+<header><h1>Linux / Wayland 入力デモ</h1>
+<p id="wev-help">ゲストの wev ウィンドウをクリックして、キーを押してください。受け取った Wayland イベントが下に表示されます。</p>
+<p id="foot-help" hidden>端末をクリックすると、コンテナ内の BusyBox シェルでコマンドを実行できます。</p>
+<nav><a href="?app=foot">Linux ターミナル</a> · <a href="./">入力デモ</a> · <a href="/desktop/">デスクトップ</a></nav></header>
+<div id="bar"><p id="status" role="status">Linux を起動中…</p>
+<button id="restart" hidden>再起動</button><details><summary>起動時間</summary><ul id="timings"></ul></details></div>
+<div id="desktop" aria-label="ゲストの Wayland 画面"></div>
+<div class="diagnostics"><h2>ゲストの出力</h2>
+<pre id="log"></pre></div>
+<script type="module" src="demo.js"></script>
+</html>

@@ -1,0 +1,144 @@
+[
+  {
+    "path": "community/aarch64/foot-1.22.3-r0.apk",
+    "sha256": "05680724eb3d5dfcc02df7bb7984c663d3ce0b287a8dc60e02137d2616bd6044",
+    "files": {
+      "usr/bin/foot": "foot"
+    }
+  },
+  {
+    "path": "main/aarch64/font-dejavu-2.37-r6.apk",
+    "sha256": "24b82f5811626adeef883b761ce567df0ad2b21359fee6c519296bb75f7cfe71",
+    "files": {
+      "usr/share/fonts/dejavu/DejaVuSansMono.ttf": "usr/share/fonts/DejaVuSansMono.ttf"
+    }
+  },
+  {
+    "path": "main/aarch64/pixman-0.46.4-r0.apk",
+    "sha256": "35128ab74fdcdc1cd1edc3621905a9520396b332ac756cc01e0df3a2471756c7",
+    "files": {
+      "usr/lib/libpixman-1.so.0.46.4": "lib/libpixman-1.so.0"
+    }
+  },
+  {
+    "path": "main/aarch64/wayland-libs-cursor-1.23.1-r3.apk",
+    "sha256": "c12e4c90ea1fa95d51c940d407405685ff25100bd63efabb71cd3dc067e070f6",
+    "files": {
+      "usr/lib/libwayland-cursor.so.0.23.1": "lib/libwayland-cursor.so.0"
+    }
+  },
+  {
+    "path": "main/aarch64/fontconfig-2.15.0-r3.apk",
+    "sha256": "a8bb31f32197dc18297aa3a618f630ed7c3efdfb875caa8a7b1fc2648834cbea",
+    "files": {
+      "usr/lib/libfontconfig.so.1.12.1": "lib/libfontconfig.so.1"
+    }
+  },
+  {
+    "path": "community/aarch64/utf8proc-2.10.0-r0.apk",
+    "sha256": "bbd30aa076ab7fc04101b5583a31c6455f90200a82c0a6456ea062abc94c16a0",
+    "files": {
+      "usr/lib/libutf8proc.so.3.1.0": "lib/libutf8proc.so.3"
+    }
+  },
+  {
+    "path": "community/aarch64/fcft-3.3.1-r0.apk",
+    "sha256": "1938ce69e4bef2c456e4388b41939ffb3ea9333a3754ef749f8ba7a42c919329",
+    "files": {
+      "usr/lib/libfcft.so.4.3.1": "lib/libfcft.so.4"
+    }
+  },
+  {
+    "path": "main/aarch64/freetype-2.13.3-r0.apk",
+    "sha256": "0cb7c95edd545b634912d869ff6c50deeedde9b0d18cdc4f934ff9ef816bb1b3",
+    "files": {
+      "usr/lib/libfreetype.so.6.20.2": "lib/libfreetype.so.6"
+    }
+  },
+  {
+    "path": "main/aarch64/libexpat-2.11.0-r0.apk",
+    "sha256": "fd28ec2d3e5d8c6e424d957f4cdbf69c02725c3ac56b19bf7267c02facaaa7ec",
+    "files": {
+      "usr/lib/libexpat.so.1.14.0": "lib/libexpat.so.1"
+    }
+  },
+  {
+    "path": "main/aarch64/harfbuzz-11.2.1-r0.apk",
+    "sha256": "176652f7ee9852c0346788f95b5483a7ff15c6c9f02411781b436b280b04c6dc",
+    "files": {
+      "usr/lib/libharfbuzz.so.0.61121.0": "lib/libharfbuzz.so.0"
+    }
+  },
+  {
+    "path": "main/aarch64/zlib-1.4-r0.apk",
+    "sha256": "279972bab4f817182d9617984880bc29471f1d3016f92265be10d71e6f95ca74",
+    "files": {
+      "usr/lib/libz.so.1.4": "lib/libz.so.1"
+    }
+  },
+  {
+    "path": "main/aarch64/libbz2-1.0.8-r6.apk",
+    "sha256": "1d588037cc45108acafdbb1507e9f683019a8816fb74d9aba9b0a2dc099463c4",
+    "files": {
+      "usr/lib/libbz2.so.1.0.8": "lib/libbz2.so.1"
+    }
+  },
+  {
+    "path": "main/aarch64/libpng-1.6.59-r0.apk",
+    "sha256": "93132da4155e062e12347aca01a761491b8fc40a1ffa955bd588d911550f2bdf",
+    "files": {
+      "usr/lib/libpng16.so.16.59.0": "lib/libpng16.so.16"
+    }
+  },
+  {
+    "path": "main/aarch64/brotli-libs-1.1.1-r0.apk",
+    "sha256": "c4ecb26f02ab93c7e41c019c98bf024bd6d90593be308a003bc516806732500e",
+    "files": {
+      "usr/lib/libbrotlidec.so.1.1.1": "lib/libbrotlidec.so.1",
+      "usr/lib/libbrotlicommon.so.1.1.1": "lib/libbrotlicommon.so.1"
+    }
+  },
+  {
+    "path": "main/aarch64/glib-2.84.4-r0.apk",
+    "sha256": "339817d41dc00fd898e8a24dc4a36b8e04608c3fd8642ecc97b00b6f5581e8bc",
+    "files": {
+      "usr/lib/libglib-2.0.so.0.8400.4": "lib/libglib-2.0.so.0"
+    }
+  },
+  {
+    "path": "main/aarch64/graphite2-1.3.14-r6.apk",
+    "sha256": "f255e6bc5f37ca9606d277ae13ba31165132018825c2994b7db5366a1a4a33e1",
+    "files": {
+      "usr/lib/libgraphite2.so.3.2.1": "lib/libgraphite2.so.3"
+    }
+  },
+  {
+    "path": "main/aarch64/libintl-0.24.1-r0.apk",
+    "sha256": "17bacc149386d7dcb2ed4488afddc2dba644081cbc134b5839fbbe5e1b875bf9",
+    "files": {
+      "usr/lib/libintl.so.8.4.3": "lib/libintl.so.8"
+    }
+  },
+  {
+    "path": "main/aarch64/pcre2-10.46-r1.apk",
+    "sha256": "7c24699bbfc009e02c23577071a09c80f687c051138f3863eb732eeb45da1f36",
+    "files": {
+      "usr/lib/libpcre2-8.so.0.14.0": "lib/libpcre2-8.so.0"
+    }
+  },
+  {
+    "path": "main/aarch64/libx11-1.8.11-r0.apk",
+    "sha256": "727ebb88fd3162b667dfd8a0cf3c33034329b6549cf80d52cfccf6acf349ca2a",
+    "files": {
+      "usr/share/X11/locale/en_US.UTF-8/Compose": "usr/share/X11/locale/en_US.UTF-8/Compose"
+    }
+  },
+  {
+    "path": "main/aarch64/ncurses-terminfo-6.5_p20250503-r0.apk",
+    "sha256": "d545b7fcee1434664eece87ced502c55b8427becc396182476ab368138aaf0bc",
+    "files": {
+      "usr/share/terminfo/f/foot": "usr/share/terminfo/f/foot",
+      "usr/share/terminfo/f/foot-direct": "usr/share/terminfo/f/foot-direct"
+    }
+  }
+]

@@ -1,0 +1,146 @@
+# ブラウザ内の Linux コンテナで Wayland を動かす
+
+ブラウザ版デスクトップの「Linux ターミナル」から、ゲストの Wayland 端末 `foot` と BusyBox の対話シェルを開ける。端末は独立したタイルで、Notes と並べて使える。タイルの「起動時間」に、起動イメージの受信、カーネルの起動、Wayland 接続、初回描画、シェル初期化の実測が出る。[デスクトップ](http://127.0.0.1:4173/desktop/) · [端末単体](http://127.0.0.1:4173/?app=foot) · [Wayland 入力デモ](http://127.0.0.1:4173/)
+
+## 試し方
+
+このディレクトリで Node.js 24 以降、npm、pnpm、Python 3 を使う。初回は npm と Alpine のパッケージを取得する。
+
+```sh
+npm ci
+npm run prepare:guest
+pnpm --dir ../proto-canvas install --frozen-lockfile
+npm run build:desktop
+npm start
+```
+
+[デスクトップ](http://127.0.0.1:4173/desktop/) を JSPI 対応の Chromium で開き、右パネルの「Linux ターミナル を開く」を押す。端末をクリックして `uname -smr` や `stty size` を実行できる。隣の Notes をクリックすると入力先が移る。ワークスペースを切り替えても端末は動き続ける。タイルを閉じるとゲストは終了し、次に開くとファイルも新しい状態から始まる。
+
+デスクトップの既定の描画は Canvas。Odin と wasm-ld、IPAex ゴシックがある環境では、次の 2 コマンドで [Odin/WebGPU 版](http://127.0.0.1:4173/desktop/?backend=odin-gpu&font=fonts/ipaexg.ttf) も使える。ゲストの Wayland サーフェスはどちらも Canvas 2D で表示する。[Odin のビルド手順](../proto-canvas/README.md)
+
+```sh
+pnpm --dir ../proto-canvas fonts
+pnpm --dir ../proto-canvas build:odin-gpu
+```
+
+自動検証は配信サーバーを起動したまま別の端末で実行する。既存の Chromium を使う場合は `CHROMIUM=/path/to/chrome` を指定できる。
+
+```sh
+npx playwright-core install chromium
+npm run smoke             # wev の画素と入力
+npm run smoke:desktop     # シェルでコマンド実行、リサイズ、フォーカス、終了と再起動
+npm run bench             # 端末単体。初回 / 同じページのリロードを各 5 回
+npm run bench -- 'http://127.0.0.1:4173/desktop/?backend=odin-gpu&font=fonts/ipaexg.ttf'
+```
+
+`bench` は各試行の段階別 ms と中央値・最小・最大を JSON で出力する。`RUNS=10` で回数を変更できる。デスクトップ指定時は同じページで閉じて開き直し、ランチャーを押してからシェルが応答可能になるまでの時間も取る。起動の途中経過は DevTools の User Timing に `linux.*` としても残る。[計測コード](./bench.mjs)
+
+変更前後を比較するには、それぞれのディレクトリで配信サーバーを別ポートに立ち上げる。両方のデスクトップ URL を現在の `bench` に渡すと、各組の実行順を「変更前→変更後」「変更後→変更前」と交互に入れ替える。
+
+```sh
+RUNS=8 npm run bench -- "$BEFORE_URL" "$AFTER_URL"
+```
+
+## kido.sh で何が動いているか
+
+[kido](https://github.com/kido-sh/kido) のネイティブ版は Apple Silicon または ARM64 Linux 上で Darwin の micro-VM を起動する。ブラウザ版は同じ目的に別の実装を使う。公開デモを Chromium で開き、シリアル端末で `uname -smr` を実行した結果は `Darwin 25.5.0 arm64` だった。[公開デモ](https://play.kido.sh/) · [kido-wasm の構成](https://github.com/kido-sh/kido-wasm/tree/db147cc768ab357c43c57ce5d79e325de311b516)
+
+- **CPU と OS**　Web Worker の中で Rust 製の Wasm が ARM64 の命令、MMU、割り込み、タイマー、仮想デバイスを実装し、XNU と既存の arm64 バイナリを実行する。シリアル出力をブラウザの端末に接続する。[マシンとデバイス](https://github.com/kido-sh/kido-wasm/tree/db147cc768ab357c43c57ce5d79e325de311b516/crates) · [Worker](https://github.com/kido-sh/kido-wasm/blob/db147cc768ab357c43c57ce5d79e325de311b516/web/src/vm-worker.js)
+- **起動と通信**　Instant はシェルまで起動済みのスナップショットを復元する。ディスクは必要なチャンクだけ取得し、OPFS をキャッシュに使う。Cold Boot は XNU の先頭命令から始まる。外部 TCP 接続には Wisp の WebSocket リレーを使える。[kido-wasm](https://github.com/kido-sh/kido-wasm/tree/db147cc768ab357c43c57ce5d79e325de311b516)
+- **描画**　ゲストの Metal 呼び出しを専用の仮想デバイスが受け、対応するシェーダーを WGSL に変換して WebGPU で実行する。Wayland クライアントを描くには、Linux、コンポジタ、画面・入力の接続が別途必要になる。ARM64 Image と initrd のローダーはあるが、公開デモで確認できたゲストは Darwin。[Metal デバイス](https://github.com/kido-sh/kido-wasm/tree/db147cc768ab357c43c57ce5d79e325de311b516/crates/virtio-metal) · [ブートローダー](https://github.com/kido-sh/kido-wasm/blob/db147cc768ab357c43c57ce5d79e325de311b516/crates/devices/src/boot.rs)
+
+## 今回の Linux 側の構成
+
+```text
+Chromium のタブ
+├─ ページ本体         wland viewer → Canvas 2D
+│                       ↕ フレーム・入力 (タブ内の vsock)
+└─ Web Worker        unkernel (Wasm にコンパイルした Linux カーネル)
+    └─ コンテナ       専用 rootfs、PID / mount / UTS / IPC namespace
+        ├─ PID 1     BusyBox sh
+        ├─ wlandr    Wayland コンポジタ (--profile session)
+        └─ foot / wev   Alpine の arm64 ELF ↔ /run/wayland/wayland-0
+```
+
+unkernel はシステムコールを Linux カーネルで処理し、ユーザー空間の既存 ARM64 命令を kwemu で実行する。ビルド時に SDK の BusyBox と Alpine のバイナリをまとめ、用途別の initramfs を作る。どちらもコンポジタと wev を含み、端末版には foot、依存ライブラリ、DejaVu Sans Mono、Compose と terminfo が加わる。タイルを開くと圧縮カーネル（2.99 MB）と選択したイメージ（wev 1.87 MB、foot 4.97 MB）を取得する。VM の初期化スクリプトが procfs、devpts、ループバックと、SDK がコマンドを起動するための `kwbox` を準備する。カーネルが展開した `/opt/wayland` に BusyBox をコピーし、`unshare` と `chroot` でコンテナを起動する。[unkernel の構成](https://github.com/pithings/unkernel#-how-it-works) · [イメージ作成](./prepare.py) · [VM 初期化](./vm-init.sh) · [コンテナ初期化](./guest-init.sh)
+
+unkernel の標準 Wayland デモではコンポジタがページ側にいる。この試作では wland の session モードを選び、クライアントの共有メモリと Wayland ソケットをコンテナ内で扱う。ブラウザには画面の更新をコピーし、逆向きに入力を送る。ネットワーク越しの VM、WebSocket サーバー、ホストの Wayland セッションは起動に不要。OCI イメージの取り込み、Docker/runc、信頼できないアプリ向けの権限分離は検証範囲外。[標準デモの接続](https://github.com/pithings/unkernel/blob/ad2302694d52105f94d9ea5afeaf92ad22deca12/web/src/wayland.ts) · [wland の session モード](https://github.com/pithings/wland/tree/002383796c74597894915157484431dd4afdf1f0)
+
+## Linux ターミナルの起動時間
+
+### 第 2 回　VM の初期化とキーボード
+
+2026-12-02、Ryzen 7 7700 の WSL2、ヘッドレス Chromium 153.0.8010.12、Odin/WebGPU（SwiftShader）、1600 × 920、localhost。第 1 回の実装と今回の実装を 10 組、AB/BA 交互に起動した。初回は新しいブラウザ、再起動は同じデスクトップでタイルを閉じ、新しい Worker と rootfs で開き直した。クリックからの計測は初回描画とシェル初期化の両方がそろった時点まで。[各試行と入力検証の記録](./benchmarks/2026-12-02-vm-init.json)
+
+| 中央値 | 初回（変更前 → 変更後） | 再起動（変更前 → 変更後） |
+|---|---:|---:|
+| クリック → 初回描画・シェル初期化 | 1,609 → 1,580 ms | **1,292 → 1,168 ms** |
+| カーネル開始 → `uname` 応答 | 477 → 373 ms | 255 → 153 ms |
+| Wayland 接続 → foot の初回描画 | 691 → 741 ms | 675 → 715 ms |
+
+再起動は 10 組中 9 組で短縮した。初回は 10 組中 4 組で短縮し、変更後の範囲は 1,170〜4,828 ms。カーネル初期化は短くなったものの、初回起動全体や Wayland 接続後の描画時間の改善は今回の計測では確認できなかった。
+
+ターミナル用 VM は、procfs と PTY をマウントし、ループバックを有効にして、BusyBox の init から `kwbox tty serve` を起動する。これでブラウザはゲスト内のコマンドを実行できる。ディスクの探索、ディストリビューションの選択、ログイン用コンソール、ハードウェアの探索はこの VM の起動経路から外した。Wayland ビューアの準備とゲストの `uname` 応答待ちは並行して進める。[VM 初期化](./vm-init.sh) · [ページの起動処理](./demo.js)
+
+`foot` のライブラリ呼び出しをゲスト内で 5 回測った中央値は、Fontconfig 初期化が 18 ms、Compose テーブル作成が 69 ms、キーマップの読み込みが 75 ms だった。そこでビルド時に Compose のコメントと空白を整理し、456,061 B を 241,392 B にした。引用文字列とルール順を維持し、全 5,145 通りのキー列、出力文字列、出力 keysym の一致を照合した。ゲスト内でも Alpine aarch64 の `xkbcli-compile-compose` 1.8.1 で原本と圧縮後の定義をそれぞれコンパイルし、出力がバイト単位で一致した。別の交互比較（各 6 回）で、テーブル作成の中央値は 75.2 → 64.4 ms。端末は同梱の DejaVu Sans Mono を指定し、起動時の等幅フォント判定も省いた。[イメージ作成](./prepare.py) · [libxkbcommon の Compose API](https://xkbcommon.org/doc/current/group__compose.html)
+
+配信サーバーは unkernel の大きな JS モジュール 2 個と wland の Wasm を、gzip に対応するブラウザへ圧縮して返す。3 ファイルの HTTP 本文は合計 2,006,360 → 578,566 B。ランチャーを押した後の Linux タイル全体では、カーネル、rootfs、JS を含めて 10,157,446 → 8,714,686 B になった。圧縮ファイルはゲストイメージと同じ `npm run prepare:guest` で作成する。[配信サーバー](./serve.py) · [タイルの配信量を測る E2E](./desktop-smoke.mjs)
+
+JS と起動イメージをクリック直後から並行取得する案も、別の 10 組で比較した。この時間帯はホストの負荷が高く、同じ変更前実装の中央値も変わった。初回は 4.43 → 3.81 秒、再起動は 2.62 → 3.03 秒だったため、ファイルの取得順は従来どおりとした。
+
+### 第 1 回　rootfs とソケット待ち
+
+Odin/WebGPU のランチャーを押してから、`foot` の最初の Wayland 描画と対話シェルの初期化が両方完了するまでの中央値は、初回 **2.054 秒 → 1.624 秒**、同じデスクトップで閉じて開き直すと **1.724 秒 → 1.342 秒** になった。初回も再起動も 8 組中 7 組で短縮した。2026-12-02、Ryzen 7 7700、WSL2 x86_64、Chromium 153.0.8010.12、1600 × 920、SwiftShader、localhost で変更前後を交互に計測した。[全 32 起動の記録](./benchmarks/2026-12-02-tuning.json)
+
+| 中央値 | 初回（変更前 → 変更後） | 閉じて再起動（変更前 → 変更後） |
+|---|---:|---:|
+| クリック → 初回描画・シェル初期化 | 2,054 → 1,624 ms（−21%） | 1,724 → 1,342 ms（−22%） |
+| Wayland 接続 → foot の初回描画 | 772 → 689 ms | 790 → 736 ms |
+| カーネルと端末用 rootfs の HTTP 本文合計 | 16,806,136 → 7,979,208 B（−53%） | 同じファイルを使う |
+
+初回は毎回ブラウザを新規起動する。再起動ではブラウザを開いたままタイルを閉じ、新しい Worker と rootfs で起動する。クリックと完了通知は親ページの同じ時計で測る。変更後の 8 回の範囲は初回 1,483〜2,134 ms、再起動 1,133〜2,314 ms。配信量は 2 ファイルの本文サイズで、端末の初回描画は Wayland の toplevel commit で判定する。[計測コード](./bench.mjs) · [クリックからの計測](./launch-time.mjs)
+
+- **rootfs を起動イメージに含めた。** 変更前はカーネル起動後に 2 個の tar をゲストに転送・展開し、初回の中央値で 328 ms を使っていた。現在は起動中に Linux が initramfs を展開する。1 CPU・ディスクなしの構成に合わせ、配信用 Wasm から内蔵 initrd、ディスク、SMP パッチを取り出し、カーネルを gzip 圧縮した。内蔵 initrd の中身は用途別のイメージに引き継いだ。[カーネルと initramfs の生成](./boot_image.py)
+- **Wayland ソケットを待つ間に PTY を準備する。** 変更前を 1 回トレースすると、ソケット作成から `foot` 起動までは約 115 ms、`FcInit` は約 22 ms だった。コンポジタ起動直後に devpts と BusyBox を準備し、ソケットの再確認間隔を 100 ms から 10 ms に短縮した。[ゲストの起動処理](./guest-init.sh)
+
+## 初期実装の計測記録
+
+2026-12-02、Ryzen 7 7700 の WSL2、ヘッドレス Chromium 153.0.8010.12、1600 × 920。localhost の静的サーバーを使い、Odin/WebGPU は SwiftShader で描画した。各試行は新規ブラウザでデスクトップを開くところから始め、ランチャーで端末を開くまで Linux 用の Wasm とアーカイブを取得しないことを E2E で確認した。下表は各 5 回の中央値。再起動時も Worker と rootfs は毎回作り直す。[全試行の記録](./benchmarks/2026-12-02.json)
+
+| Odin/WebGPU で計測した区間 | 初回 | 同じデスクトップで閉じて再起動 |
+|---|---:|---:|
+| ランチャーをクリック → シェル初期化・最初の端末画面 | **1,343 ms** | **1,320 ms** |
+| ゲストページと JS モジュールの読み込み | 86 ms | 13 ms |
+| カーネル作成 → 最初の `uname` の応答 | 446 ms | 319 ms |
+| アーカイブの取得とブラウザ側 gzip 解凍（カーネルと並行） | 129 ms | 158 ms |
+| rootfs の作成・転送・tar 展開 | 255 ms | 306 ms |
+| ビューア初期化 | 13 ms | 6 ms |
+| コンテナ起動 → コンポジタの vsock 接続 | 22 ms | 22 ms |
+| vsock 接続 → 端末の最初の toplevel commit | 530 ms | 606 ms |
+
+クリックからの全体時間は、初回が 1,317〜1,676 ms、再起動が 1,150〜2,628 ms。シェルの初期化完了は、対話シェルの起動ファイルが送る端末タイトルと Wayland の最初の toplevel commit の両方で判定する。画面の物理表示時刻は含まない。端末単体のページ開始から同じ地点までは初回 1,876 ms、リロード 1,445 ms だった。実際の入力経路は別の E2E で `uname` と `stty size` を実行して確認している。[デスクトップ E2E](./desktop-smoke.mjs)
+
+**解凍位置の比較**では、同じ端末アーカイブを使い、ゲストの BusyBox で gzip 解凍する構成と、ブラウザの `DecompressionStream` で解凍してから tar を渡す構成を各 3 回試した。rootfs 準備の中央値は 519 → 239 ms、ページ開始からシェル初期化までは 1,387 → 1,129 ms。後者を採用した。これは Compose と terminfo を追加する前の比較で、上表は追加後の構成。
+
+**入力と寿命**は Canvas と Odin/WebGPU の両方で確認した。オフラインにして端末でファイルを作り、Notes に入力し、ブラウザをリサイズすると PTY は 19 行 × 66 桁から 22 行 × 77 桁になった。ワークスペースを往復しても端末のファイルとプロセスは残った。タイルを閉じると Worker が終了し、新しく開いた端末にそのファイルはなかった。
+
+## 最初の wev 試作の実測
+
+2026-12-02、Ryzen 7 7700、x86_64 WSL2、ヘッドレス Chromium 153.0.8010.12。localhost の静的 HTTP 配信で、毎回ブラウザを新規起動し、HTTP キャッシュとゲストのスナップショットを使わずに 5 回測った。初めてインターネットから取得する時間は回線に依存する。
+
+| 指標 | 結果 |
+|---|---|
+| ゲスト | `Linux 7.3.4+ aarch64`、1 CPU、ゲストメモリ 96 MiB。ブラウザ全体の使用量は未計測 |
+| コンテナ | 内側の PID 1、hostname `wayland-demo`、外側と異なる PID・mount namespace ID を毎回確認 |
+| 配信量 | 18 リクエスト、HTTP 本文合計 約 15.13 MiB。カーネル＋initramfs が 12,692,003 B、コンテナ用アーカイブが約 999 KB |
+| 最初の画面更新 | ナビゲーション開始からゲストの最初の surface commit まで 661 / 681 / 800 / 675 / 668 ms、中央値 **675 ms** |
+| 描画 | 毎回 640 × 480 の Canvas からゲストが描いた 2 色を読み戻した |
+| 入力 | 起動後にブラウザをオフラインにし、左クリックの押下・解放と `a`〜`k` のゲスト到達を確認。各回 10 キーで計測した DOM keydown → ゲストの文字ログ反映の中央値は 13〜14 ms |
+
+依存とゲストアーカイブを作り直した後の追加 1 回も通過した。初回更新は 1,208 ms、キー入力の中央値は 11 ms だった。入力の値はゲストのイベント出力がページに戻るまでの時間。連続再描画の FPS やディスプレイに画素が出るまでの遅延は別途測る。[計測スクリプト](./smoke.mjs)
+
+## 次の検証
+
+- Wayland 接続から初回描画までに、foot がキーバインドとキーコードを照合する時間を測る。初回描画と最初のキー入力の両方を測り、どちらが短くなったかを確認する。
+- 長い出力をスクロールさせ、表示面積ごとのフレーム間隔とブラウザ全体のメモリ使用量を測る。比較候補はページ側コンポジタがゲストの共有バッファを読む経路。[unkernel の GUI デモ](https://github.com/pithings/unkernel)
+- 現在の端末フォントは欧文向け。日本語フォント、IME、ゲストの AT-SPI は別途検証する。

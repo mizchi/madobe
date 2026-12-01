@@ -1,0 +1,59 @@
+import type { AppManifest } from '../platform/types.ts';
+import { layoutKey } from './keys.ts';
+import type { Frame, Shell } from '../shell.ts';
+
+/** The iframe owns the guest Worker. Keep it mounted across layout changes, and remove it on close. */
+export function linuxTile(stage: HTMLElement, activeShell: () => Shell, focusShell: () => void) {
+  const surfaces = new Map<string, HTMLIFrameElement>();
+  const manifest: AppManifest = {
+    id: 'linux', title: 'Linux ターミナル', kind: 'js', capabilities: [], multiInstance: false,
+    description: 'ブラウザ内の Linux コンテナで Wayland 端末を起動する',
+    create(id) {
+      const surface = document.createElement('iframe');
+      surface.title = 'Linux ターミナル';
+      surface.className = 'linux-surface';
+      surface.src = 'linux/?app=foot&tile';
+      surface.addEventListener('load', () => {
+        surface.contentWindow?.addEventListener('keydown', e => {
+          if (!e.altKey) return;
+          const key = layoutKey({ key: e.key, code: e.code, shift: e.shiftKey, alt: true });
+          if (!key) return;
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          activeShell().input(key);
+          focusShell();
+        }, { capture: true });
+        // Pointer events stay in the child browsing context. Notify the shell when the user enters it.
+        surface.contentDocument?.addEventListener('pointerdown', () => {
+          const shell = activeShell();
+          shell.activate(id, 'root');
+          shell.onChange();
+        }, { capture: true });
+      });
+      return {
+        id,
+        start(emit) {
+          surfaces.set(id, surface);
+          emit({ t: 'tree-update', app: id, root: 'root', focus: null, nodes: [{ id: 'root', role: 'x-window', label: surface.title }] });
+        },
+        onAction() {},
+        stop() {
+          surfaces.delete(id);
+          surface.remove();
+        },
+      };
+    },
+  };
+
+  function draw(frame: Frame, shell: Shell) {
+    for (const [id, surface] of surfaces) {
+      const visible = frame.windows.find(w => w.app === id)?.content;
+      surface.hidden = !visible || Boolean(shell.windowDrag()?.active);
+      if (!visible || surface.hidden) continue;
+      const { x, y, w, h } = visible;
+      Object.assign(surface.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: Math.max(0, h) + 'px' });
+      if (!surface.isConnected) stage.append(surface);
+    }
+  }
+  return { manifest, draw };
+}

@@ -200,6 +200,8 @@ const buttonKey = (b: PanelButton) => `${b.action}@${b.rect.x},${b.rect.y}`;
 /** パネルのキーボードのフォーカス (ボタンの action。null ならデスクトップ)。並びが変わっても同じボタンに留まる */
 let panelFocus: string | null = null;
 let panelScroll = 0;
+// ホイールや Page Up / Down で本文を読んでいる間は、フォーカス中のボタンへ引き戻さない。
+let followPanelFocus = true;
 const waiters: ((v: unknown) => void)[] = [];
 /** 最初のフレームを描き終えた */
 let framed = false;
@@ -254,7 +256,7 @@ function render() {
   // スクロール: フォーカスしたボタンを見える位置まで送り、中身の高さで抑える
   let scroll = panelScroll;
   const fb = panel.buttons.find((b) => b.action === panelFocus);
-  if (fb && !fb.visible) scroll += fb.rect.y < 0 ? fb.rect.y - 12 : fb.rect.y + fb.rect.h - size.h + 12;
+  if (followPanelFocus && fb && !fb.visible) scroll += fb.rect.y < 0 ? fb.rect.y - 12 : fb.rect.y + fb.rect.h - size.h + 12;
   scroll = Math.max(0, Math.min(scroll, panel.contentH - size.h));
   if (scroll !== panelScroll) {
     panelScroll = scroll;
@@ -393,17 +395,26 @@ function onInput(e: RendererEvent) {
       break;
     case 'wheel':
       if (!inPanel(e.x)) shell.wheel(e.x, e.y, e.dy);
-      else panelScroll += e.dy;
+      else {
+        followPanelFocus = false;
+        panelScroll += e.dy;
+      }
       break;
     case 'key': {
       if (e.code === 'F6') {
+        followPanelFocus = true;
         panelFocus = panelFocus === null && presented.length ? presented[0].action : null;
         break;
       }
       if (panelFocus !== null) {
         const i = presented.findIndex((b) => b.action === panelFocus);
-        if (e.code === 'Tab' && presented.length) panelFocus = presented[(i + (e.shift ? presented.length - 1 : 1) + presented.length) % presented.length].action;
-        else if (e.code === 'Enter' || e.code === 'Space') {
+        if (e.code === 'Tab' && presented.length) {
+          followPanelFocus = true;
+          panelFocus = presented[(i + (e.shift ? presented.length - 1 : 1) + presented.length) % presented.length].action;
+        } else if (e.code === 'PageUp' || e.code === 'PageDown') {
+          followPanelFocus = false;
+          panelScroll += (e.code === 'PageDown' ? 1 : -1) * (size.h - 36);
+        } else if (e.code === 'Enter' || e.code === 'Space') {
           // 表示されていて、見える位置にあるボタンだけを押す (スクロールの途中なら、描き直しを待つ)
           if (i >= 0 && presented[i].visible) press(presented[i].action);
         } else if (e.code === 'Escape') panelFocus = null;

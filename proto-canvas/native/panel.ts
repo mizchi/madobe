@@ -3,6 +3,7 @@
 // キーボード: F6 でパネルへ移り、Tab / Shift+Tab でボタンを移り、Enter / Space で押す。F6 / Escape で戻る。
 // 縦に収まらないときはスクロールする (ホイール。フォーカスしたボタンは見える位置まで送る)。
 // 提案と持ち込みは、手順・変更をすべて出す (承認する前に、実行されるものを全部見られるように)。
+import type { MergeRequest, StorageChange } from '../src/platform/types.ts';
 import type { DrawOp, Measure, Rect } from '../src/protocol.ts';
 
 export const PANEL_W = 320;
@@ -10,7 +11,7 @@ const PAD = 14;
 
 export interface PanelState {
   workspace: 1 | 2;
-  merges: { id: string; by: string; intent: string; changes: { app: string; key: string }[] }[];
+  merges: Pick<MergeRequest, 'id' | 'by' | 'intent' | 'changes'>[];
   prompts: { id: string; text: string }[];
   /** アプリどうしの書き込みの依頼 (説明は受ける側のアプリが作る) */
   intents: { id: string; text: string }[];
@@ -40,10 +41,10 @@ export interface PanelFrame {
 export function wrap(str: string, w: number, size: number, measure: Measure, maxLines = 3): string[] {
   const out: string[] = [];
   let line = '';
-  for (const ch of str.replace(/\s+/g, ' ')) {
+  for (const ch of str) {
     if (line && measure(line + ch, size, 400) > w) {
       out.push(line);
-      line = ch === ' ' ? '' : ch;
+      line = ch;
       if (out.length === maxLines) break;
     } else line += ch;
   }
@@ -54,6 +55,23 @@ export function wrap(str: string, w: number, size: number, measure: Measure, max
     out[maxLines - 1] = last + '…';
   }
   return out;
+}
+
+// 持ち込みの値は提案時のスナップショット。長い値をスクロールのたびに計測し直さない。
+const mergeLines = new WeakMap<StorageChange, { measure: Measure; lines: string[]; description: string }>();
+function reviewChange(c: StorageChange, measure: Measure) {
+  const cached = mergeLines.get(c);
+  if (cached?.measure === measure) return cached;
+  // 引用符とエスケープで、未設定・空文字・空白や改行だけの変更も区別できる。
+  const fields = [
+    `${c.app} / ${c.key}`,
+    `変更前　${c.before === undefined ? '（未設定）' : JSON.stringify(c.before)}`,
+    `変更後　${JSON.stringify(c.after)}`,
+  ];
+  const lines = fields.flatMap((s) => wrap(s, PANEL_W - 2 * PAD - 20, 12, measure, Infinity));
+  const review = { measure, lines, description: fields.join('。') };
+  mergeLines.set(c, review);
+  return review;
 }
 
 /** focus: フォーカスしているボタンの action。scroll: 中身を上へ送る量 */
@@ -71,7 +89,7 @@ export function drawPanel(s: PanelState, x0: number, h: number, measure: Measure
     y += Math.round(size * 1.5);
   };
   const lines = (str: string, size: number, color: 'text' | 'muted', max = 3) => {
-    for (const l of wrap(str, inner - 20, size, measure, max)) text(l, size, 400, color, x0 + PAD + 10);
+    for (const l of wrap(str.replace(/\s+/g, ' '), inner - 20, size, measure, max)) text(l, size, 400, color, x0 + PAD + 10);
   };
   /** ボタンを横に並べる */
   /** 人が答える文は、切らずに全部出す (縦に収まらなければパネルをスクロールする) */
@@ -108,12 +126,23 @@ export function drawPanel(s: PanelState, x0: number, h: number, measure: Measure
     { action: 'ws:2', label: 'agent (Alt+2)', pressed: s.workspace === 2 },
   ]);
 
+  if (s.merges.length) text('F6 → Page Up / Down で変更を読む', 12, 400, 'muted');
   for (const m of s.merges)
     card(true, () => {
       text(`持ち込みの提案 ${m.id} (${m.by === 'agent' ? 'agent' : '人'})`, 13, 600, 'text', x0 + PAD + 10);
       lines(m.intent, 12, 'muted', ALL);
-      for (const c of m.changes) lines(`${c.app} / ${c.key}`, 12, 'text', ALL);
-      row([{ action: `merge:${m.id}:1`, label: '人のワークスペースに書く', primary: true }, { action: `merge:${m.id}:0`, label: '却下' }], x0 + PAD + 10, `持ち込みの提案 ${m.id}: ${m.intent}。変更: ${m.changes.map((c) => `${c.app} / ${c.key}`).join('、')}`);
+      const reviews = m.changes.map((c) => reviewChange(c, measure));
+      const lineH = 18; // text(size=12) の行の高さ
+      for (const { lines } of reviews) {
+        // 画面外の字形で Odin のフレームのインスタンス枠を使い切らない。
+        const top = y;
+        const first = Math.max(0, Math.floor(-top / lineH));
+        const end = Math.min(lines.length, Math.ceil((h - top) / lineH));
+        y = top + first * lineH;
+        for (let i = first; i < end; i++) text(lines[i], 12, 400, 'text', x0 + PAD + 10);
+        y = top + lines.length * lineH + 6;
+      }
+      row([{ action: `merge:${m.id}:1`, label: '人のワークスペースに書く', primary: true }, { action: `merge:${m.id}:0`, label: '却下' }], x0 + PAD + 10, `持ち込みの提案 ${m.id}: ${m.intent}。変更: ${reviews.map((r) => r.description).join('。')}`);
     });
   for (const i of s.intents)
     card(true, () => {

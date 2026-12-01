@@ -22,9 +22,15 @@ const LAYOUT: Record<string, LayoutKey> = {
   Digit2: 'Workspace2',
 };
 
+/** Layout shortcuts reserved by the desktop, including when a guest surface has focus. */
+export function layoutKey(e: KeyInput): ImeFromHost | null {
+  return e.alt && LAYOUT[e.code] ? { t: 'key', key: LAYOUT[e.code] } : null;
+}
+
 /** shell に渡すキー。渡さないキー (文字は文字入力として別に届く) は null */
 export function mapKey(e: KeyInput, imeEnabled: boolean): ImeFromHost | null {
-  if (e.alt && LAYOUT[e.code]) return { t: 'key', key: LAYOUT[e.code] };
+  const layout = layoutKey(e);
+  if (layout) return layout;
   const key = e.key === 'Tab' ? (e.shift ? 'ShiftTab' : 'Tab') : e.key === ' ' && !imeEnabled ? 'Space' : e.key;
   if (key === 'Tab' || key === 'ShiftTab' || key === 'Space' || key === 'Enter' || key === 'Escape' || (key === 'Backspace' && imeEnabled)) return { t: 'key', key };
   return null;

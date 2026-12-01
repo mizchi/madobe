@@ -3,7 +3,7 @@
 AI と人間が同じ GUI 環境を安全に共同操作するための「AI ネイティブなデスクトップ」を考察する実験。
 
 - **目的**: Linux デスクトップの構成要素を理解したうえで、Canvas / wasm / Odin で UI 体験のプロトタイプを作る
-- **状態**: 設計メモ + Canvas の試作 ([`proto-canvas/`](./proto-canvas/README.md))。WIT は `proto-canvas/component/wit/app.wit` が最新 (ルートの `wit/shell.wit` は初期のスケッチ)
+- **現在地**　ブラウザ版と Linux ネイティブ版が動く。Odin の窓で、人が agent の保存内容を確認して自分のワークスペースに取り込める。[実装状況とロードマップ](#7-実装状況とロードマップ) · [起動方法](./proto-canvas/README.md#ネイティブのホスト-ブラウザを使わない)
 - **プロトコル**: a11y ツリーを正とするパイプラインとワイヤ形式は [`PROTOCOL.md`](./PROTOCOL.md)。こちらが最新で、WIT はこれが固まってから追従させる
 - **GUI プラットフォームとしての構成**: アプリの manifest・能力と許可・システムのサービス・セッション・アプリの例 (libghostty-vt のターミナル、カレンダー)・ライト / ダークのテーマと veriss のコントラスト検査は [`PLATFORM.md`](./PLATFORM.md)
 - **安全なレイアウト**: mizchi/veriss で、生成された view をタイルの幅の範囲全体で検証する設計は [`VERISS.md`](./VERISS.md)
@@ -172,7 +172,7 @@ clipboard_get/set / now() / request_frame()
 - **WASI** は WIT で定義された標準インタフェース群 (filesystem, clocks, sockets, http...)。
   - 0.2 (2024): component model ベース
   - 0.3 (2026-06 ratified): `stream<T>` / `future<T>` / `async func` が component model にネイティブで入った。`wasi:io` は廃止。Wasmtime 46 からデフォルトで有効
-- 自作 GUI は **独自 package (`gui:shell`) の world** として定義する (`wit/shell.wit`)。filesystem などは標準の WASI を選んで import させる (例: preopen したディレクトリだけ)。
+- 試作のアプリは `gui:app` の world を実装する。ホストに意味ツリーを渡し、保存を使うアプリは `storage` を import する。初期案の `gui:shell` は `wit/shell.wit` に残してある。[実装中の WIT](./proto-canvas/component/wit/app.wit)
 - 参考: **wasi-gfx** (`wasi:webgpu`, `wasi:surface`, `wasi:frame-buffer`) は WASI に GPU/画面を持ち込む提案。canvas ノード部分の参考になる。
 - ホスト:
   - **wasmtime**: Rust API が最も充実している。C API にも component の API が入ったが、resource / async がどこまで使えるかは `crates/c-api/include/wasmtime/component/` のヘッダで要確認
@@ -184,26 +184,43 @@ clipboard_get/set / now() / request_frame()
 
 - 得意なこと: ネイティブのホスト、レンダラ、レイアウトエンジン。`vendor` に SDL2/SDL3、raylib、wgpu、Metal などのバインディングがある。ターゲットに `js_wasm32` / `wasi_wasm32` / `freestanding_wasm32` がある。
 - 苦手なこと: **Component Model のゲスト側**。`wit-bindgen` は Odin に対応していないので、canonical ABI のグルーを手書きする必要がある。
-- 推奨する分担:
-  - **Odin**: shell core (layout + renderer + PAL)。ネイティブと `js_wasm32` の両方でビルドする
-  - **component host**: ネイティブは wasmtime (Odin から C API を使う。不足があれば Rust の薄いホストを挟む)、ブラウザは jco
-  - **アプリ (ゲスト)**: wit-bindgen 対応言語 (Rust, C, Go, JS, MoonBit など)。言語ではなく WIT が契約になる
-- 早めに検証すべきリスク: wasmtime C API の component / resource サポートが Odin から実用になるか (spike で確認)
+- 実装では TypeScript の shell が意味ツリー、入力の解釈、タイル配置、描画命令の生成を受け持つ。ブラウザとネイティブで同じコードを使う。
+- ネイティブでは Node が shell とアプリを動かし、Odin の別プロセスが SDL3 の窓・入力と wgpu-native の描画を受け持つ。WIT コンポーネントは jco が変換し、Node の Worker で実行する。[設計判断](./DECISIONS.md)
 
 ---
 
-## 7. ロードマップ案
+## 7. 実装状況とロードマップ
 
-| Phase | 内容 | 学べること |
+### 2026-12-02 時点で動くもの
+
+たとえば、MCP クライアントから agent の作業場で Notes にメモを保存すると、人の Notes は元のまま表示される。人がネイティブの承認パネルで変更前後を読み、「人のワークスペースに書く」を押すと、すでに開いている Notes にメモが現れる。この一連の操作は E2E で確認した。[ネイティブ E2E](./proto-canvas/e2e/native.ts)
+
+| 領域 | 実装と確認範囲 |
+|---|---|
+| デスクトップ | タイルの分割・移動・タブ化、フォーカス移動、通知、セッション復元が動く。Todo・Settings・Notes・Calendar・Terminal を開ける。[操作方法](./proto-canvas/README.md) |
+| Odin の描画と入力 | ブラウザは WebGPU、Linux の窓は SDL3 + wgpu-native。X11 では Xvfb 上で画素、キー入力、リサイズを確認。WSL2 の Wayland でも初回フレームと終了を確認した。描画にはソフトウェア Vulkan を使用した。[検証記録](./VALIDATION.md) |
+| AI との共同操作 | MCP で意味ツリーを読み、操作を提案できる。agent の作業場での保存、人による持ち込みの承認・却下、競合時の上書き防止が動く。変更前後の全文表示とページスクロールはローカルの実装に含まれる。[ワークスペース](./PLATFORM.md#ワークスペース-人--agent) |
+| アプリと生成 UI | WIT パッケージの読み込み、Worker の応答期限、能力ごとの許可を実装。組み込みアプリ間では Terminal が Calendar に予定追加を依頼できる。ブラウザでは UI テンプレートの適用・検査・再利用を試せる。[プラットフォーム](./PLATFORM.md) · [テンプレートの検証](./VERISS.md) |
+| アクセシビリティと文字入力 | ブラウザは ARIA、Linux は AT-SPI で画面の意味ツリーを公開する。IME は変換中の表示と確定入力に対応。テキスト欄のキャレットは末尾固定で、範囲選択は今後の作業。[入力プロトコル](./PROTOCOL.md) · [実機確認項目](./human_checks.md) |
+
+自動テストの通過記録は単体 153 件、ネイティブ E2E はヘッドレス 14 件、X11 8 件、AT-SPI 6 件。実物の日本語 IME・Orca・macOS Metal の結果は H14 で別に追う。[試作の検証結果](./proto-canvas/README.md#結果) · [H14](./human_checks.md#h14-ネイティブのホストを実機で使う)
+
+### 次の開発順
+
+| 順番 | 開発項目 | 完了の目安 |
 |---|---|---|
-| 0 | UTM/QEMU で Linux VM を立て、sway / Hyprland を触る。`swaymsg -t get_tree` / `hyprctl -j clients` を AI から叩く。mac では AeroSpace CLI | コンポジタ IPC の粒度と限界 |
-| 1 | ブラウザ Canvas 上の疑似デスクトップ: Odin (`js_wasm32`) でタイルレイアウト + ソフトウェアレンダラ。アプリはダミー | layout / render / PAL |
-| 2 | `wit/shell.wit` を固め、jco でコンポーネントアプリをブラウザで動かす。agent API を MCP として公開し、preview / approve UI を作る | 権限・プレビューの UX (本題) |
-| 3 | json-render 風のカタログで AI に UI を生成させ、同じツリーに流す | 生成 UI と権限の統合 |
-| 4 | macOS 単体アプリ (Odin + SDL3 + wasmtime) | ネイティブホスト |
-| 5 | Linux: nested → headless → VM の DRM/KMS | 本物のコンポジタ |
+| 1 | **持ち込みに答えた結果を見せる。** 現在はカードが消え、承認の成功と競合がパネル上で見分けにくい。既存の `applied`・`rejected`・`stale` を短い結果表示と AT-SPI の通知に結ぶ。 | Notes で反映・却下・競合の 3 通りを再現し、表示と保存内容が一致する。競合時は人の編集が残り、その理由を画面と読み上げの両方で確かめられる。 |
+| 2 | **日常のテキスト編集を通す。** Notes の入力欄からキャレット移動と範囲置換を実装し、SDL3 の IME 候補位置にも反映する。 | 日本語の文中を選んで置換できる。変換中は保存値が変わらず、確定後に一度だけ反映される。Linux 実機で候補位置、HiDPI、Orca、窓の × による終了を H14 に記録する。 |
+| 3 | **macOS の単体アプリを試せる形にする。** 最初に実機で同じ描画プロセスを Metal で起動し、その結果を基に Node・レンダラ・フォントの同梱と NSAccessibility を進める。 | Mac 上で配布物から起動し、Retina で Notes に日本語を入力できる。VoiceOver で変更内容を読み、承認した値が再起動後にも残る。 |
+| 4 | **実際の AI クライアントで共同作業を評価する。** Notes への追記とタイル変更を題材にする。SDK での自動確認から、人が結果を予測して承認できるかの評価へ進む。 | 各タスクの成否、提案・承認の回数、人が予想した結果と実際の差を H1・H10 に記録する。意味ツリーとスクリーンショットの費用・成功率の比較は H9 で扱う。 |
 
-Phase 2 が本題なので、Phase 1 は最小限で切り上げる。
+**次の PR 候補**は 1 の結果表示。受け入れテストでは、agent の提案後に人が同じ Notes を編集してから承認する。既存のサービスが返す競合状態を使えるので、変更箇所は主にネイティブのパネルと読み上げになる。[持ち込みの処理](./proto-canvas/src/platform/services.ts) · [ネイティブホスト](./proto-canvas/native/host.ts)
+
+Mac 実機の起動確認と H10 の試用は、環境がそろえば並行して進められる。翻訳、WIT パッケージからのアプリ間依頼、自前の Wayland コンポジタと DRM/KMS は、その後の拡張候補に置く。[翻訳の設計](./TRANSLATION.md) · [プラットフォームの実装範囲](./PLATFORM.md)
+
+### ブラウザ内で既存の Linux アプリを動かす
+
+ブラウザ版の「Linux ターミナル」から、Linux コンテナ内の Wayland 端末 `foot` と BusyBox の対話シェルを起動できる。Canvas と Odin/WebGPU で、オフラインでのコマンド実行、Notes とのフォーカス切替、タイルのリサイズ、終了と再起動を確認した。端末用 rootfs を起動イメージに組み込み、VM の初期化を簡素化した。直近の Odin/WebGPU の比較では、閉じて開き直す時間の中央値が 1.29 秒から 1.17 秒に短縮し、タイル初回の配信量は合計 8.71 MB になった。次は Wayland 接続後のキーバインド設定と連続スクロールの負荷を測る。[デモ・起動時間の比較](./browser-wayland/README.md#linux-ターミナルの起動時間)
 
 ## 参考
 

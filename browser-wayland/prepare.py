@@ -1,0 +1,95 @@
+"""Prepare the common Wayland rootfs and the optional foot terminal layer."""
+import gzip
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tarfile
+from urllib.request import urlopen
+
+from boot_image import newc, split_kernel
+
+# Alpine 3.22 / aarch64. Copy the versioned ELF under the name the loader needs.
+FILES = [
+    ("community", "wev-1.0.0-r1", "2e2e80d03fdbb4033be22537c8fa8a253dd249e4e7034b8ac0b7100d8a22de6d",
+     "usr/bin/wev", "wev"),
+    ("main", "musl-1.2.5-r13", "d616c430bcbe0bf452b7f6ea2669f2cad14e85644a7599f4f495115d021742ef",
+     "lib/ld-musl-aarch64.so.1", "lib/ld-musl-aarch64.so.1"),
+    ("main", "wayland-libs-client-1.23.1-r3", "9481b11de37951462cf26a8309e410346455f67b17f7f2d48f0d2326c522ebee",
+     "usr/lib/libwayland-client.so.0.23.1", "lib/libwayland-client.so.0"),
+    ("main", "libffi-3.8.2-r0", "e29da42c85b8c3cbc4dfd08c9926b23c2e7ee98a84be6724b50b22208da3109a",
+     "usr/lib/libffi.so.8.5.2", "lib/libffi.so.8"),
+    ("main", "libxkbcommon-1.8.1-r2", "8a37b225bae2144e7caa0e7f01d7d65c6d9a8493ed640ca2a7a3836af70883dc",
+     "usr/lib/libxkbcommon.so.0.8.1", "lib/libxkbcommon.so.0"),
+]
+
+
+def common_files():
+    files = {}
+    relay = subprocess.check_output(["node", "-e", """
+      const fs = require('node:fs'), zlib = require('node:zlib');
+      process.stdout.write(zlib.brotliDecompressSync(fs.readFileSync('node_modules/wland/dist/wlandr-linux-arm64.br')));
+    """])
+    files["wlandr"] = relay
+    files["init"] = Path("guest-init.sh").read_bytes()
+    files["vm-init"] = Path("vm-init.sh").read_bytes()
+    for repo, pkg, checksum, source, dest in FILES:
+        files.update(package_files(f"{repo}/aarch64/{pkg}.apk", checksum, {source: dest}))
+    return files
+
+
+def package_files(path, checksum, files):
+    url = f"https://dl-cdn.alpinelinux.org/alpine/v3.22/{path}"
+    with urlopen(url, timeout=45) as response:
+        data = response.read()
+    if hashlib.sha256(data).hexdigest() != checksum:
+        raise ValueError(f"Checksum mismatch for {path}")
+    with tarfile.open(fileobj=io.BytesIO(data), ignore_zeros=True) as apk:
+        return {dest: apk.extractfile(source).read() for source, dest in files.items()}
+
+
+def compact_compose(source):
+    # xkbcommon parses this text on every launch. Keep quoted results (including "#" and spaces) verbatim.
+    tokens = re.compile(rb'"(?:\\.|[^"\\])*"|#[^\n]*|[ \t]+')
+
+    def compact(match):
+        token = match[0]
+        if token.startswith(b'"'):
+            return token
+        return b"" if token.startswith(b"#") else b" "
+
+    lines = (tokens.sub(compact, line).strip() for line in source.split(b"\n"))
+    return b"\n".join(line for line in lines if line) + b"\n"
+
+
+def foot_files():
+    files = {}
+    for pkg in json.loads(Path("foot-packages.json").read_text()):
+        files.update(package_files(pkg["path"], pkg["sha256"], pkg["files"]))
+    compose = "usr/share/X11/locale/en_US.UTF-8/Compose"
+    files[compose] = compact_compose(files[compose])
+    files["etc/fonts/fonts.conf"] = b'<fontconfig><dir>/usr/share/fonts</dir><cachedir>/tmp/font-cache</cachedir></fontconfig>'
+    files["etc/profile-foot"] = b"""export PS1='linux $ '
+printf '\\033]2;Linux shell\\007'
+"""
+    return files
+
+
+if __name__ == "__main__":
+    os.chdir(Path(__file__).resolve().parent)
+    kernel, base = split_kernel(Path("node_modules/unkernel/dist/unkernel.wasm").read_bytes())
+    common = base + bytes(-len(base) % 4) + newc(common_files(), ("bin", "dev", "proc", "run", "tmp"))
+    foot = newc(foot_files())
+    Path("guest-kernel.wasm.gz").write_bytes(gzip.compress(kernel, mtime=0))
+    Path("guest.cpio.gz").write_bytes(gzip.compress(common, mtime=0))
+    Path("foot.cpio.gz").write_bytes(gzip.compress(common + foot, mtime=0))
+    # The browser imports these large SDK files on the first launch of a Linux tile.
+    for source in (Path("node_modules/unkernel/dist/web.mjs"),
+                   Path("node_modules/unkernel/dist/_chunks/core.mjs"),
+                   Path("node_modules/wland/dist/wland.wasm")):
+        compressed = Path("http-gzip") / (str(source) + ".gz")
+        compressed.parent.mkdir(parents=True, exist_ok=True)
+        compressed.write_bytes(gzip.compress(source.read_bytes(), mtime=0))

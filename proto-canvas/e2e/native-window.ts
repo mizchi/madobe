@@ -55,7 +55,7 @@ const cmd = (c: Record<string, unknown>) =>
     });
     host.stdin.write(`${JSON.stringify({ ...c, id })}\n`);
   });
-const state = () => cmd({ t: 'state' }) as Promise<{ workspace: number; size: { w: number; h: number }; texts: string[]; ime: string }>;
+const state = () => cmd({ t: 'state' }) as Promise<{ workspace: number; panelScroll: number; size: { w: number; h: number }; texts: string[]; ime: string }>;
 const rects = async () => ((await cmd({ t: 'rects' })) as { rects: Record<string, { x: number; y: number; w: number; h: number }> }).rects;
 const tree = async (app: string) => ((await cmd({ t: 'tree', app })) as { tree: { nodes: { id: string; checked?: boolean; value?: string }[] }[] }).tree[0].nodes;
 /** 入力が描画プロセス → ホストへ届き、描き終わるまで待つ */
@@ -119,6 +119,16 @@ await step('キー: Alt+2 / Alt+1 でワークスペースを切り替える (co
   await until(async () => (await state()).workspace === 2, 'agent のワークスペース');
   x('key', 'alt+1');
   await until(async () => (await state()).workspace === 1, '人のワークスペース');
+});
+
+await step('パネルの長い説明を X11 の Page Down / Page Up で往復する', async () => {
+  const { result } = await cmd({ t: 'propose', intent: 'コンパクト表示に変更。'.repeat(180), steps: [{ app: 'settings', target: 'compact', action: 'click' }] });
+  assert.ok((result as { ok: boolean }).ok);
+  x('key', 'F6', 'Next');
+  await until(async () => (await state()).panelScroll > 0, 'パネルの次のページ');
+  x('key', 'Prior');
+  await until(async () => (await state()).panelScroll === 0, 'パネルの先頭');
+  x('key', 'Escape');
 });
 
 await step('1 フレームの時間 (ホスト: shell.frame + 符号化 / 描画プロセス: 命令の解読 + GPU への提出と表示)', async () => {

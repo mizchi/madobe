@@ -1,0 +1,134 @@
+import assert from "node:assert/strict";
+import { chromium } from "playwright-core";
+import { observeLinuxLaunch, readLaunchTime } from "./launch-time.mjs";
+
+const url = new URL(process.argv[2] || "http://127.0.0.1:4173/desktop/");
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM,
+  args: url.searchParams.get("backend") === "odin-gpu" ? ["--enable-unsafe-webgpu", "--use-angle=swiftshader"] : [],
+});
+try {
+  const context = await browser.newContext({ viewport: { width: 1600, height: 920 } });
+  const page = await context.newPage();
+  page.setDefaultTimeout(15000);
+  const errors = [];
+  const archives = [];
+  const guestRequests = [];
+  page.on("pageerror", error => errors.push(String(error)));
+  context.on("request", req => {
+    const path = new URL(req.url()).pathname;
+    if (path.startsWith("/desktop/linux/")) guestRequests.push(req);
+    const name = path.split("/").at(-1);
+    if (/^(?:unkernel\.wasm|guest-kernel\.wasm\.gz|(?:guest|foot)\.(?:cpio|tar)\.gz)$/.test(name)) archives.push(name);
+  });
+  await observeLinuxLaunch(page);
+  await page.goto(url.href);
+  const launch = page.locator('[data-launch="linux"]');
+  await launch.waitFor();
+  assert.equal(archives.length, 0, "Linux must be loaded on demand");
+  const iframe = page.locator("iframe.linux-surface");
+  const linux = page.frameLocator("iframe.linux-surface");
+  const waitShell = async () => {
+    await linux.locator("#status[data-shell], #status[data-error]").waitFor();
+    assert.equal(await linux.locator("#status").getAttribute("data-error"), null, await linux.locator("#log").textContent());
+  };
+  async function typeCommand(cmd) {
+    // The command goes through the real Wayland terminal's keyboard and PTY.
+    await linux.locator("#desktop").click();
+    // Wayland consumes physical key codes. Playwright type() alone omits Shift for US punctuation.
+    const shifted = { '"': 'Quote', '>': 'Period', '$': 'Digit4', '%': 'Digit5', '(': 'Digit9',
+      ')': 'Digit0', ':': 'Semicolon', '&': 'Digit7', '!': 'Digit1', '|': 'Backslash' };
+    for (const char of cmd) {
+      if (shifted[char]) await page.keyboard.press("Shift+" + shifted[char]);
+      else await page.keyboard.type(char);
+    }
+  }
+  async function command(cmd) {
+    await typeCommand(cmd);
+    await page.keyboard.press("Enter");
+  }
+  const guestTitle = () => linux.locator("title").textContent();
+  async function waitTitle(prefix) {
+    await page.waitForFunction(p => document.querySelector("iframe")?.contentDocument?.title.startsWith(p), prefix);
+    return guestTitle();
+  }
+  const notes = page.locator('#a11y-notes-input');
+  async function typeNote(s) {
+    const box = await notes.boundingBox();
+    assert.ok(box);
+    await page.mouse.click(box.x + 6, box.y + box.height / 2);
+    await page.keyboard.type(s);
+  }
+  await launch.click();
+  await iframe.waitFor();
+  await waitShell();
+  assert.deepEqual([...new Set(archives)].sort(), ["foot.cpio.gz", "guest-kernel.wasm.gz"]);
+  const frame = page.frames().find(f => f.parentFrame() && f.url().includes("app=foot"));
+  assert.ok(frame);
+  const kernelWorkers = page.workers();
+  assert.ok(kernelWorkers.length, "Expected guest Worker");
+  const readyMs = await frame.evaluate(() => performance.getEntriesByName("linux.shell")[0].duration);
+  const launchToShellMs = await readLaunchTime(page);
+  let linuxHttpBodyBytes = 0;
+  for (const request of guestRequests) {
+    const response = await request.response();
+    assert.equal(response?.status(), 200, request.url());
+    const length = await response.headerValue("content-length");
+    assert.ok(length, request.url());
+    linuxHttpBodyBytes += Number(length);
+  }
+  const grid = 'printf "\\033]2;%s:%s\\007" "$(uname -s)" "$(stty size)"';
+  await context.setOffline(true);
+  await command("echo alive > /tmp/probe; " + grid);
+  const first = await waitTitle("Linux:");
+  assert.match(first, /^Linux:\d+ \d+$/);
+  await typeCommand('printf "\\033]2;typed-%s\\007" ');
+  await page.keyboard.press("Control+Shift+KeyU");
+  await page.keyboard.type("e9");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  assert.equal(await waitTitle("typed-"), "typed-é");
+
+  await typeNote("notes-only");
+  assert.equal(await page.evaluate(() => window.shell.tree("notes").get("input").value), "notes-only");
+  await page.setViewportSize({ width: 1800, height: 1040 });
+  await page.waitForFunction(() => !window.lastFrame.animating);
+  await command('printf "\\033]2;resized:%s:%s\\007" "$(cat /tmp/probe)" "$(stty size)"');
+  const resized = await waitTitle("resized:alive:");
+  assert.notEqual(resized.split(":").at(-1), first.split(":")[1], "PTY grid must follow the tile size");
+  assert.equal(await page.evaluate(() => window.shell.tree("notes").get("input").value), "notes-only");
+
+  await page.keyboard.press("Alt+Digit2");
+  await iframe.waitFor({ state: "hidden" });
+  await page.locator("#ws1").click();
+  await iframe.waitFor({ state: "visible" });
+  assert.equal(await guestTitle(), resized);
+  await page.locator('[data-close-win="linux"]').click();
+  await iframe.waitFor({ state: "detached" });
+  assert.equal(page.frames().includes(frame), false);
+  assert.ok(kernelWorkers.every(w => !page.workers().includes(w)), "Guest Workers survived close");
+
+  await context.setOffline(false);
+  await launch.click();
+  await waitShell();
+  await command('test ! -e /tmp/probe && ip link show lo | grep -qi up && printf "\\033]2;fresh\\007"');
+  await waitTitle("fresh");
+  await command("exit");
+  await linux.locator("#restart").waitFor({ state: "visible" });
+  assert.equal(await linux.locator("#status").textContent(), "終了しました。");
+  await page.locator('[data-close-win="linux"]').click();
+  await iframe.waitFor({ state: "detached" });
+  const loading = context.waitForEvent("request", { predicate: req => req.url().endsWith("/foot.cpio.gz") });
+  await launch.click();
+  await loading;
+  await page.locator('[data-close-win="linux"]').click();
+  await iframe.waitFor({ state: "detached" });
+  await launch.click();
+  await waitShell();
+  assert.deepEqual(errors, []);
+  console.log(JSON.stringify({ backend: url.searchParams.get("backend") || "canvas", shellReadyMs: Math.round(readyMs), launchToShellMs,
+    linuxHttpBodyBytes, initialGrid: first, resizedGrid: resized, offlineShell: true, notesFocus: true,
+    guestReleased: true, freshBoot: true, shellExited: true, reopenAfterCancel: true }));
+} finally {
+  await browser.close();
+}

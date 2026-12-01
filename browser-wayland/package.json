@@ -1,0 +1,20 @@
+{
+  "name": "odin-browser-wayland-demo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prepare:guest": "python3 prepare.py",
+    "start": "python3 serve.py",
+    "smoke": "node smoke.mjs",
+    "bench": "node bench.mjs",
+    "smoke:desktop": "node desktop-smoke.mjs",
+    "build:desktop": "pnpm --dir ../proto-canvas build"
+  },
+  "dependencies": {
+    "unkernel": "0.3.0-261130-3ef745b",
+    "wland": "0.1.0-261125-0023837"
+  },
+  "devDependencies": {
+    "playwright-core": "1.57.0"
+  }
+}
