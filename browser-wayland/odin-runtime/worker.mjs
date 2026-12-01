@@ -12,7 +12,7 @@ self.onmessage = ({ data }) => {
 function failed(error) {
   postMessage({ type: "error", message: error?.stack || String(error) });
 }
-async function boot({ kernel, archive, cmdline, memoryMiB, jit, disks }) {
+async function boot({ kernel, archive, cmdline, memoryMiB, jit, disks, restore }) {
   const pages = memoryMiB * 16;
   const memory = new WebAssembly.Memory({ initial: pages, maximum: pages });
   const bytes = new Uint8Array(memory.buffer);
@@ -22,6 +22,57 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, disks }) {
   const packets = [],
     streams = new Map(),
     connecting = new Map();
+  let snapshotRequest, snapshotMemory, fingerprint, socketConfig;
+  let resumeSnapshot;
+  let clockOffset = 0,
+    consoleSize = 0,
+    inputBytes = 0,
+    inputOffset = 0;
+  const input = [];
+  const consoleDecoders = [new TextDecoder(), new TextDecoder()];
+  const monotonic = () => performance.now() + clockOffset;
+  function raise(mask) {
+    view.setUint32(irq, view.getUint32(irq, true) | mask, true);
+    wake?.();
+  }
+  function consoleInput(data) {
+    if (data.length) {
+      input.push(data);
+      inputBytes += data.length;
+      raise(1 << 1);
+    }
+  }
+  function readConsole(ptr, size) {
+    let used = 0;
+    while (used < size && input.length) {
+      const part = input[0];
+      const count = Math.min(size - used, part.length - inputOffset);
+      bytes.set(part.subarray(inputOffset, inputOffset + count), ptr + used);
+      used += count;
+      inputOffset += count;
+      inputBytes -= count;
+      if (inputOffset === part.length) {
+        input.shift();
+        inputOffset = 0;
+      }
+    }
+    return used;
+  }
+  function savedInput() {
+    const data = new Uint8Array(inputBytes);
+    let offset = 0;
+    for (let i = 0; i < input.length; i++) {
+      const part = i === 0 ? input[i].subarray(inputOffset) : input[i];
+      data.set(part, offset);
+      offset += part.length;
+    }
+    return data;
+  }
+  const stringAt = (ptr, limit) => {
+    const s = bytes.subarray(Number(ptr), Number(ptr) + limit);
+    const end = s.indexOf(0);
+    return new TextDecoder().decode(end < 0 ? s : s.subarray(0, end));
+  };
   function flush(id) {
     const stream = streams.get(id);
     if (!stream?.write) return;
@@ -79,24 +130,26 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, disks }) {
       streams.delete(id);
     } else if (event === 6) queueMicrotask(() => flush(id));
   }
+  if (restore && (restore.disks ?? []).length !== disks.length)
+    throw new Error("Snapshot disk configuration has changed");
   const disk = disks?.length
     ? await (
         await import("./disk.mjs")
-      ).openDisk(disks[0], bytes, (req, status) => hostCore.block_complete(req, status))
+      ).openDisk(disks[0], bytes, (req, status) => hostCore.block_complete(req, status), restore?.disks?.[0])
     : null;
   const absent = () => {
     throw new Error("No Linux block device mounted");
   };
   const hostImports = {
+    snapshot_host: { copy_pages: (start, n) => snapshotMemory.set(bytes.subarray(start, start + n), start) },
     block_store: {
       ...(disk?.imports ?? { disk_begin: absent, disk_piece: absent, disk_submit: absent }),
-      raise_disk_irq() {
-        view.setUint32(irq, view.getUint32(irq, true) | (1 << 3), true);
-        wake?.();
-      },
+      raise_disk_irq: () => raise(1 << 3),
     },
     jit_engine: engine.imports,
     guest: {
+      console_available: () => inputBytes,
+      read_console: readConsole,
       get_u8: (p) => view.getUint8(p),
       get_u32: (p) => view.getUint32(p, true),
       put_u8: (p, value) => view.setUint8(p, value),
@@ -104,7 +157,11 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, disks }) {
       copy_to_guest: (p, src, n) => bytes.set(hostBytes.subarray(src, src + n), p),
       copy_boot_asset: (p, offset, n) => bytes.set(archive.subarray(offset, offset + n), p),
       write_console: (fd, p, n) =>
-        postMessage({ type: "console", fd, text: new TextDecoder().decode(bytes.subarray(p, p + n)) }),
+        postMessage({
+          type: "console",
+          fd,
+          text: consoleDecoders[fd - 1].decode(bytes.subarray(p, p + n), { stream: true }),
+        }),
     },
     transport: {
       queue_packet(header, offset, n) {
@@ -112,8 +169,7 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, disks }) {
         packet.set(hostBytes.subarray(header, header + 44));
         if (n) packet.set(outbound.subarray(offset, offset + n), 44);
         packets.push(packet);
-        view.setUint32(irq, view.getUint32(irq, true) | (1 << 6), true);
-        wake?.();
+        raise(1 << 6);
       },
       stream_event: streamEvent,
     },
@@ -137,6 +193,25 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, disks }) {
       const id = wasi.vsock_connect(data.port);
       if (id) connecting.set(id, data.request);
       else postMessage({ type: "refused", request: data.request });
+    } else if (data.type === "input") {
+      consoleInput(data.bytes);
+    } else if (data.type === "console-size") {
+      consoleSize = ((data.rows << 16) | data.cols) >>> 0;
+      raise(1 << 1);
+    } else if (data.type === "snapshot-continue") {
+      resumeSnapshot?.(0);
+      resumeSnapshot = undefined;
+    } else if (data.type === "snapshot") {
+      if (snapshotRequest || resumeSnapshot) {
+        postMessage({
+          type: "request-error",
+          request: data.request,
+          message: "A snapshot is already in progress",
+        });
+      } else {
+        snapshotRequest = data;
+        raise((1 << 8) | (data.dropCaches ? 1 << 11 : 0));
+      }
     } else if (data.type === "jit-stats") {
       postMessage({ type: "jit-stats", request: data.request, stats: engine.stats() });
     } else if (data.type === "listen") {
@@ -144,7 +219,7 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, disks }) {
         failed(new Error("Invalid or duplicate vsock listener " + data.port));
     }
   };
-  const ns = () => BigInt(Math.round(performance.now() * 1e6));
+  const ns = () => BigInt(Math.round(monotonic() * 1e6));
   const realtime = () => BigInt(Date.now()) * 1000000n;
   // A posted task yields to input without nesting a zero-delay browser timer.
   const channel = new MessageChannel();
@@ -213,6 +288,45 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, disks }) {
   const onTrap = (error) => {
     if (error !== dropped) failed(error);
   };
+  function snapshotPoint(result, blocker, bitmap, bits) {
+    const pending = snapshotRequest;
+    if (!pending) return -16;
+    snapshotRequest = undefined;
+    try {
+      if (result) throw new Error("Guest could not park all tasks: " + result + " " + stringAt(blocker, 64));
+      if (wasi.block_busy()) throw new Error("A guest disk request is still in flight");
+      if (packets.length || [...streams.values()].some((stream) => stream.write))
+        throw new Error("A VSOCK transfer is still in flight");
+      snapshotMemory = new Uint8Array(bytes.length);
+      const freeBytes = Number(wasi.snapshot_copy(bytes.length, BigInt(bitmap), BigInt(bits)));
+      if (freeBytes < 0) throw new Error("Invalid free page bitmap");
+      const snapshot = {
+        version: 1,
+        fingerprint,
+        cpus: 1,
+        memory64: false,
+        memory: snapshotMemory,
+        freeBytes,
+        monotonicMs: monotonic(),
+        consoleSize,
+        input: savedInput(),
+        disks: disk ? [disk.snapshotState()] : [],
+        devices: { vsock: socketConfig ?? null },
+      };
+      postMessage({ type: "snapshot", request: pending.request, snapshot }, [snapshotMemory.buffer]);
+      if (pending.hold)
+        return new Promise((resolve) => {
+          resumeSnapshot = resolve;
+        });
+      if (pending.stop) return new Promise(() => {});
+      return 0;
+    } catch (error) {
+      postMessage({ type: "request-error", request: pending.request, message: String(error) });
+      return result ? 0 : -16;
+    } finally {
+      snapshotMemory = undefined;
+    }
+  }
   const hostAbi = {
     wasm_switch_to: new WebAssembly.Suspending((prev, next, fresh, dead) => {
       const parked = dead
@@ -229,7 +343,7 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, disks }) {
       }
       return parked;
     }),
-    wasm_snapshot_point: () => 0,
+    wasm_snapshot_point: new WebAssembly.Suspending(snapshotPoint),
     wasm_dump_stacktrace(p, capacity) {
       const trace = new TextEncoder().encode(new Error().stack || "");
       const len = Math.min(trace.length, Number(capacity) - 1);
@@ -238,10 +352,13 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, disks }) {
         bytes[Number(p) + len] = 0;
       }
     },
-    wasm_driver_console_size: () => 0,
+    wasm_driver_console_size: () => consoleSize,
     wasm_driver_vsock_init(cid, maxPacket) {
       const result = wasi.vsock_init(cid, maxPacket);
-      if (!result) postMessage({ type: "vsock", cid, maxPacket });
+      if (!result) {
+        socketConfig = { guestCid: cid, rxMax: maxPacket };
+        postMessage({ type: "vsock", cid, maxPacket });
+      }
       return result;
     },
     wasm_driver_vsock_send: (header, ptr, n) => wasi.vsock_receive(Number(header), Number(ptr), n),
@@ -289,7 +406,33 @@ async function boot({ kernel, archive, cmdline, memoryMiB, jit, disks }) {
   irq = Number(linux.wasm_host_irqs.value);
   if (Number(linux._end.value) + 32 * 1048576 + archive.length > bytes.length)
     throw new Error("Guest image exceeds its memory budget");
+  fingerprint = stringAt(linux.linux_banner.value, 512).trim();
+  if (restore) {
+    if (
+      restore.version !== 1 ||
+      restore.fingerprint !== fingerprint ||
+      restore.memory64 ||
+      (restore.cpus ?? 1) !== 1
+    )
+      throw new Error("Snapshot belongs to a different kernel build or CPU configuration");
+    const devices = restore.devices ?? {};
+    if (
+      !Object.hasOwn(devices, "vsock") ||
+      Object.keys(devices).some((key) => key !== "vsock") ||
+      devices.vsock?.mounts
+    )
+      throw new Error("Snapshot requires unsupported devices or host filesystem mounts");
+    if (!Number.isFinite(restore.monotonicMs) || !(restore.input instanceof Uint8Array))
+      throw new Error("Invalid snapshot clock or console input");
+    bytes.set(restore.memory);
+    view.setUint32(irq, 0, true);
+    clockOffset = restore.monotonicMs - performance.now();
+    consoleSize = restore.consoleSize >>> 0;
+    if (devices.vsock && hostAbi.wasm_driver_vsock_init(devices.vsock.guestCid, devices.vsock.rxMax))
+      throw new Error("Invalid VSOCK device in snapshot");
+    consoleInput(restore.input);
+  }
   const fork = WebAssembly.promising(linux.ret_from_fork);
   postMessage({ type: "start" });
-  await WebAssembly.promising(linux._start)().catch(onTrap);
+  await WebAssembly.promising(restore ? linux.kw_resume : linux._start)().catch(onTrap);
 }

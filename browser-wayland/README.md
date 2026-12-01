@@ -64,6 +64,8 @@ Odin のホスト JIT はゲストの同じ 2 MiB の SHA-256 計算で、イン
 
 Odin ホストでは Linux の `sched_yield` を Worker のメッセージキューに返し、4 ms 未満の時計待ちには `Atomics.waitAsync` が使えるときに使う。旧版のタイマーと 10 組交互に測ると、クリックからシェルまでの中央値は初回 1,044 → 976 ms、再起動 802 → 710 ms で、ともに 9 組で短縮した。2,000 行の描画は初回 274 → 299 ms、再起動 314 → 285 ms だった。[各回の起動・入力・描画](./benchmarks/2026-12-02-odin-worker.json)
 
+公開 Pages の同一リビジョン（`8e1f189`、Worker の待ち時間を変更する前）でも 6 組を採取した。クリックからシェルまでの中央値は初回が上流 2,794 ms、Odin 2,417 ms、開き直しが 1,232 ms、1,447 ms。最初の Enter から応答までは初回が 33 ms、223 ms、2,000 行の描画は 265 ms、796 ms。いずれも実際の Wayland 端末での値。[公開ページの全試行](./benchmarks/2026-12-02-pages-runtimes.json)
+
 ### ゲスト内の TCP サービスに接続する
 
 `await vm.connect(port)` はゲストの `127.0.0.1` に接続し、ブラウザに読み書き用ストリームを返す。ホストとゲストの両方を Odin にしても、Wayland と同じ VM の VSOCK を経由して通信できる。書き込み側を閉じた後もサーバーの応答を最後まで読める。CI はゲスト上の BusyBox `nc` を使い、1 MiB を超えるバイナリの往復、送信前の挨拶と EOF 後の応答、未使用ポートの接続拒否をホスト・ゲストの 4 組で照合する。[TCP 中継の Odin 実装](./odin-guest/tcp.odin) · [相互運用テスト](./runtime-smoke.mjs)
@@ -75,6 +77,12 @@ Odin ホストでは Linux の `sched_yield` を Worker のメッセージキュ
 Odin のブロックデバイスは Linux の読み書き、flush、discard、write-zeroes と完了割り込みを扱う。ブラウザでは両ホストが同じ IndexedDB の 4 KiB ブロックとメタデータ形式を使う。空の ext4 は上流のテンプレートから作り、論理容量は 4 GiB、取得量は 17,542 B。変更したブロックをトランザクションで保存し、同じディスクはブラウザの Web Lock で 1 台の VM が開く。名前を指定したときにだけディスクを取得する。[Odin の転送処理](./odin-runtime/block.odin) · [ストレージ実装](./odin-runtime/disk.mjs)
 
 E2E は Odin → unkernel → Odin と毎回 VM を作り直す。311,297 B のファイルの SHA-256、権限 0640、日本語の追記、二重オープンを確認する。2 回目は `sync` の直後にマウントした状態で VM を停止し、3 回目で再マウントして読む。[相互運用テスト](./disk-smoke.mjs)
+
+## 稼働中の VM を別のホストで再開する
+
+Odin の `vm.snapshot({stop:true})` は Linux の全タスクが停止した時点で使用中のページ、時計、コンソール、VSOCK の設定、ディスク世代を保存する。`createKernel({kernel,restore:snapshot,...})` で同じカーネルの `kw_resume` から再開できる。対象は wasm32、1 CPU、VSOCK、任意の名前付き ext4 1 台。上流ホストで相互復元する際は `shm:false, net:false` と同じディスクを指定する。データを保存してから VM を止める場合は `snapshot({commit:save})` を使う。保存が失敗したときは元の VM が続行する。[メモリコピー](./odin-runtime/snapshot.odin) · [ホスト API](./odin-runtime/runtime.mjs)
+
+試験では Odin → unkernel → Odin の順に移し、Linux の boot ID、パイプで待機していたプロセスの PID と開始時刻、`/tmp` の日本語ファイル、マウント中の ext4 を照合した。各復元後に同じプロセスに別の入力を渡して応答を確認する。ブラウザ側のストリームは復元後に接続し直す。保存後に書き変わったディスクや別ビルドのカーネルを渡すと復元を拒否する。[相互復元テスト](./snapshot-smoke.mjs)
 
 ## kido.sh で何が動いているか
 

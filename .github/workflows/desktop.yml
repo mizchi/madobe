@@ -60,6 +60,7 @@ jobs:
           node smoke.mjs 'http://127.0.0.1:4182/site/linux/?runtime=odin'
           node runtime-smoke.mjs 'http://127.0.0.1:4182/site/linux/'
           node disk-smoke.mjs 'http://127.0.0.1:4182/site/linux/'
+          node snapshot-smoke.mjs 'http://127.0.0.1:4182/site/linux/'
           pnpm --dir ../proto-canvas e2e
       - name: Package the tested site
         run: |

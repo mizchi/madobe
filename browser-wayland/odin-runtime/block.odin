@@ -112,3 +112,9 @@ block_reap :: proc "c" () -> u64 {
 	}
 	return 0
 }
+
+@(export)
+block_busy :: proc "c" () -> bool {
+	for entry in requests { if entry.addr != 0 do return true }
+	return false
+}

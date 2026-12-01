@@ -63,7 +63,7 @@ async function sparseImage(template) {
   return { size, seed };
 }
 
-export async function openDisk(spec, memory, complete) {
+export async function openDisk(spec, memory, complete, expected) {
   if (spec.kind !== "data" || spec.backend !== "idb" || !spec.name || spec.mode === "snapshot")
     throw new Error("The Odin host needs a named IndexedDB data disk");
   const { size, seed } = await sparseImage(spec.template);
@@ -72,27 +72,43 @@ export async function openDisk(spec, memory, complete) {
   const identity = id + " size=" + size + " bs=" + BLOCK;
   const open = indexedDB.open("kwdisk:" + id, 1);
   open.onupgradeneeded = () => {
+    if (expected) {
+      open.transaction.abort();
+      return;
+    }
     open.result.createObjectStore("blocks");
     open.result.createObjectStore("meta");
   };
   const db = await request(open);
   db.onversionchange = () => db.close();
   let generation;
+  let uid;
   try {
     generation = await transaction(db, true, async (blocks, meta) => {
-      const [saved, initialized, reset, gen] = await Promise.all(
-        ["identity", "initialized", "reset", "gen"].map((key) => request(meta.get(key))),
+      const [saved, initialized, reset, gen, savedUid] = await Promise.all(
+        ["identity", "initialized", "reset", "gen", "uid"].map((key) => request(meta.get(key))),
       );
       if (reset || (saved !== undefined && saved !== identity))
         throw new Error("Stored data disk has another format or a pending reset");
+      if (
+        expected &&
+        (!initialized ||
+          expected.identity !== "store kwdisk:" + id + " " + identity + " uid=" + savedUid ||
+          expected.gen !== (gen ?? 0) ||
+          expected.stamp)
+      )
+        throw new Error("Snapshot disk identity or generation has changed");
       if (initialized) {
         if (saved !== identity) throw new Error("Missing data disk identity");
+        uid = savedUid ?? crypto.randomUUID();
+        if (!savedUid) meta.put(uid, "uid");
         return gen ?? 0;
       }
       if (await request(blocks.count())) throw new Error("Uninitialized data disk contains blocks");
       for (const [key, bytes] of seed) blocks.put(bytes, key);
       meta.put(identity, "identity");
-      meta.put(crypto.randomUUID(), "uid");
+      uid = crypto.randomUUID();
+      meta.put(uid, "uid");
       meta.put(true, "initialized");
       meta.put(0, "gen");
       return 0;
@@ -102,6 +118,7 @@ export async function openDisk(spec, memory, complete) {
     throw error;
   }
 
+  let issuedGeneration = generation;
   const pending = new Map();
   function pageBuffer(stored) {
     if (!stored || stored.byteLength === 0) return new Uint8Array(BLOCK);
@@ -111,13 +128,14 @@ export async function openDisk(spec, memory, complete) {
   }
   async function transfer(op) {
     const writing = op.kind !== READ && op.kind !== FLUSH;
+    const ticket = writing ? ++issuedGeneration : generation;
     await transaction(db, writing, async (blocks, meta) => {
       if (op.kind === FLUSH) {
         // Earlier strict write transactions on this store finish before this read.
         await request(meta.get("gen"));
         return;
       }
-      if (writing) meta.put(++generation, "gen");
+      if (writing) meta.put(ticket, "gen");
       if (op.kind !== READ && op.kind !== WRITE) {
         // Discards can span the whole logical image. Delete complete blocks
         // with one range, then zero the partial blocks at either end.
@@ -152,10 +170,15 @@ export async function openDisk(spec, memory, complete) {
         }),
       );
     });
+    if (writing) generation = Math.max(generation, ticket);
   }
   return {
     size,
     close: () => db.close(),
+    snapshotState() {
+      const name = "kwdisk:" + id;
+      return { name, identity: "store " + name + " " + identity + " uid=" + uid, gen: generation };
+    },
     imports: {
       disk_begin(req, kind, offset, length) {
         pending.set(req, { kind, offset: Number(offset), length: Number(length), blocks: new Map() });

@@ -10,6 +10,19 @@ export async function loadKernelModule(url, { signal } = {}) {
   );
 }
 
+// A callback may never settle. Remove the abort listener when either side wins.
+async function withAbort(callback, signal) {
+  signal.throwIfAborted();
+  const canceled = Promise.withResolvers();
+  const onAbort = () => canceled.reject(signal.reason);
+  signal.addEventListener("abort", onAbort, { once: true });
+  try {
+    return await Promise.race([callback(), canceled.promise]);
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+  }
+}
+
 export async function createKernel({
   kernel,
   initrd,
@@ -18,12 +31,18 @@ export async function createKernel({
   cpus = 1,
   jit = true,
   disks = [],
+  restore,
   signal,
   onProgress = () => {},
   onConsole,
 }) {
   if (typeof WebAssembly.Suspending !== "function")
     throw new Error("This browser needs WebAssembly JSPI to run Linux");
+  if (restore) {
+    if (!(restore.memory instanceof Uint8Array))
+      throw new TypeError("Snapshot needs a Uint8Array memory image");
+    memoryMiB = restore.memory.byteLength / 1048576;
+  }
   if (disks.length > 1) throw new RangeError("The Odin host supports one data disk");
   if (cpus !== 1) throw new RangeError("The Odin browser host supports one CPU");
   if (!Number.isInteger(memoryMiB) || memoryMiB < 1 || memoryMiB > 2047)
@@ -39,6 +58,7 @@ export async function createKernel({
   probed.promise.catch(() => {});
   let worker;
   let sequence = 0;
+  let capturing = false;
   const stop = (error = new Error("Linux VM stopped")) => {
     if (abort.signal.aborted) return;
     abort.abort(error);
@@ -55,15 +75,17 @@ export async function createKernel({
   try {
     const [module, archive] = await Promise.all([
       kernel instanceof WebAssembly.Module ? kernel : loadKernelModule(kernel, { signal: abort.signal }),
-      initrd instanceof Uint8Array
-        ? initrd.slice()
-        : fetch(initrd, { signal: abort.signal }).then(async (response) => {
-            if (!response.ok) throw new Error("Initramfs download failed: HTTP " + response.status);
-            return new Uint8Array(await response.arrayBuffer());
-          }),
+      restore
+        ? new Uint8Array()
+        : initrd instanceof Uint8Array
+          ? initrd.slice()
+          : fetch(initrd, { signal: abort.signal }).then(async (response) => {
+              if (!response.ok) throw new Error("Initramfs download failed: HTTP " + response.status);
+              return new Uint8Array(await response.arrayBuffer());
+            }),
     ]);
     abort.signal.throwIfAborted();
-    onProgress({ stage: "download", what: "initrd", done: true });
+    if (!restore) onProgress({ stage: "download", what: "initrd", done: true });
     worker = new Worker(new URL("worker.mjs", import.meta.url), {
       type: "module",
       name: "Madobe Odin Linux host",
@@ -98,6 +120,14 @@ export async function createKernel({
             ?.reject(Object.assign(new Error("Guest port is not listening"), { code: "ECONNREFUSED" }));
           requests.delete(data.request);
           break;
+        case "snapshot":
+          requests.get(data.request)?.resolve(data.snapshot);
+          requests.delete(data.request);
+          break;
+        case "request-error":
+          requests.get(data.request)?.reject(new Error(data.message));
+          requests.delete(data.request);
+          break;
         case "jit-stats":
           requests.get(data.request)?.resolve(data.stats);
           requests.delete(data.request);
@@ -113,9 +143,12 @@ export async function createKernel({
           break;
       }
     };
-    worker.postMessage({ type: "boot", kernel: module, archive, cmdline, memoryMiB, jit, disks }, [
-      archive.buffer,
-    ]);
+    const saved = restore ? { ...restore, memory: restore.memory.slice() } : undefined;
+    const transfers = saved ? [archive.buffer, saved.memory.buffer] : [archive.buffer];
+    worker.postMessage(
+      { type: "boot", kernel: module, archive, cmdline, memoryMiB, jit, disks, restore: saved },
+      transfers,
+    );
     await started.promise;
     const vsock = {
       async connect(port, signal) {
@@ -170,17 +203,81 @@ export async function createKernel({
         }
       }
     }
+    function ask(type, options = {}) {
+      abort.signal.throwIfAborted();
+      const request = ++sequence;
+      const pending = Promise.withResolvers();
+      requests.set(request, pending);
+      worker.postMessage({ type, request, ...options });
+      return pending.promise;
+    }
     return {
       memoryMiB,
       vsock,
       stop: () => stop(),
-      jitStats() {
+      jitStats: () => ask("jit-stats"),
+      async snapshot({
+        stop: halt = false,
+        commit,
+        hold,
+        commitTimeoutMs = 30000,
+        dropCaches = halt || !!commit,
+      } = {}) {
+        if (commit !== undefined && typeof commit !== "function")
+          throw new TypeError("Expected a snapshot commit function");
+        if (hold !== undefined && (typeof hold !== "function" || !commit))
+          throw new TypeError("A snapshot hold needs a commit function");
+        if (!Number.isSafeInteger(commitTimeoutMs) || commitTimeoutMs < 0)
+          throw new RangeError("Invalid snapshot commit timeout");
+        if (capturing) throw new Error("A snapshot is already in progress");
+        capturing = true;
+        try {
+          const state = await ask("snapshot", { stop: halt, hold: !!commit, dropCaches });
+          if (commit) {
+            const deadline = new AbortController();
+            const commitSignal = AbortSignal.any([abort.signal, deadline.signal]);
+            const timer = setTimeout(
+              () => deadline.abort(new Error("Snapshot commit timed out")),
+              commitTimeoutMs,
+            );
+            try {
+              await withAbort(() => commit(state, commitSignal), commitSignal);
+            } catch (error) {
+              if (!abort.signal.aborted) worker.postMessage({ type: "snapshot-continue" });
+              throw error;
+            } finally {
+              clearTimeout(timer);
+            }
+            if (hold) {
+              let decision;
+              try {
+                decision = await withAbort(() => hold(state, abort.signal), abort.signal);
+              } catch {
+                /* A committed snapshot can be resumed if the holder ends. */
+              }
+              if (decision === "continue" && !abort.signal.aborted) {
+                worker.postMessage({ type: "snapshot-continue" });
+                return state;
+              }
+            }
+            stop();
+          } else if (halt) stop();
+          return state;
+        } finally {
+          capturing = false;
+        }
+      },
+      sendInput(input) {
         abort.signal.throwIfAborted();
-        const request = ++sequence;
-        const pending = Promise.withResolvers();
-        requests.set(request, pending);
-        worker.postMessage({ type: "jit-stats", request });
-        return pending.promise;
+        const bytes = typeof input === "string" ? new TextEncoder().encode(input) : input;
+        if (!(bytes instanceof Uint8Array)) throw new TypeError("Expected console text or bytes");
+        worker.postMessage({ type: "input", bytes });
+      },
+      setConsoleSize(cols, rows) {
+        if (![cols, rows].every((n) => Number.isInteger(n) && n > 0 && n <= 65535))
+          throw new RangeError("Invalid console size");
+        abort.signal.throwIfAborted();
+        worker.postMessage({ type: "console-size", cols, rows });
       },
       connect: (port, opts) => connectGuest(agent, port, opts),
       exec: (file, args, opts) => execProcess(agent, file, args, opts),

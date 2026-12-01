@@ -10,6 +10,8 @@ foreign guest {
 	put_u32 :: proc "c" (addr, value: u32) ---
 	copy_to_guest :: proc "c" (dest, source, size: u32) ---
 	copy_boot_asset :: proc "c" (dest, offset, size: u32) ---
+	console_available :: proc "c" () -> u32 ---
+	read_console :: proc "c" (dest, size: u32) -> u32 ---
 	write_console :: proc "c" (fd, ptr, size: u32) ---
 }
 
@@ -115,8 +117,15 @@ fd_filestat_get :: proc "c" (fd, buf: u32) -> u32 {
 @(export)
 fd_read :: proc "c" (fd, vec, count, result: u32) -> u32 {
 	if fd == 0 {
-		put_u32(result, 0)
-		return 6 // AGAIN: this VM has an output console and uses a PTY for input.
+		total: u32
+		for i in 0..<count {
+			size := get_u32(vec+i*8+4)
+			n := read_console(get_u32(vec+i*8), size)
+			total += n
+			if n < size do break
+		}
+		put_u32(result, total)
+		return 6 if total == 0 && count != 0 else 0 // EAGAIN on an empty console
 	}
 	if fd < 4 || fd-4 >= len(files) || !files[fd-4].opened do return BADF
 	f := &files[fd-4]
@@ -166,7 +175,7 @@ poll_events :: proc "c" (input, output, count, nready: u32, start_mono, start_re
 		sub := input + i*48
 		kind := get_u8(sub+8)
 		fd_or_clock := get_u32(sub+16)
-		error: u32
+		error, available: u32
 		switch kind {
 		case 0:
 			now := real if fd_or_clock == 0 else mono
@@ -179,8 +188,14 @@ poll_events :: proc "c" (input, output, count, nready: u32, start_mono, start_re
 				continue
 			}
 		case 1:
-			if fd_or_clock == 0 do continue
-			error = BADF
+			if fd_or_clock == 0 {
+				available = console_available()
+				if available == 0 do continue
+			} else if fd_or_clock >= 4 && fd_or_clock-4 < len(files) && files[fd_or_clock-4].opened {
+				available = initrd_size-files[fd_or_clock-4].offset
+			} else {
+				error = BADF
+			}
 		case 2:
 			if fd_or_clock != 1 && fd_or_clock != 2 do error = BADF
 		case:
@@ -190,6 +205,7 @@ poll_events :: proc "c" (input, output, count, nready: u32, start_mono, start_re
 		for j in 0..<8 { put_u32(event+u32(j)*4, 0) }
 		write_u64(event, read_u64(sub))
 		put_u32(event+8, error | (kind << 16))
+		put_u32(event+16, available)
 		events += 1
 	}
 	put_u32(nready, events)
