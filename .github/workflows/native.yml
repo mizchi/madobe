@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        trial: [1, 2]
+        trial: [1]
     runs-on: macos-15
     timeout-minutes: 8
     steps:

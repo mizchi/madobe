@@ -534,6 +534,7 @@ if (process.argv.includes('--macos-keyboard')) {
         input('select', japanese);
         assert.equal(input('current'), japanese);
         const keys = (...codes: string[]) => input('keys', pid, ...codes);
+        if (backend === 'system') console.log('Geometry before composition:', input('geometry', pid));
         if (backend === 'system') {
           keys('104'); // JIS Kana selects Hiragana for the active Cocoa input context.
           await new Promise(r => setTimeout(r, 900));
@@ -545,6 +546,13 @@ if (process.argv.includes('--macos-keyboard')) {
         if (backend === 'azookey' || !(await win.state()).texts.includes('日本語')) keys('49'); // Space
         await waitForState(win, s => s.texts.includes('日本語'), '「日本語」へ変換');
         assert.equal(await fieldValue(win, 'notes'), '');
+        if (backend === 'system') {
+          keys('49'); // Explicitly open the native candidate list, including after live conversion.
+          await new Promise(r => setTimeout(r, 650));
+          console.log('Geometry with candidates:', input('geometry', pid));
+          const st = await win.cmd({t: 'state'});
+          console.log('Host caret:', JSON.stringify(st.selection), 'size:', JSON.stringify(st.size));
+        }
         keys('36'); // Return
         if (backend === 'system') {
           // When manual conversion opened a candidate panel, Return may first close it.

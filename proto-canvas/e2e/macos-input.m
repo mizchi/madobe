@@ -31,6 +31,26 @@ static int manageSource(const char *operation, NSString *identifier) {
     return result == noErr ? 0 : 1;
 }
 
+// Only record window bounds for the foreground test renderer and Apple input services.
+static int geometry(pid_t target) {
+    if (NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier != target) return 1;
+    NSArray *windows = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
+    NSMutableArray *rows = [NSMutableArray array];
+    for (NSDictionary *w in windows) {
+        NSNumber *owner = w[(__bridge NSString *)kCGWindowOwnerPID];
+        NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:owner.intValue];
+        NSString *bundle = app.bundleIdentifier ?: @"";
+        if (owner.intValue != target && ![bundle hasPrefix:@"com.apple.inputmethod"] && ![bundle hasPrefix:@"com.apple.TextInput"] && ![bundle hasPrefix:@"com.apple.IMK"]) continue;
+        [rows addObject:@{@"owner":owner.intValue==target ? @"renderer" : bundle,
+                          @"layer":w[(__bridge NSString *)kCGWindowLayer],
+                          @"id":w[(__bridge NSString *)kCGWindowNumber],
+                          @"bounds":w[(__bridge NSString *)kCGWindowBounds]}];
+    }
+    NSData *data = [NSJSONSerialization dataWithJSONObject:rows options:0 error:NULL];
+    puts([[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding].UTF8String);
+    return 0;
+}
+
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
         if (argc == 2 && !strcmp(argv[1], "current")) {
@@ -40,6 +60,7 @@ int main(int argc, const char *argv[]) {
             CFRelease(source);
             return 0;
         }
+        if (argc == 3 && !strcmp(argv[1], "geometry")) return geometry(atoi(argv[2]));
         if (argc == 3) return manageSource(argv[1], @(argv[2]));
         if (argc < 4 || !CGPreflightPostEventAccess()) {
             fprintf(stderr, "The macOS window test needs permission to post input events\n");
