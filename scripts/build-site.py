@@ -35,7 +35,7 @@ if __name__ == "__main__":
     linux.mkdir()
     for name in ("demo.js", "kernel-asset.js", "guest-kernel.wasm.gz", "foot.cpio.gz", "guest.cpio.gz"):
         copy(guest / name, linux / name)
-    for name in ("host.wasm", "runtime.mjs", "worker.mjs", "streams.mjs", "process.mjs"):
+    for name in ("host.wasm", "runtime.mjs", "worker.mjs", "streams.mjs", "process.mjs", "jit.mjs"):
         copy(guest / "odin-runtime" / name, linux / "odin-runtime" / name)
     modules = guest / "node_modules"
     for name, patterns in (("unkernel", ("web.mjs", "_chunks/*.mjs")), ("wland", ("*.mjs", "wland.wasm"))):

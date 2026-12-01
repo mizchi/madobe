@@ -9,61 +9,123 @@ try {
     const page = await browser.newPage();
     const errors = [];
     const imports = new Set();
-    page.on("pageerror", error => errors.push(error.message));
-    page.on("request", request => imports.add(new URL(request.url()).pathname));
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("request", (request) => imports.add(new URL(request.url()).pathname));
     await page.goto(new URL("../", guest).href);
     await page.waitForFunction(() => crossOriginIsolated);
-    const actual = await page.evaluate(async ({ base, runtime }) => {
-      const url = path => new URL(path, base).href;
-      const path = runtime === "odin" ? "odin-runtime/runtime.mjs" : "node_modules/unkernel/dist/web.mjs";
-      const { createKernel } = await import(url(path));
-      const vm = await createKernel({
-        kernel:url("guest-kernel.wasm.gz"), initrd:url("guest.cpio.gz"),
-        cmdline:"console=hvc0 rdinit=/opt/wayland/vm-init", worker:true, cpus:1, memoryMiB:96, memoryFallbackMiB:[],
-      });
-      async function run() {
-        const [identity, process] = await Promise.all([
-          vm.exec("uname", ["-smr"]),
-          vm.exec("sh", ["-c",'printf "%s@%s" "$MADOBE" "$PWD"; printf err >&2; exit 23'], {env:{MADOBE:"日本語"},cwd:"/tmp"}),
-        ]);
-        // Send more than a receive window in both directions. Include all 256 byte values.
-        const input = Uint8Array.from({ length: 1024 * 1024 + 37 }, (_, n) => (n * 79 + 23) & 255);
-        const binary = await vm.exec("cat", [], {input,encoding:"buffer"});
-        const same = binary.stdout.length === input.length && binary.stdout.every((b,i) => b === input[i]);
-        const terminal = await vm.spawn("sh", ["-c",'read line; stty size; printf "tty-%s" "$line"'], {cols:46,rows:13});
-        const output = new Response(terminal.output).text();
-        await terminal.resize(77,31);
-        await terminal.write("madobe\n");
-        const [tty,ended] = await Promise.all([output,terminal.ended]);
-        const child = await vm.spawn("sleep", ["60"], {pty:false});
-        const drained = Promise.all([new Response(child.stdout).text(),new Response(child.stderr).text()]);
-        await child.kill("SIGTERM");
-        const signal = await child.ended;
-        await drained;
-        let limited = false;
-        try { await vm.exec("sh", ["-c","printf 12345"], {maxBuffer:3}); }
-        catch(error) { limited = error.code === "ENOBUFS"; }
-        return {identity,process,roundTripBytes:same ? input.length : 0,binaryExit:binary.exitCode,tty,ended,signal,limited};
-      }
-      let timer;
-      try {
-        return await Promise.race([run(),new Promise((_,reject) => {
-          timer = setTimeout(() => reject(new Error(runtime+" guest process contract timed out")), 90000);
-        })]);
-      } finally { clearTimeout(timer); await vm.stop(); }
-    }, {base:guest.href,runtime});
-    assert.match(actual.identity.stdout,/^Linux \S+ aarch64\n$/);
+    const actual = await page.evaluate(
+      async ({ base, runtime }) => {
+        const url = (path) => new URL(path, base).href;
+        const path = runtime === "odin" ? "odin-runtime/runtime.mjs" : "node_modules/unkernel/dist/web.mjs";
+        const { createKernel } = await import(url(path));
+        const vm = await createKernel({
+          kernel: url("guest-kernel.wasm.gz"),
+          initrd: url("guest.cpio.gz"),
+          cmdline: "console=hvc0 rdinit=/opt/wayland/vm-init",
+          worker: true,
+          cpus: 1,
+          memoryMiB: 96,
+          memoryFallbackMiB: [],
+        });
+        async function run() {
+          const [identity, process] = await Promise.all([
+            vm.exec("uname", ["-smr"]),
+            vm.exec("sh", ["-c", 'printf "%s@%s" "$MADOBE" "$PWD"; printf err >&2; exit 23'], {
+              env: { MADOBE: "日本語" },
+              cwd: "/tmp",
+            }),
+          ]);
+          // Send more than a receive window in both directions. Include all 256 byte values.
+          const input = Uint8Array.from({ length: 1024 * 1024 + 37 }, (_, n) => (n * 79 + 23) & 255);
+          const binary = await vm.exec("cat", [], { input, encoding: "buffer" });
+          const same = binary.stdout.length === input.length && binary.stdout.every((b, i) => b === input[i]);
+          const terminal = await vm.spawn("sh", ["-c", 'read line; stty size; printf "tty-%s" "$line"'], {
+            cols: 46,
+            rows: 13,
+          });
+          const output = new Response(terminal.output).text();
+          await terminal.resize(77, 31);
+          await terminal.write("madobe\n");
+          const [tty, ended] = await Promise.all([output, terminal.ended]);
+          const child = await vm.spawn("sleep", ["60"], { pty: false });
+          const drained = Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()]);
+          await child.kill("SIGTERM");
+          const signal = await child.ended;
+          await drained;
+          let limited = false;
+          try {
+            await vm.exec("sh", ["-c", "printf 12345"], { maxBuffer: 3 });
+          } catch (error) {
+            limited = error.code === "ENOBUFS";
+          }
+          const digest = await vm.exec("sh", [
+            "-c",
+            "dd if=/dev/zero bs=65536 count=32 2>/dev/null | sha256sum",
+          ]);
+          const jit = runtime === "odin" ? await vm.jitStats() : null;
+          return {
+            identity,
+            process,
+            digest: digest.stdout.trim().split(" ")[0],
+            jit,
+            roundTripBytes: same ? input.length : 0,
+            binaryExit: binary.exitCode,
+            tty,
+            ended,
+            signal,
+            limited,
+          };
+        }
+        let timer;
+        try {
+          return await Promise.race([
+            run(),
+            new Promise((_, reject) => {
+              timer = setTimeout(
+                () => reject(new Error(runtime + " guest process contract timed out")),
+                90000,
+              );
+            }),
+          ]);
+        } finally {
+          clearTimeout(timer);
+          await vm.stop();
+        }
+      },
+      { base: guest.href, runtime },
+    );
+    assert.match(actual.identity.stdout, /^Linux \S+ aarch64\n$/);
     assert.equal(actual.identity.exitCode, 0);
-    assert.deepEqual(actual.process, {stdout:"日本語@/tmp",stderr:"err",exitCode:23,signal:null});
+    assert.deepEqual(actual.process, { stdout: "日本語@/tmp", stderr: "err", exitCode: 23, signal: null });
     assert.equal(actual.roundTripBytes, 1024 * 1024 + 37);
     assert.equal(actual.binaryExit, 0);
-    assert.match(actual.tty,/31 77[\r\n]+tty-madobe/);
-    assert.deepEqual(actual.ended,{type:"exit",code:0});
-    assert.deepEqual(actual.signal,{type:"signal",signal:15,coreDumped:false});
+    assert.equal(actual.digest, "5647f05ec18958947d32874eeb788fa396a05d0bab7c1b71f112ceb7e9b31eee");
+    if (runtime === "odin") {
+      assert.ok(actual.jit.enabled && actual.jit.compiled > 0, JSON.stringify(actual.jit));
+      assert.equal(actual.jit.failed, 0, actual.jit.lastError);
+      assert.equal(actual.jit.compiled - actual.jit.freed, actual.jit.live);
+    }
+    assert.match(actual.tty, /31 77[\r\n]+tty-madobe/);
+    assert.deepEqual(actual.ended, { type: "exit", code: 0 });
+    assert.deepEqual(actual.signal, { type: "signal", signal: 15, coreDumped: false });
     assert.ok(actual.limited);
-    assert.deepEqual(errors,[]);
-    assert.equal([...imports].some(path => path.includes("/node_modules/unkernel/")), runtime === "unkernel");
-    console.log(JSON.stringify({runtime,linux:actual.identity.stdout.trim(),roundTripBytes:actual.roundTripBytes,pty:"31x77",exit:23,signal:15}));
+    assert.deepEqual(errors, []);
+    assert.equal(
+      [...imports].some((path) => path.includes("/node_modules/unkernel/")),
+      runtime === "unkernel",
+    );
+    console.log(
+      JSON.stringify({
+        runtime,
+        linux: actual.identity.stdout.trim(),
+        roundTripBytes: actual.roundTripBytes,
+        pty: "31x77",
+        exit: 23,
+        signal: 15,
+      }),
+    );
     await page.close();
   }
-} finally { await browser.close(); }
+} finally {
+  await browser.close();
+}

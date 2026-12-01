@@ -16,6 +16,7 @@ export async function createKernel({
   cmdline,
   memoryMiB = 96,
   cpus = 1,
+  jit = true,
   signal,
   onProgress = () => {},
   onConsole,
@@ -23,11 +24,12 @@ export async function createKernel({
   if (typeof WebAssembly.Suspending !== "function")
     throw new Error("This browser needs WebAssembly JSPI to run Linux");
   if (cpus !== 1) throw new RangeError("The Odin browser host supports one CPU");
-  if (!Number.isInteger(memoryMiB) || memoryMiB < 1 || memoryMiB > 2047) throw new RangeError("Invalid wasm32 guest memory size");
+  if (!Number.isInteger(memoryMiB) || memoryMiB < 1 || memoryMiB > 2047)
+    throw new RangeError("Invalid wasm32 guest memory size");
   signal?.throwIfAborted();
   const abort = new AbortController();
   const listeners = new Map();
-  const connections = new Map();
+  const requests = new Map();
   const started = Promise.withResolvers();
   const probed = Promise.withResolvers();
   // A boot failure can arrive before a consumer requests the first socket.
@@ -42,8 +44,8 @@ export async function createKernel({
     worker?.terminate();
     started.reject(error);
     probed.reject(error);
-    for (const promise of connections.values()) promise.reject(error);
-    connections.clear();
+    for (const promise of requests.values()) promise.reject(error);
+    requests.clear();
     for (const subscription of [...listeners.values()]) subscription.close();
   };
   const cancel = () => stop(signal.reason);
@@ -51,14 +53,15 @@ export async function createKernel({
   try {
     const [module, archive] = await Promise.all([
       kernel instanceof WebAssembly.Module ? kernel : loadKernelModule(kernel, { signal: abort.signal }),
-      fetch(initrd, { signal: abort.signal }).then(async (res) => {
-        if (!res.ok) throw new Error("Initramfs download failed: HTTP " + res.status);
-        const data = new Uint8Array(await res.arrayBuffer());
-        onProgress({ stage: "download", what: "initrd", done: true });
-        return data;
-      }),
+      initrd instanceof Uint8Array
+        ? initrd.slice()
+        : fetch(initrd, { signal: abort.signal }).then(async (response) => {
+            if (!response.ok) throw new Error("Initramfs download failed: HTTP " + response.status);
+            return new Uint8Array(await response.arrayBuffer());
+          }),
     ]);
     abort.signal.throwIfAborted();
+    onProgress({ stage: "download", what: "initrd", done: true });
     worker = new Worker(new URL("worker.mjs", import.meta.url), {
       type: "module",
       name: "Madobe Odin Linux host",
@@ -76,8 +79,8 @@ export async function createKernel({
         case "stream": {
           const stream = byteStream(data.port, abort.signal);
           if (data.request !== undefined) {
-            const pending = connections.get(data.request);
-            connections.delete(data.request);
+            const pending = requests.get(data.request);
+            requests.delete(data.request);
             if (pending) pending.resolve(stream);
             else stream.close();
           } else {
@@ -88,10 +91,14 @@ export async function createKernel({
           break;
         }
         case "refused":
-          connections
+          requests
             .get(data.request)
             ?.reject(Object.assign(new Error("Guest port is not listening"), { code: "ECONNREFUSED" }));
-          connections.delete(data.request);
+          requests.delete(data.request);
+          break;
+        case "jit-stats":
+          requests.get(data.request)?.resolve(data.stats);
+          requests.delete(data.request);
           break;
         case "console":
           onConsole?.(data.text);
@@ -104,7 +111,7 @@ export async function createKernel({
           break;
       }
     };
-    worker.postMessage({ type: "boot", kernel: module, archive, cmdline, memoryMiB }, [archive.buffer]);
+    worker.postMessage({ type: "boot", kernel: module, archive, cmdline, memoryMiB, jit }, [archive.buffer]);
     await started.promise;
     const vsock = {
       async connect(port, signal) {
@@ -124,13 +131,13 @@ export async function createKernel({
             return;
           }
           if (signal?.aborted) return;
-          connections.set(request, pending);
+          requests.set(request, pending);
           worker.postMessage({ type: "connect", request, port });
         }, pending.reject);
         try {
           return await pending.promise;
         } finally {
-          connections.delete(request);
+          requests.delete(request);
           signal?.removeEventListener("abort", cancel);
         }
       },
@@ -163,6 +170,14 @@ export async function createKernel({
       memoryMiB,
       vsock,
       stop: () => stop(),
+      jitStats() {
+        abort.signal.throwIfAborted();
+        const request = ++sequence;
+        const pending = Promise.withResolvers();
+        requests.set(request, pending);
+        worker.postMessage({ type: "jit-stats", request });
+        return pending.promise;
+      },
       exec: (file, args, opts) => execProcess(agent, file, args, opts),
       spawn: (file, args, opts) => spawnProcess(agent, file, args, opts),
     };

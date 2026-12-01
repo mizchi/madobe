@@ -1,3 +1,5 @@
+import { jitEngine } from "./jit.mjs";
+
 // Browser-only primitives for the Odin host. The Linux kernel has its own memory.
 let booted = false;
 let dispatch;
@@ -10,11 +12,12 @@ self.onmessage = ({ data }) => {
 function failed(error) {
   postMessage({ type: "error", message: error?.stack || String(error) });
 }
-async function boot({ kernel, archive, cmdline, memoryMiB }) {
+async function boot({ kernel, archive, cmdline, memoryMiB, jit }) {
   const pages = memoryMiB * 16;
   const memory = new WebAssembly.Memory({ initial: pages, maximum: pages });
   const bytes = new Uint8Array(memory.buffer);
   const view = new DataView(memory.buffer);
+  const engine = jitEngine(memory);
   let hostBytes, hostCore, irq, wake, outbound;
   const packets = [],
     streams = new Map(),
@@ -77,6 +80,7 @@ async function boot({ kernel, archive, cmdline, memoryMiB }) {
     } else if (event === 6) queueMicrotask(() => flush(id));
   }
   const hostImports = {
+    jit_engine: engine.imports,
     guest: {
       get_u8: (p) => view.getUint8(p),
       get_u32: (p) => view.getUint32(p, true),
@@ -117,6 +121,8 @@ async function boot({ kernel, archive, cmdline, memoryMiB }) {
       const id = wasi.vsock_connect(data.port);
       if (id) connecting.set(id, data.request);
       else postMessage({ type: "refused", request: data.request });
+    } else if (data.type === "jit-stats") {
+      postMessage({ type: "jit-stats", request: data.request, stats: engine.stats() });
     } else if (data.type === "listen") {
       if (!wasi.vsock_listen(data.port, data.on))
         failed(new Error("Invalid or duplicate vsock listener " + data.port));
@@ -208,7 +214,9 @@ async function boot({ kernel, archive, cmdline, memoryMiB }) {
       return packet.length;
     },
     wasm_driver_vsock_keep: () => 0,
-    kw_host_jit_caps: () => 0, // Linux can run AArch64 userspace with its built-in interpreter.
+    kw_host_jit_caps: wasi.jit_caps,
+    kw_host_jit_compile: (p, n, slot, flags) => wasi.jit_compile(BigInt(p), BigInt(n), slot, flags),
+    kw_host_jit_free: wasi.jit_free,
     // These device probes have signed 64-bit results in the pinned guest ABI.
     wasm_driver_fb_init: () => -19n,
     wasm_driver_sound_init: () => -19n,
@@ -236,6 +244,7 @@ async function boot({ kernel, archive, cmdline, memoryMiB }) {
       unkernel: hostAbi,
     })
   ).exports;
+  engine.configure(wasi, linux.__indirect_function_table, jit);
   irq = Number(linux.wasm_host_irqs.value);
   if (Number(linux._end.value) + 32 * 1048576 + archive.length > bytes.length)
     throw new Error("Guest image exceeds its memory budget");

@@ -22,8 +22,11 @@ export function linuxTile(stage: HTMLElement, activeShell: () => Shell, focusShe
       surface.className = 'linux-surface';
       Object.assign(surface, { madobeKernelCache: kernelCache });
       const guestURL = new URL('linux/?app=foot&tile', document.baseURI);
-      const runtime = new URLSearchParams(location.search).get('runtime');
-      if (runtime !== null) guestURL.searchParams.set('runtime', runtime);
+      const params = new URLSearchParams(location.search);
+      for (const name of ['runtime', 'jit']) {
+        const value = params.get(name);
+        if (value !== null) guestURL.searchParams.set(name, value);
+      }
       surface.src = guestURL.href;
       surface.addEventListener('load', () => {
         surface.contentWindow?.addEventListener('keydown', e => {

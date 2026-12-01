@@ -59,7 +59,7 @@ async function boot({ createKernel, loadKernelModule }) {
     kernel: await kernelForLaunch(loadKernelModule),
     initrd: new URL(initrd, import.meta.url),
     cmdline: "console=hvc0 rdinit=/opt/wayland/vm-init",
-    worker: true, cpus: 1, memoryMiB: 96, memoryFallbackMiB: [], signal: lifetime.signal,
+    worker: true, cpus: 1, jit: params.get("jit") !== "0", memoryMiB: 96, memoryFallbackMiB: [], signal: lifetime.signal,
     onProgress(event) {
       if (event.stage === "download" && event.what === "initrd" && event.done) {
         timing("assets", "VM 作成 → initramfs 受信完了", start);

@@ -49,12 +49,14 @@ RUNS=8 npm run bench -- "$BEFORE_URL" "$AFTER_URL"
 |---|---|
 | VM の起動と入出力 | Odin/Wasm が Linux の起動引数、読み取り専用 initramfs、WASI の時計待ちと virtio-vsock の接続・転送・クレジット・切断を処理。ブラウザの Worker が WebAssembly JSPI、タイマー、乱数、メモリ間コピーを担当する。 |
 | プロセスと端末 | Madobe の kwtty クライアントが `exec` と `spawn`、stdin/stdout/stderr、PTY サイズ、シグナル、終了状態を扱う。ゲスト内のサーバーは上流の `kwbox`。 |
-| CPU、OS、アプリ | 共通の Wasm 版 Linux カーネルと、そこに組み込まれた kwemu の AArch64 インタープリターを使う。Wayland の wland、foot、Alpine の ELF と initramfs は両ホストで共通。 |
+| CPU、OS、アプリ | 共通の Wasm 版 Linux カーネルと kwemu の AArch64 実行器を使う。kwemu が生成したホットブロックの範囲と寿命を Odin 側で管理し、Worker で Wasm 関数として登録・解放する。`jit=0` でインタープリターに切り替えられる。Wayland の wland、foot、Alpine の ELF と initramfs は両ホストで共通。 |
 | VM の構成 | 1 CPU、タイルの設定は RAM 96 MiB、起動ごとに新しい rootfs。永続ディスク、外向き NIC、スナップショット、SMP は今後の対象。 |
 
 ブラウザの同じテストを両方のホストで実行し、並行したコマンド、環境変数と作業ディレクトリ、日本語とバイナリ入出力、1,048,613 バイトの往復、PTY のリサイズ、終了コード 23 と SIGTERM を照合している。デスクトップの E2E では選んだホストのモジュール取得も監視する。[プロセスの比較テスト](./runtime-smoke.mjs) · [Wayland の E2E](./desktop-smoke.mjs) · [Odin のホスト実装](./odin-runtime) · [対応する上流 ABI](https://github.com/pithings/unkernel/tree/3ef745b6d1bbe3c0af1f96cb0ed5591bf7ea2d56/js/core)
 
 同じローカル静的サーバーで上流 SDK と Odin インタープリター版を 6 組交互に測った。初回のクリックからシェルまでの中央値は上流 1,691 ms、Odin 2,207 ms。Enter から 2,000 行目の描画までは上流 213 ms、Odin 984 ms だった。ゲスト側のカーネル・rootfs は同一で、計測時には同じマシンで他のテストも動いていた。[各回の結果](./benchmarks/2026-12-02-odin-interpreter.json)
+
+Odin のホスト JIT はゲストの同じ 2 MiB の SHA-256 計算で、インタープリターと同じダイジェストを返した。手元の単独試行は JIT あり 122 ms と 111 ms、なし 856 ms。対話端末は別に 8 組交互に比べた。初回のシェル準備は 2,113 → 2,229 ms、2,000 行の描画は 917 → 856 ms。再起動時の描画は 516 → 986 ms で、JIT の有効化だけでタイルの描画が速くなるという結果は得られなかった。[8 組の記録](./benchmarks/2026-12-02-odin-jit.json) · [JIT の寿命管理](./odin-runtime/jit.odin)
 
 ## kido.sh で何が動いているか
 

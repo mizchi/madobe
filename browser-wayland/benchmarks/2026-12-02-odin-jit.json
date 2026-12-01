@@ -1,0 +1,255 @@
+{
+  "environment": "Ryzen 7 7700, WSL2, Chromium 153.0.8010.12, 1600 x 920, SwiftShader, local static server + isolation service worker. Same Odin host and kwbox guest; only the JIT switch differs.",
+  "order": "AB/BA",
+  "rootfsBytes": 3917500,
+  "runs": [
+    {
+      "run": 1,
+      "interpreter": {
+        "cold": {
+          "launchToShell": 3492,
+          "bootToUname": 598,
+          "enterToReply": 392,
+          "output2000Drawn": 1366
+        },
+        "warm": {
+          "launchToShell": 3665,
+          "bootToUname": 196,
+          "enterToReply": 518,
+          "output2000Drawn": 1932
+        }
+      },
+      "jit": {
+        "cold": {
+          "launchToShell": 4202,
+          "bootToUname": 820,
+          "enterToReply": 382,
+          "output2000Drawn": 1400
+        },
+        "warm": {
+          "launchToShell": 2739,
+          "bootToUname": 153,
+          "enterToReply": 352,
+          "output2000Drawn": 914
+        }
+      }
+    },
+    {
+      "run": 2,
+      "interpreter": {
+        "cold": {
+          "launchToShell": 2695,
+          "bootToUname": 535,
+          "enterToReply": 119,
+          "output2000Drawn": 805
+        },
+        "warm": {
+          "launchToShell": 1181,
+          "bootToUname": 105,
+          "enterToReply": 99,
+          "output2000Drawn": 406
+        }
+      },
+      "jit": {
+        "cold": {
+          "launchToShell": 1700,
+          "bootToUname": 270,
+          "enterToReply": 128,
+          "output2000Drawn": 571
+        },
+        "warm": {
+          "launchToShell": 1681,
+          "bootToUname": 125,
+          "enterToReply": 247,
+          "output2000Drawn": 1058
+        }
+      }
+    },
+    {
+      "run": 3,
+      "interpreter": {
+        "cold": {
+          "launchToShell": 1598,
+          "bootToUname": 269,
+          "enterToReply": 174,
+          "output2000Drawn": 861
+        },
+        "warm": {
+          "launchToShell": 1972,
+          "bootToUname": 186,
+          "enterToReply": 163,
+          "output2000Drawn": 906
+        }
+      },
+      "jit": {
+        "cold": {
+          "launchToShell": 2758,
+          "bootToUname": 275,
+          "enterToReply": 195,
+          "output2000Drawn": 2281
+        },
+        "warm": {
+          "launchToShell": 3051,
+          "bootToUname": 311,
+          "enterToReply": 557,
+          "output2000Drawn": 2000
+        }
+      }
+    },
+    {
+      "run": 4,
+      "interpreter": {
+        "cold": {
+          "launchToShell": 3149,
+          "bootToUname": 510,
+          "enterToReply": 345,
+          "output2000Drawn": 1185
+        },
+        "warm": {
+          "launchToShell": 2024,
+          "bootToUname": 178,
+          "enterToReply": 284,
+          "output2000Drawn": 1024
+        }
+      },
+      "jit": {
+        "cold": {
+          "launchToShell": 3365,
+          "bootToUname": 383,
+          "enterToReply": 255,
+          "output2000Drawn": 1367
+        },
+        "warm": {
+          "launchToShell": 2994,
+          "bootToUname": 144,
+          "enterToReply": 501,
+          "output2000Drawn": 1553
+        }
+      }
+    },
+    {
+      "run": 5,
+      "interpreter": {
+        "cold": {
+          "launchToShell": 2531,
+          "bootToUname": 425,
+          "enterToReply": 267,
+          "output2000Drawn": 1334
+        },
+        "warm": {
+          "launchToShell": 2934,
+          "bootToUname": 248,
+          "enterToReply": 91,
+          "output2000Drawn": 333
+        }
+      },
+      "jit": {
+        "cold": {
+          "launchToShell": 1064,
+          "bootToUname": 182,
+          "enterToReply": 83,
+          "output2000Drawn": 351
+        },
+        "warm": {
+          "launchToShell": 883,
+          "bootToUname": 99,
+          "enterToReply": 230,
+          "output2000Drawn": 765
+        }
+      }
+    },
+    {
+      "run": 6,
+      "interpreter": {
+        "cold": {
+          "launchToShell": 1695,
+          "bootToUname": 334,
+          "enterToReply": 87,
+          "output2000Drawn": 557
+        },
+        "warm": {
+          "launchToShell": 1029,
+          "bootToUname": 96,
+          "enterToReply": 169,
+          "output2000Drawn": 545
+        }
+      },
+      "jit": {
+        "cold": {
+          "launchToShell": 3863,
+          "bootToUname": 503,
+          "enterToReply": 240,
+          "output2000Drawn": 1140
+        },
+        "warm": {
+          "launchToShell": 2650,
+          "bootToUname": 222,
+          "enterToReply": 284,
+          "output2000Drawn": 1327
+        }
+      }
+    },
+    {
+      "run": 7,
+      "interpreter": {
+        "cold": {
+          "launchToShell": 1602,
+          "bootToUname": 259,
+          "enterToReply": 141,
+          "output2000Drawn": 972
+        },
+        "warm": {
+          "launchToShell": 1390,
+          "bootToUname": 139,
+          "enterToReply": 153,
+          "output2000Drawn": 487
+        }
+      },
+      "jit": {
+        "cold": {
+          "launchToShell": 1085,
+          "bootToUname": 184,
+          "enterToReply": 68,
+          "output2000Drawn": 307
+        },
+        "warm": {
+          "launchToShell": 880,
+          "bootToUname": 92,
+          "enterToReply": 89,
+          "output2000Drawn": 479
+        }
+      }
+    },
+    {
+      "run": 8,
+      "interpreter": {
+        "cold": {
+          "launchToShell": 1165,
+          "bootToUname": 183,
+          "enterToReply": 68,
+          "output2000Drawn": 347
+        },
+        "warm": {
+          "launchToShell": 916,
+          "bootToUname": 88,
+          "enterToReply": 87,
+          "output2000Drawn": 318
+        }
+      },
+      "jit": {
+        "cold": {
+          "launchToShell": 1096,
+          "bootToUname": 195,
+          "enterToReply": 68,
+          "output2000Drawn": 333
+        },
+        "warm": {
+          "launchToShell": 823,
+          "bootToUname": 86,
+          "enterToReply": 104,
+          "output2000Drawn": 340
+        }
+      }
+    }
+  ]
+}
