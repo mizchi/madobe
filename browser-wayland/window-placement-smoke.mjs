@@ -13,8 +13,11 @@ try {
   await guest.locator("#status[data-shell]").waitFor();
   const windowRect = app => page.evaluate(app => window.lastFrame.windows.find(w => w.app === app).tile, app);
   const settle = () => page.waitForFunction(() => !window.lastFrame.animating);
+  const canvas = await page.locator("#screen").boundingBox();
   const amongWindows = (point, tag) => page.evaluate(({ point, tag }) => document.elementFromPoint(point.x, point.y)?.tagName === tag, { point, tag });
   const drag = async (x, y, dx, dy, cancel = false) => {
+    x += canvas.x;
+    y += canvas.y;
     await page.mouse.move(x, y);
     await page.mouse.down();
     await page.mouse.move(x + dx, y + dy, { steps: 8 });
@@ -43,13 +46,13 @@ try {
   assert.deepEqual(await windowRect("linux"), start, "moving Notes must preserve the guest rectangle");
   const overlap = await windowRect("notes");
   assert.notDeepEqual(overlap, notes);
-  const point = { x: Math.max(start.x, overlap.x) + 12, y: Math.max(start.y + 30, overlap.y) + 12 };
+  const point = { x: canvas.x + Math.max(start.x, overlap.x) + 12, y: canvas.y + Math.max(start.y + 30, overlap.y) + 12 };
   assert.ok(await amongWindows(point, "CANVAS"), "Notes must receive pointer events above the guest iframe");
   await page.locator('[data-show-win="linux"]').click();
   await page.waitForFunction(({x, y}) => document.elementFromPoint(x, y)?.tagName === "IFRAME", point);
 
   const corner = { x: start.x + start.w - 2, y: start.y + start.h - 2 };
-  await page.mouse.move(corner.x, corner.y);
+  await page.mouse.move(canvas.x + corner.x, canvas.y + corner.y);
   await page.waitForFunction(() => document.querySelector("#screen").style.cursor === "nwse-resize");
   await drag(corner.x, corner.y, -92, -78);
   const resized = await windowRect("linux");

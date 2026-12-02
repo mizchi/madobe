@@ -1,3 +1,5 @@
+import { text } from './desktop-locale.ts';
+
 // Launch choices live in the desktop URL, so the same link reproduces the guest.
 export function mountLinuxSettings(form: HTMLFormElement, saveVolume: (name: string) => void) {
   const params = new URLSearchParams(location.search);
@@ -23,18 +25,21 @@ export function mountLinuxSettings(form: HTMLFormElement, saveVolume: (name: str
     if (!action || tools.disabled) return;
     const name = disk.value;
     if (!name || !disk.checkValidity()) {
-      feedback.textContent = '操作する永続ディスク名を入力してください。';
+      feedback.textContent = text('操作する永続ディスク名を入力してください。', 'Enter the persistent disk name.');
       disk.focus();
       return;
     }
     const file = field('archive').files?.[0];
     if (action === 'import' && !file) {
-      feedback.textContent = '復元するバックアップを選んでください。';
+      feedback.textContent = text('復元するバックアップを選んでください。', 'Choose a backup to restore.');
       return;
     }
-    if (action !== 'export' && !confirm(`ディスク「${name}」の内容を${action === 'import' ? 'バックアップで置き換え' : '初期化し'}ますか？`)) return;
+    if (action !== 'export' && !confirm(text(
+      `ディスク「${name}」の内容を${action === 'import' ? 'バックアップで置き換え' : '初期化し'}ますか？`,
+      action === 'import' ? `Replace the contents of "${name}" with this backup?` : `Reset the disk "${name}"?`,
+    ))) return;
     tools.disabled = true;
-    feedback.textContent = 'ディスクを処理しています…';
+    feedback.textContent = text('ディスクを処理しています…', 'Working on the disk…');
     try {
       const { manageVolume } = await import(new URL('linux/guest-disk.js', document.baseURI).href);
       const archive = await manageVolume(name, action, file);
@@ -46,7 +51,10 @@ export function mountLinuxSettings(form: HTMLFormElement, saveVolume: (name: str
         link.click();
         setTimeout(() => URL.revokeObjectURL(href), 60000);
       }
-      feedback.textContent = `「${name}」を${action === 'export' ? '書き出し' : action === 'import' ? '復元し' : '初期化し'}ました。`;
+      feedback.textContent = text(
+        `「${name}」を${action === 'export' ? '書き出し' : action === 'import' ? '復元し' : '初期化し'}ました。`,
+        `${action === 'export' ? 'Exported' : action === 'import' ? 'Restored' : 'Reset'} "${name}".`,
+      );
     } catch (error) {
       feedback.textContent = error instanceof Error ? error.message : String(error);
     } finally {
@@ -75,7 +83,7 @@ export function mountLinuxSettings(form: HTMLFormElement, saveVolume: (name: str
     if (!relay.disabled && (!servers.length || servers.some(s => {
       try { return !['wss:', 'ws:'].includes(new URL(s).protocol); } catch { return true; }
     }))) {
-      relay.setCustomValidity('ws:// または wss:// から始まる中継 URL を入力してください');
+      relay.setCustomValidity(text('ws:// または wss:// から始まる中継 URL を入力してください', 'Enter relay URLs beginning with ws:// or wss://.'));
       relay.reportValidity();
       return;
     }
@@ -94,6 +102,6 @@ export function mountLinuxSettings(form: HTMLFormElement, saveVolume: (name: str
     set('share', !share.disabled && share.checked ? '1' : '');
     history.replaceState(history.state, '', url);
     saveVolume(disk.value);
-    feedback.textContent = '保存しました。Linux の次回起動または再起動で適用します。';
+    feedback.textContent = text('保存しました。Linux の次回起動または再起動で適用します。', 'Saved. The settings apply the next time Linux starts.');
   });
 }

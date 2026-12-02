@@ -55,6 +55,7 @@ async function step(name, fn) {
       const d = c.getContext('2d').getImageData(Math.round((t.x + t.w - 20) * dpr), Math.round((t.y + t.h - 20) * dpr), 1, 1).data;
       return [d[0], d[1], d[2]];
     });
+  await page.locator('[data-center="settings"]').click();
   const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= 2);
 
   await step('既定 (システムに従う、OS はライト) はライトで描く', async () => {
@@ -85,6 +86,37 @@ async function step(name, fn) {
     await settle();
     assert.equal(await page.inputValue('#theme'), 'dark');
     assert.ok(near(await windowPixel(), SURFACE.dark), String(await windowPixel()));
+  });
+
+  await step('ヘッダーの設定から言語とアクセントを変更し、再読み込みで復元する', async () => {
+    assert.equal(await page.locator('#center-developer').evaluate(section => section.open), false);
+    await page.locator('[data-center="settings"]').click();
+    await page.selectOption('#accent', 'teal');
+    await page.selectOption('#locale', 'en');
+    assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+    assert.equal(await page.locator('[data-center="settings"]').textContent(), 'Settings');
+    assert.equal(await page.locator('#ws1').textContent(), 'Personal');
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--c-accent').trim()), '#6bd8c9');
+    await page.reload();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    assert.equal(await page.inputValue('#locale'), 'en');
+    assert.equal(await page.inputValue('#accent'), 'teal');
+  });
+
+  await step('ヘッダーでワークスペースとパネルを切り替え、狭い画面でも設定を開ける', async () => {
+    await page.click('#ws2');
+    await page.waitForSelector('#ws2[aria-pressed="true"]');
+    await page.click('#ws1');
+    await page.waitForSelector('#ws1[aria-pressed="true"]');
+    const before = await page.locator('#screen').boundingBox();
+    await page.click('#center-toggle');
+    assert.equal(await page.locator('#center-toggle').getAttribute('aria-expanded'), 'false');
+    assert.ok((await page.locator('#screen').boundingBox()).width > before.width);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator('[data-center="settings"]').click();
+    await page.locator('#locale').waitFor({ state: 'visible' });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+    await page.setViewportSize({ width: 1500, height: 860 });
   });
 
   await step('ダークで Calendar と Terminal を開いた画面', async () => {

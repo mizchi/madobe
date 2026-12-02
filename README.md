@@ -22,6 +22,9 @@ pnpm dev
 
 GitHub Actions は PR と `main` で単体テスト・型チェックを実行し、静的サイトから Odin/WebGPU と Linux ターミナルを起動して入力・リサイズ・終了を確かめる。`main` の成功時には同じ成果物を GitHub Pages に配信する。Linux ターミナルには JSPI 対応の Chromium が必要で、Pages への初回アクセス時には共有メモリを有効にするため、一度自動で再読み込みする。
 
+ブラウザ版ではヘッダーから個人と Agent のワークスペースを切り替え、アプリ、ウィンドウ、アクティビティ、設定を開ける。右のコントロールセンターはセクションごとに折りたためる。`設定` でテーマ、アクセントカラー、日本語・英語を選べる。表示言語はヘッダーとコントロールセンターに適用する。
+
+
 検証したコミットに `vX.Y.Z` 形式のタグを付けて push すると、CI がリリースを作成し、静的サイト `madobe-web.tar.gz`、Apple Silicon 向け `madobe-macos-arm64.zip`、Linux x86_64 向け `madobe-linux-x86_64.tar.gz`、各ファイルの SHA-256 を記載した `SHA256SUMS` を添付する。`vX.Y.Z-alpha.N` のようにハイフンを含むタグはプレリリースになる。展開したサイトは localhost または HTTPS の静的サーバーで動く。[ワークフロー](./.github/workflows/desktop.yml) · [リリース一覧](https://github.com/mizchi/madobe/releases)
 
 ### Mac で日本語入力を試す

@@ -50,15 +50,21 @@ async function step(name, fn) {
   };
   const tree = (id) => page.evaluate((id) => window.shell.tree(id).get(id === 'todo-rs' ? 'list' : 'root'), id);
 
+  const fillPackageUrl = async url => {
+    if (!(await page.locator('#center-developer').evaluate(section => section.open))) {
+      await page.click('#center-developer > summary');
+    }
+    await page.fill('#pkgUrl', url);
+  };
   await step('http(s) でない URL は断る', async () => {
-    await page.fill('#pkgUrl', 'data:application/json,{}');
+    await fillPackageUrl('data:application/json,{}');
     await page.click('#pkgInstall');
     await page.waitForFunction(() => document.getElementById('pkgErr').textContent !== '読み込み中…');
     assert.match(await page.textContent('#pkgErr'), /http\(s\) の URL だけ/);
   });
 
   await step('ほかの origin のパッケージを、パネルから入れると、ランチャーに出て、開ける (glue はホストが .wasm から作る)', async () => {
-    await page.fill('#pkgUrl', otherUrl);
+    await fillPackageUrl(otherUrl);
     await page.click('#pkgInstall');
     await page.waitForFunction(() => document.getElementById('pkgErr').textContent === '');
     await page.waitForSelector('#installed [data-launch="todo-rs"]');
@@ -73,7 +79,7 @@ async function step(name, fn) {
   });
 
   await step('同じ id のパッケージは、別の URL からでも二重には入らない', async () => {
-    await page.fill('#pkgUrl', 'packages/todo-rs/app.json');
+    await fillPackageUrl('packages/todo-rs/app.json');
     await page.click('#pkgInstall');
     await page.waitForFunction(() => document.getElementById('pkgErr').textContent !== '読み込み中…');
     assert.match(await page.textContent('#pkgErr'), /すでに入っている/);
@@ -125,7 +131,7 @@ async function step(name, fn) {
     await page.waitForFunction(() => window.platform);
     assert.ok(!(await page.evaluate(() => window.platform.registry.manifest('todo-rs'))));
     // 人が入れ直すと隔離が解け、次の起動から読み込む
-    await page.fill('#pkgUrl', url);
+    await fillPackageUrl(url);
     await page.click('#pkgInstall');
     await page.waitForFunction(() => document.getElementById('pkgErr').textContent === '');
     await page.reload();
@@ -140,7 +146,7 @@ async function step(name, fn) {
   await step('コンポーネントは Worker で動く: 止まらないコンポーネントは期限で止められ、デスクトップは固まらない。再起動できる', async () => {
     await page.goto(page.url().split('?')[0] + '?session=off');
     await page.waitForFunction(() => window.platform);
-    await page.fill('#pkgUrl', 'packages/spin-rs/app.json');
+    await fillPackageUrl('packages/spin-rs/app.json');
     await page.click('#pkgInstall');
     await page.waitForFunction(() => document.getElementById('pkgErr').textContent === '');
     await page.click('#installed [data-launch="spin-rs"]');

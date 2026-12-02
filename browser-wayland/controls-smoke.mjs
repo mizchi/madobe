@@ -18,12 +18,14 @@ try {
     await page.locator('[data-show-win="todo"]').click();
     assert.equal(await page.evaluate(() => window.shell.zoomed), null);
     const settings = page.locator("#guest-settings");
+    await page.locator('[data-center="settings"]').click();
     await page.getByText("Linux の起動設定", {exact:true}).click();
     await settings.locator('[name="engine"]').selectOption(engine);
     await settings.locator('[name="volume"]').fill("controls");
     await settings.locator('[name="ram"]').selectOption("128");
     await settings.getByRole("button", {name:"次回の起動設定を保存"}).click();
     await page.waitForURL(url => url.searchParams.get("disk") === "controls");
+    await page.locator('#center-apps > summary').click();
     await page.locator('[data-launch="linux"]').click();
     const guest = page.frameLocator("iframe.linux-surface");
     const machine = guest.locator("#machine");
