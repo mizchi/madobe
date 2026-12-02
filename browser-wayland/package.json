@@ -10,10 +10,11 @@
     "bench": "node bench.mjs",
     "smoke:desktop": "node desktop-smoke.mjs",
     "build:desktop": "pnpm --dir ../proto-canvas build",
-    "build:odin-guest": "python3 build-guest-agent.py"
+    "build:odin-guest": "python3 build-guest-agent.py",
+    "build:unkernel": "bash ../scripts/build-unkernel.sh"
   },
   "dependencies": {
-    "unkernel": "0.3.0-261130-3ef745b",
+    "unkernel": "file:../vendor/unkernel",
     "wland": "0.1.0-261125-0023837"
   },
   "devDependencies": {

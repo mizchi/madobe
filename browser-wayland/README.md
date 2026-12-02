@@ -4,15 +4,22 @@
 
 ## 試し方
 
-このディレクトリで Node.js 24 以降、npm、pnpm、Python 3 を使う。初回は npm と Alpine のパッケージを取得する。
+Linux の x86_64 環境で、Node.js 24 以降、npm、pnpm、Python 3、Zig 0.16、LLVM 22 を使う。unkernel のビルドには CMake、Ninja、flex、bison、bc、m4、e2fsprogs、Meson、pkg-config、Python の PyYAML も必要。初回は Linux と LLVM のソースを取得し、Wasm リンカーからコンパイルする。[unkernel のビルド手順](../vendor/unkernel/kernel/README.md) · [CI の依存ツール](../.github/workflows/desktop.yml)
+
+以下はリポジトリのルートから実行する。
 
 ```sh
+git submodule update --init vendor/unkernel
+cd browser-wayland
 npm ci
+npm run build:unkernel
 npm run prepare:guest
 pnpm --dir ../proto-canvas install --frozen-lockfile
 npm run build:desktop
 npm start
 ```
+
+`npm ci` は `node_modules/unkernel` を submodule の作業ツリーにリンクする。`npm run build:unkernel` はそのソースから単一 CPU の Linux カーネル、初期 RAM ディスク、データディスクのテンプレート、SDK をビルドする。unkernel を編集したあとは `npm run build:unkernel` と `npm run prepare:guest` を再実行する。上流のビルドで使う並列数は `JOBS`、出力先は `KW_BUILD` で指定できる。
 
 [デスクトップ](http://127.0.0.1:4173/desktop/) を JSPI 対応の Chromium で開き、右パネルの「Linux ターミナル を開く」を押す。端末をクリックして `uname -smr` や `stty size` を実行できる。隣の Notes をクリックすると入力先が移る。ワークスペースを切り替えても端末は動き続ける。タイルを閉じるとゲストは終了し、次に開くとファイルも新しい状態から始まる。
 

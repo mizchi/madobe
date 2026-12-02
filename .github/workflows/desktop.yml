@@ -16,18 +16,68 @@ jobs:
       group: desktop-build-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Identify the unkernel source
+        id: unkernel
+        run: echo "revision=$(git -C vendor/unkernel rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Restore the unkernel source build
+        id: unkernel-dist
+        uses: actions/cache/restore@v4
+        with:
+          path: vendor/unkernel/dist
+          key: unkernel-dist-${{ runner.os }}-${{ runner.arch }}-${{ steps.unkernel.outputs.revision }}-${{ hashFiles('scripts/build-unkernel.sh') }}
+      - name: Restore the patched unkernel linker
+        if: steps.unkernel-dist.outputs.cache-hit != 'true'
+        id: unkernel-linker
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            vendor/unkernel/vendor/build/lld22/bin/lld
+            vendor/unkernel/vendor/toolchain/bin
+          key: unkernel-linker-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('vendor/unkernel/kernel/build.sh', 'vendor/unkernel/kernel/patches/llvm/**') }}
       - name: Install build tools
         run: |
           npm install --global pnpm@10.4.1
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends lld fonts-ipaexfont-gothic
           bash .github/scripts/install-odin.sh
+      - name: Install unkernel build tools
+        if: steps.unkernel-dist.outputs.cache-hit != 'true'
+        run: |
+          sudo install -d -m 0755 /etc/apt/keyrings
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/keyrings/apt.llvm.org.asc >/dev/null
+          echo 'deb [signed-by=/etc/apt/keyrings/apt.llvm.org.asc] https://apt.llvm.org/noble/ llvm-toolchain-noble-22 main' | sudo tee /etc/apt/sources.list.d/llvm-22.list >/dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang-22 lld-22 llvm-22 cmake ninja-build flex bison bc m4 e2fsprogs patch meson pkg-config python3-yaml
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        if: steps.unkernel-dist.outputs.cache-hit != 'true'
+        with:
+          version: '0.16.0'
+      - name: Build unkernel from the submodule
+        if: steps.unkernel-dist.outputs.cache-hit != 'true'
+        working-directory: browser-wayland
+        run: PATH="/usr/lib/llvm-22/bin:$PATH" npm run build:unkernel
+      - name: Save the unkernel source build
+        if: steps.unkernel-dist.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: vendor/unkernel/dist
+          key: ${{ steps.unkernel-dist.outputs.cache-primary-key }}
+      - name: Save the patched unkernel linker
+        if: steps.unkernel-dist.outputs.cache-hit != 'true' && steps.unkernel-linker.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            vendor/unkernel/vendor/build/lld22/bin/lld
+            vendor/unkernel/vendor/toolchain/bin
+          key: ${{ steps.unkernel-linker.outputs.cache-primary-key }}
       - name: Build and test the desktop
         working-directory: proto-canvas
         run: |
