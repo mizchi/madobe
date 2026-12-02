@@ -72,11 +72,11 @@ def compact_compose(source):
 
 
 def japanese_font():
-    # Pin the unmodified Japanese monospace font and its OFL notice.
-    base = "https://raw.githubusercontent.com/google/fonts/14304c9a404f4c616c508849fbbb0b3db9f930fd/ofl/mplus1code/"
+    # Pin the upstream static Japanese monospace font and its OFL notice.
+    base = "https://raw.githubusercontent.com/coz-m/MPLUS_FONTS/30f3f37e5291142fc55e94e7a9597237c118f0f0/"
     return {
-        "usr/share/fonts/MPLUS1Code.ttf": checked_download(
-            base + "MPLUS1Code%5Bwght%5D.ttf", "ff68678c5bd7e9d9d6ab6d57e4355aabe30f6b8f8bff9bd59baf6a7807dcfd36"),
+        "usr/share/fonts/MPLUS1Code-Regular.otf": checked_download(
+            base + "fonts/MPLUS1Code/otf/MPLUS1Code-Regular.otf", "3cb3f3570f3c44c0794f99f121067553c6aa86697f4cb37162e21eaf90a6ebef"),
         "usr/share/licenses/mplus1code/OFL.txt": checked_download(
             base + "OFL.txt", "04971e3fcee60b247395150d93b3616f6a0b092572332c96187b472976553abc"),
     }
