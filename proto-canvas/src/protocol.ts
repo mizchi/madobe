@@ -50,6 +50,8 @@ export interface SemanticNode {
   valueMax?: number;
   disabled?: boolean;
   multiline?: boolean;
+  /** The semantic button invoked by the editor's Save shortcut. */
+  saveTarget?: NodeId;
   /** agent からの操作に毎回承認を要する */
   sensitive?: boolean;
   actions?: ActionName[];

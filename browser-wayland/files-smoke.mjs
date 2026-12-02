@@ -47,6 +47,8 @@ try {
   await page.keyboard.insertText("terminal-shared");
   await page.keyboard.press("Control+s");
   await status("editor", "ディスクに保存しました");
+  const saveAction = await page.evaluate(() => window.shell.audit.findLast(action => action.app === "editor" && action.action === "click" && action.result === "ok"));
+  assert.equal(saveAction.target, "save");
   assert.equal(await page.evaluate(() => window.agent.workspace.launch("files") === ""), false);
 
   await press("editor", "arrange");

@@ -41,10 +41,14 @@ export function textAreas(stage: HTMLElement, activeShell: () => Shell, focusShe
     element.addEventListener('keydown', event => {
       if (!available() || event.isComposing || composing) return;
       const shell = activeShell();
-      if ((event.ctrlKey || event.metaKey) && event.code === 'KeyS' && shell.tree(app).get(node.id)?.actions?.includes('click')) {
+      const saveTarget = shell.tree(app).get(node.id)?.saveTarget;
+      if ((event.ctrlKey || event.metaKey) && event.code === 'KeyS' && saveTarget) {
         event.preventDefault();
         update();
-        shell.dispatch({ app, target: node.id, action: 'click', by: 'human' });
+        const save = shell.tree(app).get(saveTarget);
+        if (save?.actions?.includes('click') && !save.disabled) {
+          shell.dispatch({ app, target: save.id, action: 'click', by: 'human' });
+        }
         return;
       }
       const shortcut = layoutKey({ code: event.code, key: event.key, alt: event.altKey, shift: event.shiftKey });

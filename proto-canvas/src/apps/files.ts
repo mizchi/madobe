@@ -67,10 +67,10 @@ export function documentApps(host: {
       return [
         { id: 'location', role: 'heading', label: '/data' + (directory === '/' ? '' : directory) },
         button('refresh', '更新', busy), button('up', '親フォルダーへ', busy || directory === '/'),
-        { id: 'name', role: 'textbox', label: '新しい名前', value: name, actions: ['focus', 'setValue'] },
+        { id: 'name', role: 'textbox', label: '新しい名前', value: name, disabled: busy, actions: ['focus', 'setValue'] },
         button('create-file', 'テキストファイルを作成', busy || !name, true),
         button('mkdir', 'フォルダーを作成', busy || !name, true),
-        { id: 'search', role: 'textbox', label: 'このフォルダー内を検索', value: query, actions: ['focus', 'setValue'] },
+        { id: 'search', role: 'textbox', label: 'このフォルダー内を検索', value: query, disabled: busy, actions: ['focus', 'setValue'] },
         { id: 'status', role: 'paragraph', label: query && !busy ? filtered.length + ' 件の検索結果' : status },
         { id: 'entries', role: 'list', label: 'ファイルとフォルダー', children: rows.map(entry => entry.id) },
         ...rows,
@@ -145,7 +145,7 @@ export function documentApps(host: {
   }
 
   function createEditor(id: string, services: AppServices): App {
-    let file: OpenFile | undefined, value = '', saved = '', version = '', busy = false;
+    let file: OpenFile | undefined, value = '', saved = '', version = '', busy = false, reading = false;
     let status = '', discard = false, closed = false;
     const view = semanticApp(id, () => file ? nameOf(file.path) ?? 'テキストエディター' : 'テキストエディター', () => [
       { id: 'path', role: 'heading', label: file ? '/data' + file.path : 'ファイルから文書を選んでください' },
@@ -153,7 +153,7 @@ export function documentApps(host: {
       button('reload', discard ? '編集を破棄して読み直す' : 'ディスクから読み直す', busy || !file, true),
       button('arrange', '端末と左右に並べる', !file),
       { id: 'status', role: 'paragraph', label: status || (file && value !== saved ? '未保存' : '') },
-      ...(file ? [{ id: 'body', role: 'textbox', label: '文書本文', value, multiline: true, actions: ['focus', 'setValue', 'click'] } satisfies SemanticNode] : []),
+      ...(file ? [{ id: 'body', role: 'textbox', label: '文書本文', value, disabled: reading, multiline: true, saveTarget: 'save', actions: ['focus', 'setValue'] } satisfies SemanticNode] : []),
     ], req => {
       if (req.target === 'body' && req.action === 'setValue') {
         const next = req.data ?? '';
@@ -168,7 +168,7 @@ export function documentApps(host: {
         if (value !== saved && !discard) { discard = true; view.publish(); return; }
         void open(file, undefined, true).catch(error => { status = message(error); view.publish(); });
       }
-      if ((req.target === 'save' || req.target === 'body') && value !== saved) void save(file);
+      if (req.target === 'save' && value !== saved) void save(file);
     }, () => queueMicrotask(() => {
       if (closed || file || busy) return;
       const state = services.storage.get('document');
@@ -195,7 +195,7 @@ export function documentApps(host: {
       if (busy) throw new Error('ディスクの処理が完了してから開いてください。');
       if (!reload && file?.path === next.path && file.disk === next.disk) return;
       if (!reload && value !== saved) throw new Error('編集中の文書を保存してから次のファイルを開いてください。');
-      busy = true;
+      reading = busy = true;
       status = '文書を読み込んでいます…';
       view.publish();
       try {
@@ -210,7 +210,7 @@ export function documentApps(host: {
       } catch (error) {
         status = message(error);
         throw error;
-      } finally { busy = false; view.publish(); }
+      } finally { reading = busy = false; view.publish(); }
     }
     async function save(target: OpenFile) {
       const sent = value;
