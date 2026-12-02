@@ -71,6 +71,33 @@ try {
   await guest.locator("#status[data-shell]").waitFor();
   await settle();
   assert.deepEqual(await windowRect("linux"), resized, "manual positions must survive reload");
+  const grab = { x: resized.x + 20, y: resized.y + 15 };
+  await drag(grab.x, grab.y, 120, -grab.y + 2, true);
+  assert.equal(await page.evaluate(() => window.shell.zoomed), null);
+  await page.waitForFunction(rect => window.lastFrame.windows.find(w => w.app === "linux").tile.y === rect.y, resized);
+
+  const maximize = async () => {
+    await drag(grab.x, grab.y, 120, -grab.y + 2);
+    await page.waitForFunction(() => window.shell.zoomed === "linux" && !window.lastFrame.animating &&
+      window.lastFrame.windows.find(w => w.app === "linux").tile.w > 600);
+    return windowRect("linux");
+  };
+  const maximizeRect = await maximize();
+  await page.locator('[data-zoom-win="linux"]').click();
+  await page.waitForFunction(w => !window.shell.zoomed && window.lastFrame.windows.find(a => a.app === "linux").tile.w === w, resized.w);
+  assert.deepEqual(await windowRect("linux"), resized, "unmaximizing must recover the pre-snap rectangle");
+
+  const zoomed = await maximize();
+  const center = zoomed.x + zoomed.w / 2;
+  await drag(center, zoomed.y + 15, -45, 195, true);
+  assert.equal(await page.evaluate(() => window.shell.zoomed), "linux");
+  await page.waitForFunction(w => window.lastFrame.windows.find(a => a.app === "linux").tile.w === w, zoomed.w);
+  await drag(center, zoomed.y + 15, -45, 195);
+  await page.waitForFunction(w => !window.shell.zoomed && window.lastFrame.windows.find(a => a.app === "linux").tile.w === w, resized.w);
+  const restored = await windowRect("linux");
+  assert.equal(restored.h, resized.h);
+  assert.equal(Math.round(restored.x + restored.w / 2), Math.round(center - 45), "grab point must stay under the pointer");
+  assert.ok(restored.y > maximizeRect.y + 150);
   await page.locator("#arrange-windows").click();
   await page.waitForFunction(overlap => {
     const rect = window.lastFrame.windows.find(w => w.app === "notes").tile;
@@ -78,7 +105,7 @@ try {
       && (rect.x !== overlap.x || rect.y !== overlap.y);
   }, overlap);
   assert.deepEqual(errors, []);
-  console.log({ before, after, resize: [resized.w, resized.h], restoredPlacement: true });
+  console.log({ before, after, resize: [resized.w, resized.h], restoredPlacement: true, topSnap: true });
 } finally {
   await browser.close();
 }

@@ -437,7 +437,7 @@ panel.innerHTML = `
   ${params.get('layout') === 'tile' ? '<label><input type="checkbox" id="live"> ライブプレビュー</label>' : ''}</div>
   <div class="muted">${params.get('layout') === 'tile'
     ? 'タイトルバーを掴んでタイルを分割・入れ替え・タブ化。Alt+方向キーで隣と入れ替え。'
-    : 'タイトルバーをドラッグして移動、窓の端や角をドラッグしてリサイズ。'}
+    : 'タイトルバーで移動、端や角でリサイズ。画面の上端で放すと最大化し、下へ引くと元のサイズに戻る。'}
   Alt+Enter で最大化、Alt+M で最小化、Alt+E で自動整列。</div>
 
   <h2>Agent の提案</h2>

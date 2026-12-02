@@ -149,6 +149,18 @@ export interface WindowDrag {
   label: string;
 }
 
+interface PlacementDrag {
+  app: AppId;
+  from: Rect;
+  rect: Rect;
+  x: number;
+  y: number;
+  edge?: ResizeEdge;
+  fromMaximized: boolean;
+  snapToTop: boolean;
+  active: boolean;
+}
+
 interface Win {
   app: App;
   tree: SemanticTree;
@@ -156,6 +168,7 @@ interface Win {
 
 const TITLE_H = 30;
 const GAP = 8;
+const MAXIMIZE_EDGE = 12;
 
 export class Shell {
   readonly cache: TemplateCache;
@@ -196,7 +209,7 @@ export class Shell {
   freePlacement = false;
   /** Committed window rectangles, ordered back to front. Empty until the first manual placement. */
   placements: WindowPlacement[] = [];
-  private placementDrag: { app: AppId; from: Rect; rect: Rect; x: number; y: number; edge?: ResizeEdge; active: boolean } | null = null;
+  private placementDrag: PlacementDrag | null = null;
   private windowStack: WindowInfo[] = [];
   private wins: Win[] = [];
   private titleButtons: { app: AppId; op: LayoutOp; rect: Rect }[] = [];
@@ -360,7 +373,7 @@ export class Shell {
     const app = tab?.app ?? title?.[0];
     if (app) {
       if (this.freePlacement && title && top) {
-        if (!this.zoomed) this.beginPlacement(top, x, y);
+        this.beginPlacement(top, x, y);
         return;
       }
       // Tabs retain their click and drag behavior within a tiling group.
@@ -412,6 +425,7 @@ export class Shell {
       const dx = x - moving.x, dy = y - moving.y;
       moving.active ||= Math.hypot(dx, dy) > 4;
       if (moving.active) {
+        moving.snapToTop = !moving.edge && y <= MAXIMIZE_EDGE && x >= 0 && x < this.size.w;
         const area = this.areaFor(this.minimized.length);
         moving.rect = moving.edge
           ? resizeWindow(moving.from, area, moving.edge, dx, dy, Math.max(120, this.minWidths.get(moving.app) ?? 0), TITLE_H + MIN_CONTENT_H + RESIZE_BORDER)
@@ -464,12 +478,17 @@ export class Shell {
   pointerUp(): void {
     const moving = this.placementDrag;
     if (moving) {
-      if (moving.active) {
+      this.placementDrag = null;
+      if (moving.snapToTop && this.zoomed !== moving.app) {
+        this.applyLayout({ type: 'zoom', app: moving.app }, 'human');
+        return;
+      }
+      if (moving.active && !moving.snapToTop) {
         this.placements = this.currentPlacements().filter(p => p.app !== moving.app);
         this.placements.push({ app: moving.app, rect: moving.rect });
+        this.zoomed = null;
         this.logLayout('human', moving.edge ? 'resize window' : 'move window', moving.app, 'ok');
       }
-      this.placementDrag = null;
       this.onChange();
       return;
     }
@@ -528,15 +547,24 @@ export class Shell {
   }
 
   private beginPlacement(w: WindowInfo, x: number, y: number, edge?: ResizeEdge) {
-    const from = fitWindow(w.tile, this.areaFor(this.minimized.length));
+    const area = this.areaFor(this.minimized.length);
+    const fromMaximized = this.zoomed === w.app;
+    let from = fitWindow(w.tile, area);
+    if (fromMaximized) {
+      const normal = this.placements.find(p => p.app === w.app)?.rect ?? computeRects(this.tiles, area, GAP).tiles.get(w.app)!;
+      from = fitWindow(normal, area);
+      // Keep the same relative grab point under the pointer as the title bar shrinks.
+      from.x = x - from.w * (x - w.tile.x) / w.tile.w;
+      from.y = w.tile.y;
+    }
     this.focusApp(w.app);
-    this.placementDrag = { app: w.app, from, rect: from, x, y, edge, active: false };
+    this.placementDrag = { app: w.app, from, rect: from, x, y, edge, fromMaximized, snapToTop: false, active: false };
     this.onChange();
   }
 
   private currentPlacements(): WindowPlacement[] {
     const existing = new Set(this.placements.map(p => p.app));
-    return [...this.placements, ...this.windowStack.filter(w => w.content && !existing.has(w.app)).map(w => ({ app: w.app, rect: w.tile }))];
+    return [...this.placements, ...this.windowStack.filter(w => !existing.has(w.app)).map(w => ({ app: w.app, rect: w.tile }))];
   }
 
   /** ドラッグ中の窓 (テストと UI 用) */
@@ -1139,12 +1167,14 @@ export class Shell {
     const live = !!(g && g.valid && g.next && g.drop && (g.drop.kind === 'insert' || (this.previewMode === 'live' && g.drop.kind !== 'tab')));
     const shownTree = live ? g!.next! : this.tiles;
     const { tiles: targets, dividers } = computeRects(shownTree, this.area, GAP);
-    const manual = !live && (this.placements.length > 0 || this.placingWindow);
-    const placements = this.placingWindow ? this.currentPlacements() : this.placements;
+    const placementDrag = this.placementDrag?.active ? this.placementDrag : null;
+    const zoomed = placementDrag?.fromMaximized ? null : this.zoomed;
+    const manual = !live && (this.placements.length > 0 || placementDrag);
+    const placements = placementDrag ? this.currentPlacements() : this.placements;
     if (manual) for (const { app, rect } of placements) {
       if (targets.has(app)) targets.set(app, fitWindow(rect, this.area));
     }
-    if (this.placingWindow) targets.set(this.placementDrag!.app, this.placementDrag!.rect);
+    if (placementDrag) targets.set(placementDrag.app, placementDrag.rect);
     this.dividers = live || manual ? [] : dividers;
 
     const ghosts = new Map<string, Map<NodeId, number>>();
@@ -1161,7 +1191,7 @@ export class Shell {
     const stackIds = new Set(stacked);
     const order = stacked.length ? [...arranged.filter(app => !stackIds.has(app)), ...stacked] : arranged;
     // ズーム中の窓、ドラッグ中の窓は最後に描く (下に隠れない)
-    const foreground = this.zoomed ?? dragging ?? (manual ? this.focusedWindow : null);
+    const foreground = zoomed ?? dragging ?? (manual ? this.focusedWindow : null);
     const last = foreground && order.includes(foreground) ? foreground : null;
     const paintOrder = last ? [...order.filter((a) => a !== last), last] : order;
     let dragTitle = dragging ? this.titleOf(dragging) : '';
@@ -1169,7 +1199,7 @@ export class Shell {
       const w = this.win(app);
       // ライブプレビュー中、運んでいる窓は青いプレビューが代わりに示す
       if (live && app === dragging) continue;
-      const target = this.zoomed === app ? this.area : targets.get(app)!;
+      const target = zoomed === app ? this.area : targets.get(app)!;
       let a = this.anims.get(app);
       if (!a) this.anims.set(app, (a = new AnimatedRect(target, TILE_SPRING)));
       a.target = target;
@@ -1179,7 +1209,7 @@ export class Shell {
       const tile = a.value;
       const i = this.wins.indexOf(w);
       const { view, issues } = expandTree(w.tree, this.source);
-      const border = this.freePlacement && !this.zoomed ? RESIZE_BORDER : 0;
+      const border = this.freePlacement && !zoomed ? RESIZE_BORDER : 0;
       const content = { x: tile.x + border, y: tile.y + TITLE_H, w: Math.max(0, tile.w - 2 * border), h: Math.max(0, tile.h - TITLE_H - border) };
       this.tileRects.set(app, tile);
       // スクロール: 中身が窓より高ければ、ホイールで動かせる
@@ -1202,7 +1232,7 @@ export class Shell {
       if (snap || !this.animations) sp.snap();
       animating ||= !sp.step(dt);
       if (sp.x !== 0 || max > 0) lo = layout(view, content.w, this.measure, { x: content.x, y: content.y - sp.x });
-      if (this.zoomed !== app) this.minWidths.set(app, lo.minWidth + 2 * border);
+      if (zoomed !== app) this.minWidths.set(app, lo.minWidth + 2 * border);
       // 窓が止まっていれば、端末の画面に使える桁と行を知らせる (アニメーション中・ドラッグ中は知らせない)
       if (settled && app !== dragging && w.app.onResize) gridFits(lo.root, content.h - lo.height, (node, cols, rows) => resizes.push({ w, node, cols, rows }));
       const focused = i === this.focusedWin;
@@ -1217,11 +1247,11 @@ export class Shell {
       // つまみ (⠿) : タイトルバーを掴んで動かせることを示す
       for (let r = 0; r < 3; r++)
         for (let c = 0; c < 2; c++) ops.push(['rect', { x: tile.x + 12 + c * 4, y: tile.y + 10 + r * 4, w: 2, h: 2, radius: 1, fill: 'muted' }]);
-      const hidden = this.zoomed && this.zoomed !== app;
+      const hidden = zoomed && zoomed !== app;
       const closable = this.wins.length - this.minimized.length > 1;
       const controls: { glyph: string; op: LayoutOp }[] = [
         ...(closable ? [{ glyph: '−', op: { type: 'minimize' as const, app } }] : []),
-        { glyph: this.zoomed === app ? '❐' : '□', op: { type: 'zoom', app: this.zoomed === app ? null : app } },
+        { glyph: zoomed === app ? '❐' : '□', op: { type: 'zoom', app: zoomed === app ? null : app } },
         ...(closable ? [{ glyph: '×', op: { type: 'close' as const, app } }] : []),
       ];
       const right = tile.x + tile.w - 4 - controls.length * 24;
@@ -1251,7 +1281,7 @@ export class Shell {
         ops.push(['text', { x: rect.x + 5, y: rect.y + 11, str: glyph, size: 15, weight: 600, color: hot ? 'text' : 'muted' }]);
         if (!hidden && !dim) this.titleButtons.push({ app, op, rect });
       }
-      if (!this.zoomed && lo.overflow.length && settled) {
+      if (!zoomed && lo.overflow.length && settled) {
         const long = `はみ出し: 最小 ${lo.minWidth}px > 幅 ${Math.floor(content.w)}px`;
         const fits = this.measure(long, 11, 600) + 12 + 110 < tile.w;
         const msg = fits ? long : `${lo.minWidth}px 必要`;
@@ -1282,9 +1312,9 @@ export class Shell {
       if (edit && pt.caret && w.tree.focus && !hidden) {
         ime = { t: 'ime-enable', node: w.tree.focus, surrounding: edit.value, cursor: edit.cursor, anchor: edit.anchor, caret: pt.caret };
       }
-      windows.push({ app, title, tile, content: hidden ? null : content, minWidth: lo.minWidth, overflow: settled && this.zoomed !== app ? lo.overflow : [], issues });
+      windows.push({ app, title, tile, content: hidden ? null : content, minWidth: lo.minWidth, overflow: settled && zoomed !== app ? lo.overflow : [], issues });
     }
-    if (!this.zoomed)
+    if (!zoomed)
       for (const d of this.dividers) {
         const c = d.dir === 'row' ? { x: d.rect.x + GAP / 2 - 1, y: d.rect.y + d.rect.h / 2 - 20, w: 2, h: 40 } : { x: d.rect.x + d.rect.w / 2 - 20, y: d.rect.y + GAP / 2 - 1, w: 40, h: 2 };
         ops.push(['rect', { ...c, radius: 1, fill: 'border' }]);
@@ -1427,12 +1457,12 @@ export class Shell {
     const hv = this.hover;
     const div = this.dividerDrag ?? this.dividers.find((d) => inside(grow(d.rect, 3), hv.x, hv.y));
     const top = this.windowAt(hv.x, hv.y);
-    const edge = this.placementDrag ? this.placementDrag.edge : !this.zoomed && top ? resizeEdge(top.tile, hv.x, hv.y) : undefined;
+    const edge = this.placementDrag ? this.placementDrag.edge : !zoomed && top ? resizeEdge(top.tile, hv.x, hv.y) : undefined;
     if (this.placingWindow && !edge) cursor = 'grabbing';
     else if (this.noticeRects.some(n => inside(n.rect, hv.x, hv.y))) cursor = 'pointer';
     else if (edge) cursor = edge === 'n' || edge === 's' ? 'row-resize' : edge === 'e' || edge === 'w' ? 'col-resize' : edge === 'nw' || edge === 'se' ? 'nwse-resize' : 'nesw-resize';
     else if (g) cursor = g.drop && !g.valid ? 'not-allowed' : 'grabbing';
-    else if (div && !this.zoomed) cursor = div.dir === 'row' ? 'col-resize' : 'row-resize';
+    else if (div && !zoomed) cursor = div.dir === 'row' ? 'col-resize' : 'row-resize';
     else if (this.titleButtons.some(b => (!top || b.app === top.app) && inside(b.rect, hv.x, hv.y))) cursor = 'pointer';
     else if (this.chips.some((c) => inside(c.rect, hv.x, hv.y))) cursor = 'pointer';
     else if ([...this.titles].some(([id, r]) => (!top || id === top.app) && inside(r, hv.x, hv.y))) cursor = 'grab';
@@ -1443,6 +1473,10 @@ export class Shell {
       const bw = Math.ceil(this.measure(this.badge, 12, 600)) + 24;
       ops.push(['rect', { x: width - bw - 12, y: height - 34, w: bw, h: 24, radius: 12, fill: 'ghost' }]);
       ops.push(['text', { x: width - bw, y: height - 22, str: this.badge, size: 12, weight: 600, color: 'accentText' }]);
+    }
+
+    if (placementDrag?.snapToTop) {
+      ops.push(['rect', { ...this.area, radius: 10, stroke: 'accent', dash: true, lineWidth: 2 }]);
     }
 
     // 通知 (いちばん上の層。アプリの描画は窓の中に切られているので、ここには届かない)

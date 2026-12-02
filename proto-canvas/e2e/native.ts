@@ -221,7 +221,7 @@ await step('ホストの窓一覧で最小化・復帰・最大化し、キー�
   assert.equal((await host.state()).focused, 'todo');
 });
 
-await step('窓をドラッグして重ね、角でリサイズし、自動整列に戻す', async () => {
+await step('窓をドラッグして重ね、角でリサイズし、上端で最大化・復帰して自動整列に戻す', async () => {
   const { todo, notes } = (await host.state()).windowRects;
   const drag = async (x: number, y: number, dx: number, dy: number) => {
     await host.cmd({ t: 'down', x, y, clicks: 1 });
@@ -236,6 +236,14 @@ await step('窓をドラッグして重ね、角でリサイズし、自動整�
   const resized = (await host.state()).windowRects.todo;
   assert.equal(Math.round(moved.w - resized.w), 50);
   assert.equal(Math.round(moved.h - resized.h), 65);
+  await drag(resized.x + 15, resized.y + 15, 60, -resized.y - 13);
+  await waitForState(host, s => s.windowRects.todo?.w > 1100, '上端へ運ぶと最大化');
+  const top = (await host.state()).windowRects.todo;
+  await drag(top.x + top.w / 2, top.y + 15, 0, 150);
+  const restored = (await host.state()).windowRects.todo;
+  assert.equal(Math.round(restored.w), Math.round(resized.w));
+  assert.equal(Math.round(restored.h), Math.round(resized.h));
+  assert.ok(restored.y > top.y + 130);
   await host.press('equalize');
   await waitForState(host, s => Math.abs(s.windowRects.todo.x - todo.x) < 1, '自動整列で元の位置に戻る');
 });
