@@ -44,12 +44,17 @@ def common_files():
 
 def package_files(path, checksum, files):
     url = f"https://dl-cdn.alpinelinux.org/alpine/v3.22/{path}"
+    data = checked_download(url, checksum)
+    with tarfile.open(fileobj=io.BytesIO(data), ignore_zeros=True) as apk:
+        return {dest: apk.extractfile(source).read() for source, dest in files.items()}
+
+
+def checked_download(url, checksum):
     with urlopen(url, timeout=45) as response:
         data = response.read()
     if hashlib.sha256(data).hexdigest() != checksum:
-        raise ValueError(f"Checksum mismatch for {path}")
-    with tarfile.open(fileobj=io.BytesIO(data), ignore_zeros=True) as apk:
-        return {dest: apk.extractfile(source).read() for source, dest in files.items()}
+        raise ValueError(f"Checksum mismatch for {url}")
+    return data
 
 
 def compact_compose(source):
@@ -66,10 +71,22 @@ def compact_compose(source):
     return b"\n".join(line for line in lines if line) + b"\n"
 
 
+def japanese_font():
+    # Pin the unmodified Japanese monospace font and its OFL notice.
+    base = "https://raw.githubusercontent.com/google/fonts/14304c9a404f4c616c508849fbbb0b3db9f930fd/ofl/mplus1code/"
+    return {
+        "usr/share/fonts/MPLUS1Code.ttf": checked_download(
+            base + "MPLUS1Code%5Bwght%5D.ttf", "ff68678c5bd7e9d9d6ab6d57e4355aabe30f6b8f8bff9bd59baf6a7807dcfd36"),
+        "usr/share/licenses/mplus1code/OFL.txt": checked_download(
+            base + "OFL.txt", "04971e3fcee60b247395150d93b3616f6a0b092572332c96187b472976553abc"),
+    }
+
+
 def foot_files():
     files = {}
     for pkg in json.loads(Path("foot-packages.json").read_text()):
         files.update(package_files(pkg["path"], pkg["sha256"], pkg["files"]))
+    files.update(japanese_font())
     # This build uses HarfBuzz's Unicode data and the guest's FreeType and Graphite2.
     shaper = Path("harfbuzz/libharfbuzz.so.0.gz").read_bytes()
     if hashlib.sha256(shaper).hexdigest() != "b9f49dc5d9fe8effd90ce2ad23bb6c55ee0f2d29516dcd901d0e36068cc94a6f":

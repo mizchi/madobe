@@ -7,6 +7,7 @@ import { createTodoApp } from '../src/apps/todo.ts';
 import { memoryStorage } from '../src/cache.ts';
 import type { ViewTemplate } from '../src/catalog.ts';
 import { validateTemplate } from '../src/catalog.ts';
+import type { ActionOutcome, TreeUpdate } from '../src/protocol.ts';
 import { Shell } from '../src/shell.ts';
 
 const make = () => {
@@ -48,6 +49,33 @@ test('穴 1: レイアウトの提案も、承認までに配置が変わった�
   shell.approve(r.proposal.id);
   assert.equal(r.proposal.status, 'stale');
   assert.deepEqual(shell.minimized, []);
+});
+
+test('非同期の操作を待つ間に承認範囲が変わったら、後続の操作を拒否する', async () => {
+  let complete!: (outcome: ActionOutcome) => void;
+  const operation = new Promise<ActionOutcome>(resolve => { complete = resolve; });
+  const settings = createSettingsApp();
+  let updateSettings!: (update: TreeUpdate) => void;
+  const shell = new Shell([{
+    id: 'slow',
+    start(send) {
+      send({ t: 'tree-update', app: 'slow', root: 'run', focus: null, nodes: [{ id: 'run', role: 'button', actions: ['click'] }] });
+    },
+    onAction: () => operation,
+  }, { ...settings, start(send) { updateSettings = send; settings.start(send); } }], () => 0, memoryStorage());
+  const click = (app: string, target: string) => ({ app, target, action: 'click' as const });
+  const proposal = shell.propose('実行後に表示設定を切り替える', [click('slow', 'run'), click('settings', 'compact')]);
+  assert.ok(proposal.ok);
+  shell.approve(proposal.proposal.id);
+  assert.equal(proposal.proposal.status, 'running');
+  assert.equal(shell.audit.at(-1)?.result, 'running');
+  const compact = node(shell, 'settings', 'compact');
+  updateSettings({ t: 'tree-update', app: 'settings', focus: null, nodes: [{ ...compact, sensitive: true }] });
+  complete({ ok: true });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(proposal.proposal.status, 'failed');
+  assert.deepEqual(shell.audit.map(entry => entry.result), ['ok', 'denied']);
+  assert.equal(node(shell, 'settings', 'compact').checked, compact.checked);
 });
 
 test('穴 2: 固定文字列は危険な操作の近く (sensitive を含む部分木) では使えない', () => {

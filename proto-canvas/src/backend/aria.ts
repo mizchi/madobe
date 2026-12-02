@@ -45,7 +45,7 @@ export function createAriaMirror(container: HTMLElement, activate: (app: AppId, 
       case 'heading':
         return `<h2 ${at}>${label}</h2>`;
       case 'paragraph':
-        return `<p ${at}>${label}</p>`;
+        return `<p ${at}${n.operation ? ' role="status" aria-live="polite"' : ''}>${label}</p>`;
       case 'list':
         return `<ul role="list" aria-label="${label}">${kids.map((c) => `<li>${node(app, c, byId, rects)}</li>`).join('')}</ul>`;
       case 'listitem':

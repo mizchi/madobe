@@ -1,5 +1,6 @@
 import type { DocumentFiles } from '../apps/files.ts';
 import { clipSurface } from './surface-clip.ts';
+import type { OperationStatus, SemanticNode, TreeUpdate } from '../protocol.ts';
 import type { AppManifest } from '../platform/types.ts';
 import { layoutKey } from './keys.ts';
 import type { Frame, Shell } from '../shell.ts';
@@ -41,7 +42,50 @@ export function linuxTile(stage: HTMLElement, activeShell: () => Shell, focusShe
       surface.className = 'linux-surface';
       Object.assign(surface, { madobeKernelCache: kernelCache, madobeLaunchUrl: launchUrl });
       surface.src = launchUrl();
+      let observer: MutationObserver | undefined;
+      let emit: ((update: TreeUpdate) => void) | undefined;
+      let sent = '';
+      let previousIds: string[] = [];
+      function publish() {
+        const doc = surface.contentDocument;
+        const status = doc?.querySelector<HTMLElement>('#status');
+        const phase = status?.dataset.phase ?? 'starting';
+        const ready = status?.dataset.ready !== undefined;
+        const failed = status?.dataset.error !== undefined;
+        const state: OperationStatus['state'] = failed ? 'failed' : phase === 'running' && ready ? 'succeeded'
+          : ['starting', 'saving', 'resuming', 'stopping'].includes(phase) || phase === 'running' ? 'running' : 'ready';
+        const children: SemanticNode[] = [
+          { id: 'status', role: 'paragraph', label: status?.textContent?.trim() || 'Linux を起動中…', value: phase, operation: { state, code: failed ? 'guest_failed' : phase } },
+        ];
+        if (status?.dataset.runtime) children.push({
+          id: 'runtime', role: 'paragraph', label: 'Linux の実行環境',
+          value: [status.dataset.runtime, status.dataset.cpu].filter(Boolean).join(' / '),
+        });
+        const title = ready && doc?.title;
+        if (title) children.push({ id: 'guest-title', role: 'paragraph', label: 'ゲストのウィンドウ名', value: title });
+        // This is the VM startup log. The interactive PTY is owned by foot.
+        const log = doc?.querySelector('#log')?.textContent?.slice(-4096);
+        if (log) children.push({ id: 'diagnostics', role: 'log', label: 'Linux の起動ログ', value: log });
+        const ids = children.map(node => node.id);
+        const nodes: SemanticNode[] = [{ id: 'root', role: 'x-window', label: surface.title, children: ids }, ...children];
+        const json = JSON.stringify(nodes);
+        if (json === sent || !emit) return;
+        emit({ t: 'tree-update', app: id, root: 'root', focus: null, nodes, remove: previousIds.filter(id => !ids.includes(id)) });
+        sent = json;
+        previousIds = ids;
+      }
       surface.addEventListener('load', () => {
+        observer?.disconnect();
+        if (!emit) return;
+        const doc = surface.contentDocument;
+        if (doc) {
+          observer = new MutationObserver(publish);
+          for (const selector of ['#status', '#log', 'title']) {
+            const node = doc.querySelector(selector);
+            if (node) observer.observe(node, { attributes: true, childList: true, characterData: true, subtree: true });
+          }
+        }
+        publish();
         surface.contentWindow?.addEventListener('keydown', e => {
           if (e.key === 'F6') {
             e.preventDefault();
@@ -65,12 +109,15 @@ export function linuxTile(stage: HTMLElement, activeShell: () => Shell, focusShe
       });
       return {
         id,
-        start(emit) {
+        start(send) {
+          emit = send;
           surfaces.set(id, surface);
-          emit({ t: 'tree-update', app: id, root: 'root', focus: null, nodes: [{ id: 'root', role: 'x-window', label: surface.title }] });
+          publish();
         },
         onAction() {},
         stop() {
+          emit = undefined;
+          observer?.disconnect();
           surfaces.delete(id);
           surface.remove();
         },
@@ -101,6 +148,10 @@ export function linuxTile(stage: HTMLElement, activeShell: () => Shell, focusShe
   async function documents(id: string): Promise<DocumentFiles> {
     const surface = surfaces.get(id);
     if (!surface) throw new Error('Linux ターミナルを開いてください。');
+    if (!surface.isConnected) {
+      surface.hidden = true;
+      stage.append(surface);
+    }
     const until = performance.now() + 20000;
     for (;;) {
       if (surfaces.get(id) !== surface) throw new Error('Linux ターミナルが閉じられました。');

@@ -8,7 +8,7 @@ import { expandTree } from './expand.ts';
 import type { ExpandIssue, TemplateSource, ViewNode } from './expand.ts';
 import { M, layout } from './layout.ts';
 import type { LaidOut, Overflow } from './layout.ts';
-import type { ActionName, ActionRequest, Actor, AppId, DrawOp, ImeFromHost, ImeToHost, Measure, NodeId, Rect, SemanticNode, TreeUpdate } from './protocol.ts';
+import type { ActionName, ActionOutcome, ActionRequest, Actor, AppId, DrawOp, ImeFromHost, ImeToHost, Measure, NodeId, Rect, SemanticNode, TreeUpdate } from './protocol.ts';
 import { AnimatedRect, PREVIEW_SPRING, Spring, TILE_SPRING } from './anim.ts';
 import { paint } from './render.ts';
 import type { HitRegion } from './render.ts';
@@ -69,7 +69,7 @@ export interface Proposal {
   intent: string;
   steps: Step[];
   /** stale: 提案のあとに前提が変わったので実行しなかった */
-  status: 'pending' | 'approved' | 'rejected' | 'done' | 'stale';
+  status: 'pending' | 'approved' | 'running' | 'rejected' | 'done' | 'failed' | 'stale';
   /** sensitive なノードに触れる (自動承認しない) */
   sensitive: boolean;
   /** 提案した時点の前提。承認するときに 1 つでも変わっていたら実行しない */
@@ -79,8 +79,8 @@ export interface Proposal {
 }
 
 /** 前提として比べるノードの状態 (操作の意味を左右するもの) */
-type NodeState = Pick<SemanticNode, 'role' | 'label' | 'value' | 'checked' | 'disabled'>;
-const nodeState = (n: SemanticNode): NodeState => ({ role: n.role, label: n.label, value: n.value, checked: n.checked, disabled: n.disabled });
+type NodeState = Pick<SemanticNode, 'role' | 'label' | 'value' | 'checked' | 'disabled' | 'sensitive'>;
+const nodeState = (n: SemanticNode): NodeState => ({ role: n.role, label: n.label, value: n.value, checked: n.checked, disabled: n.disabled, sensitive: n.sensitive });
 
 export interface AuditEntry {
   at: number;
@@ -90,7 +90,8 @@ export interface AuditEntry {
   action: ActionName | 'layout';
   data?: string;
   proposal?: string;
-  result: 'ok' | 'denied';
+  result: 'ok' | 'denied' | 'running' | 'failed';
+  outcome?: ActionOutcome;
   reason?: string;
 }
 
@@ -174,6 +175,7 @@ const MAXIMIZE_EDGE = 12;
 export class Shell {
   readonly cache: TemplateCache;
   readonly audit: AuditEntry[] = [];
+  private completedAction = new WeakMap<AuditEntry, Promise<void>>();
   readonly proposals: Proposal[] = [];
   /**
    * autoApproveSafe: sensitive でない提案は自動で承認する。
@@ -321,7 +323,9 @@ export class Shell {
     if (direct && req.action === 'focus') return deny('agent は focus を使わない');
     if (req.by === 'agent' && !direct) {
       const p = this.proposals.find((x) => x.id === req.proposal);
-      if (!p || p.status !== 'approved') return deny('承認された提案がない');
+      if (!p || (p.status !== 'approved' && p.status !== 'running')) return deny('承認された提案がない');
+      if (node.sensitive && !p.preconditions.some(c => c.app === req.app && c.target === req.target && c.state.sensitive))
+        return deny('操作に新たな承認が必要');
       if (!p.steps.some((s) => !isLayoutStep(s) && s.app === req.app && s.target === req.target && s.action === req.action && s.data === req.data))
         return deny('提案に含まれない操作');
     }
@@ -329,7 +333,19 @@ export class Shell {
     // 人のフォーカスは先に動かす: アプリ (Worker のコンポーネントなど) の返事を待つ間に打った文字も、その入力欄に届く。
     // アプリが返す木のフォーカスが正なので、アプリが別の場所へ回せば (ターミナルの画面 → コマンド行など) そちらが勝つ
     if (req.by === 'human' && req.action === 'focus') w.tree.focus = req.target;
-    w.app.onAction(structuredClone({ t: 'action', ...req }));
+    const record = (outcome: ActionOutcome | void) => {
+      entry.result = outcome?.ok === false ? 'failed' : 'ok';
+      if (outcome) entry.outcome = outcome;
+      if (outcome?.ok === false) entry.reason = outcome.message;
+    };
+    const fail = (error: unknown) => record({ ok: false, code: 'action_failed', message: String(error) });
+    try {
+      const result = w.app.onAction(structuredClone({ t: 'action', ...req }));
+      if (result && 'then' in result) {
+        entry.result = 'running';
+        this.completedAction.set(entry, Promise.resolve(result).then(record, fail).then(() => { this.onChange(); }));
+      } else record(result);
+    } catch (error) { fail(error); }
     return entry;
   }
 
@@ -836,11 +852,13 @@ export class Shell {
   arrangePair(left: AppId, right: AppId): string {
     if (left === right || !this.wins.some(w => w.app.id === left) || !this.wins.some(w => w.app.id === right)) return '並べる窓を開いてください。';
     this.cancelPointerGesture();
-    const rest = removeApp(this.tiles, left);
-    const others = rest && removeApp(rest, right);
-    const pair: TileNode = { kind: 'split', dir: 'row', ratio: 0.5, a: leaf(left), b: leaf(right) };
-    this.tiles = others ? { kind: 'split', dir: 'column', ratio: 0.76, a: pair, b: others } : pair;
-    this.minimized = this.minimized.filter(id => id !== left && id !== right);
+    const ratio = 0.4;
+    const minRowWidth = Math.max(560, Math.ceil(Math.max(
+      (this.minWidths.get(left) ?? 0) / ratio,
+      (this.minWidths.get(right) ?? 0) / (1 - ratio),
+    )) + GAP);
+    this.minimized = [...new Set([...this.minimized, ...allApps(this.tiles)])].filter(id => id !== left && id !== right);
+    this.tiles = { kind: 'split', dir: 'row', ratio, minRowWidth, a: leaf(left), b: leaf(right) };
     this.placements = [];
     this.zoomed = null;
     this.focusApp(right);
@@ -1115,11 +1133,40 @@ export class Shell {
       return;
     }
     p.status = 'approved';
-    for (const s of p.steps) {
-      if (isLayoutStep(s)) this.applyLayout(s.op, 'agent', p.id);
-      else this.dispatch({ app: s.app, target: s.target, action: s.action, data: s.data, by: 'agent', proposal: p.id });
+    this.runProposal(p, 0);
+  }
+
+  private runProposal(p: Proposal, from: number) {
+    for (let i = from; i < p.steps.length; i++) {
+      const s = p.steps[i];
+      if (isLayoutStep(s)) {
+        if (this.applyLayout(s.op, 'agent', p.id)) {
+          this.finishProposal(p, 'failed');
+          return;
+        }
+        continue;
+      }
+      const entry = this.dispatch({ app: s.app, target: s.target, action: s.action, data: s.data, by: 'agent', proposal: p.id });
+      const pending = this.completedAction.get(entry);
+      if (pending) {
+        p.status = 'running';
+        this.onChange();
+        void pending.then(() => {
+          if (entry.result === 'ok') this.runProposal(p, i + 1);
+          else this.finishProposal(p, 'failed');
+        });
+        return;
+      }
+      if (entry.result !== 'ok') {
+        this.finishProposal(p, 'failed');
+        return;
+      }
     }
-    p.status = 'done';
+    this.finishProposal(p, 'done');
+  }
+
+  private finishProposal(p: Proposal, status: 'done' | 'failed') {
+    p.status = status;
     this.onChange();
   }
 
@@ -1350,12 +1397,14 @@ export class Shell {
     if (dock) {
       ops.push(['rect', { ...dock, radius: 10, fill: 'surface', stroke: 'border' }]);
       let cx = dock.x + 8;
-      for (const app of this.minimized) {
+      const count = Math.min(this.minimized.length, Math.max(0, Math.floor((dock.w - 16) / 34)));
+      const maxChipWidth = (dock.w - 16 - 6 * (count - 1)) / Math.max(1, count);
+      for (const app of this.minimized.slice(0, count)) {
         const label = this.titleOf(app);
-        const cw = Math.min(160, this.measure(label, 12, 600) + 28);
+        const cw = Math.min(160, maxChipWidth, this.measure(label, 12, 600) + 28);
         const r = { x: cx, y: dock.y + 6, w: cw, h: dock.h - 12 };
         ops.push(['rect', { ...r, radius: 8, fill: 'bg', stroke: 'border' }]);
-        ops.push(['text', { x: r.x + 14, y: r.y + r.h / 2, str: label, size: 12, weight: 600, color: 'text' }]);
+        ops.push(['text', { x: r.x + 8, y: r.y + r.h / 2, str: this.fitText(label, cw - 16, 12, 600), size: 12, weight: 600, color: 'text' }]);
         this.chips.push({ app, rect: r });
         cx += cw + 6;
       }

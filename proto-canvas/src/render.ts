@@ -180,8 +180,8 @@ export function paint(root: LaidOut, state: PaintState, measure: (s: string, siz
         hitRect = { x: r.x, y: r.y, w, h: r.h };
         // tab は選ばれていなければ控えめに描く。action (クリックできるセルなど) は選ばれていれば強調する
         const quiet = (n.role === 'tab' && !n.selected) || (v.widget === 'action' && !n.selected);
-        ops.push(['rect', { ...hitRect, radius: 6, fill: quiet ? 'surface' : n.sensitive ? 'danger' : 'accent', stroke: quiet ? 'border' : undefined }]);
-        ops.push(['text', { x: r.x + (w - tw) / 2, y: cy, str: label, size: M.fontSize, weight: 600, color: quiet ? 'text' : 'accentText' }]);
+        ops.push(['rect', { ...hitRect, radius: 6, fill: n.disabled ? 'bg' : quiet ? 'surface' : n.sensitive ? 'danger' : 'accent', stroke: quiet || n.disabled ? 'border' : undefined }]);
+        ops.push(['text', { x: r.x + (w - tw) / 2, y: cy, str: label, size: M.fontSize, weight: 600, color: n.disabled ? 'muted' : quiet ? 'text' : 'accentText' }]);
         break;
       }
     }

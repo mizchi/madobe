@@ -1,6 +1,6 @@
 import type { App } from './app.ts';
 import type { AppManifest, AppServices } from '../platform/types.ts';
-import type { ActionRequest, SemanticNode, TreeUpdate } from '../protocol.ts';
+import type { ActionOutcome, ActionRequest, OperationStatus, SemanticNode, TreeUpdate } from '../protocol.ts';
 
 type Entry = { name: string; directory: boolean };
 type OpenFile = { disk: string; path: string };
@@ -15,12 +15,23 @@ export interface DocumentFiles {
 
 const button = (id: string, label: string, disabled = false, sensitive = false): SemanticNode =>
   ({ id, role: 'button', label, disabled, sensitive, actions: ['focus', 'click'] });
-const message = (error: unknown) => error instanceof Error ? error.message : String(error);
+function failure(error: unknown, path?: string): ActionOutcome {
+  const details = typeof error === 'object' && error ? error as { code?: unknown; message?: unknown } : undefined;
+  return {
+    ok: false,
+    code: typeof details?.code === 'string' ? details.code : 'operation_failed',
+    message: typeof details?.message === 'string' ? details.message : String(error),
+    path,
+  };
+}
+const message = (error: unknown) => failure(error).message ?? String(error);
+const statusFor = (result: ActionOutcome): OperationStatus =>
+  ({ state: result.ok ? 'succeeded' : 'failed', code: result.code, path: result.path });
 const nameOf = (path: string) => path.split('/').at(-1);
 const pathIn = (directory: string, name: string) => (directory === '/' ? '' : directory) + '/' + name;
 const pageSize = 60;
 
-function semanticApp(id: string, title: () => string, render: () => SemanticNode[], action: (req: ActionRequest) => void, mounted?: () => void) {
+function semanticApp(id: string, title: () => string, render: () => SemanticNode[], action: App["onAction"], mounted?: () => void) {
   let emit: ((update: TreeUpdate) => void) | undefined;
   let sent = new Set<string>(), focus: string | null = null;
   function publish() {
@@ -44,7 +55,7 @@ function semanticApp(id: string, title: () => string, render: () => SemanticNode
         if (req.action === 'focus') {
           focus = req.target;
           publish();
-        } else action(req);
+        } else return action(req);
       },
     } satisfies App,
   };
@@ -59,11 +70,13 @@ export function documentApps(host: {
 
   function manager(id: string): App {
     let directory = '/', entries: Entry[] = [], name = '', query = '', status = '', page = 0, busy = false;
+    let operation: OperationStatus = { state: 'running' };
+    const entryId = (entry: Entry) => 'entry-' + encodeURIComponent(pathIn(directory, entry.name));
     const matches = () => entries.filter(entry => entry.name.toLocaleLowerCase('ja').includes(query.toLocaleLowerCase('ja')));
     const view = semanticApp(id, () => 'ファイル', () => {
       const filtered = matches();
-      const rows = filtered.slice(page * pageSize, (page + 1) * pageSize).map((entry, i) => button(
-        'entry-' + (page * pageSize + i), entry.directory ? entry.name + '/' : entry.name, busy));
+      const rows = filtered.slice(page * pageSize, (page + 1) * pageSize).map(entry => button(
+        entryId(entry), entry.directory ? entry.name + '/' : entry.name, busy));
       return [
         { id: 'location', role: 'heading', label: '/data' + (directory === '/' ? '' : directory) },
         button('refresh', '更新', busy), button('up', '親フォルダーへ', busy || directory === '/'),
@@ -71,7 +84,7 @@ export function documentApps(host: {
         button('create-file', 'テキストファイルを作成', busy || !name, true),
         button('mkdir', 'フォルダーを作成', busy || !name, true),
         { id: 'search', role: 'textbox', label: 'このフォルダー内を検索', value: query, disabled: busy, actions: ['focus', 'setValue'] },
-        { id: 'status', role: 'paragraph', label: query && !busy ? filtered.length + ' 件の検索結果' : status },
+        { id: 'status', role: 'paragraph', label: query && !busy && operation.state !== 'failed' ? filtered.length + ' 件の検索結果' : status, operation },
         { id: 'entries', role: 'list', label: 'ファイルとフォルダー', children: rows.map(entry => entry.id) },
         ...rows,
         ...(filtered.length > pageSize ? [
@@ -93,31 +106,39 @@ export function documentApps(host: {
         view.publish();
         return;
       }
-      void request(async fs => {
+      const basename = name.trim();
+      const entry = matches().find(entry => entryId(entry) === req.target);
+      const creating = req.target === 'create-file' || req.target === 'mkdir';
+      const path = creating ? pathIn(directory, basename) : entry ? pathIn(directory, entry.name) : directory;
+      return request(async fs => {
         switch (req.target) {
           case 'refresh': return list(fs, directory);
           case 'up': return list(fs, directory.slice(0, directory.lastIndexOf('/')) || '/');
           case 'mkdir':
           case 'create-file': {
-            const basename = name.trim();
-            if (!basename || basename.includes('/')) throw new Error('名前を 1 つ入力してください。');
-            const path = pathIn(directory, basename);
+            if (!basename || basename.includes('/')) return { ok: false, code: 'invalid_name', message: '名前を 1 つ入力してください。' };
             if (req.target === 'mkdir') await fs.mkdir(path);
             else await fs.write(path, '', '');
             name = '';
-            await list(fs, directory);
-            if (req.target === 'create-file') await open({ disk: fs.disk, path });
-            return;
+            try {
+              await list(fs, directory);
+              if (req.target === 'create-file') await open({ disk: fs.disk, path });
+            } catch (error) {
+              return { ok: false, code: 'created_but_not_opened', path: '/data' + path, message: '作成しましたが画面を更新できませんでした。' + message(error) };
+            }
+            return { ok: true, code: 'created', path: '/data' + path };
           }
           default: {
-            const entry = matches()[Number(req.target.slice(6))];
-            if (!entry || !req.target.startsWith('entry-')) return;
-            const path = pathIn(directory, entry.name);
-            if (entry.directory) await list(fs, path);
-            else await open({ disk: fs.disk, path });
+            if (!entry) return { ok: false, code: 'not_found', message: '対象が一覧からなくなりました。' };
+            if (entry.directory) {
+              await list(fs, path);
+              return { ok: true, code: 'listed', path: '/data' + path };
+            }
+            await open({ disk: fs.disk, path });
+            return { ok: true, code: 'opened', path: '/data' + path, message: '文書を開きました。' };
           }
         }
-      });
+      }, path);
     }, () => void request(fs => list(fs, directory)));
 
     async function list(fs: DocumentFiles, path: string) {
@@ -133,13 +154,20 @@ export function documentApps(host: {
       if (error) throw new Error(error);
       await editor?.(file);
     }
-    async function request(run: (fs: DocumentFiles) => Promise<void>) {
+    async function request(run: (fs: DocumentFiles) => Promise<void | ActionOutcome>, path = directory): Promise<ActionOutcome | void> {
       if (busy) return;
       busy = true;
+      operation = { state: 'running', path: '/data' + path };
       status = 'ディスクを読み込んでいます…';
       view.publish();
-      try { await run(await host.connect()); } catch (error) { status = message(error); }
-      finally { busy = false; view.publish(); }
+      let result: ActionOutcome;
+      try { result = await run(await host.connect()) ?? { ok: true, code: 'listed', path: '/data' + directory }; }
+      catch (error) { result = failure(error, '/data' + path); }
+      operation = statusFor(result);
+      if (result.message) status = result.message;
+      busy = false;
+      view.publish();
+      return result;
     }
     return view.app;
   }
@@ -147,28 +175,56 @@ export function documentApps(host: {
   function createEditor(id: string, services: AppServices): App {
     let file: OpenFile | undefined, value = '', saved = '', version = '', busy = false, reading = false;
     let status = '', discard = false, closed = false;
+    let operation: OperationStatus = { state: 'ready' };
     const view = semanticApp(id, () => file ? nameOf(file.path) ?? 'テキストエディター' : 'テキストエディター', () => [
       { id: 'path', role: 'heading', label: file ? '/data' + file.path : 'ファイルから文書を選んでください' },
       button('save', 'ディスクに保存', busy || !file || value === saved, true),
       button('reload', discard ? '編集を破棄して読み直す' : 'ディスクから読み直す', busy || !file, true),
-      button('arrange', '端末と左右に並べる', !file),
-      { id: 'status', role: 'paragraph', label: status || (file && value !== saved ? '未保存' : '') },
+      button('arrange', '端末と並べる', !file || busy),
+      { id: 'status', role: 'paragraph', label: status || (file ? value !== saved ? '未保存' : '保存済み' : ''), operation },
       ...(file ? [{ id: 'body', role: 'textbox', label: '文書本文', value, disabled: reading, multiline: true, saveTarget: 'save', actions: ['focus', 'setValue'] } satisfies SemanticNode] : []),
     ], req => {
       if (req.target === 'body' && req.action === 'setValue') {
         const next = req.data ?? '';
-        if (new TextEncoder().encode(next).length > 128 * 1024) status = '編集できるテキストは 128 KiB までです。';
-        else { value = next; status = ''; discard = false; persist(); }
+        if (new TextEncoder().encode(next).length > 128 * 1024) {
+          status = '編集できるテキストは 128 KiB までです。';
+          const result: ActionOutcome = { ok: false, code: 'too_large', message: status };
+          operation = statusFor(result);
+          view.publish();
+          return result;
+        }
+        value = next;
+        if (!busy) {
+          status = '';
+          operation = { state: value === saved ? 'succeeded' : 'dirty', path: file && '/data' + file.path };
+        }
+        discard = false;
+        persist();
         view.publish();
         return;
       }
       if (req.action !== 'click' || !file || busy) return;
-      if (req.target === 'arrange') { status = host.arrange(id); view.publish(); return; }
-      if (req.target === 'reload') {
-        if (value !== saved && !discard) { discard = true; view.publish(); return; }
-        void open(file, undefined, true).catch(error => { status = message(error); view.publish(); });
+      if (req.target === 'arrange') {
+        const error = host.arrange(id);
+        if (!error) return { ok: true, code: 'arranged' };
+        status = error;
+        const result: ActionOutcome = { ok: false, code: 'arrangement_failed', message: error };
+        operation = statusFor(result);
+        view.publish();
+        return result;
       }
-      if (req.target === 'save' && value !== saved) void save(file);
+      if (req.target === 'reload') {
+        if (value !== saved && !discard) {
+          discard = true;
+          view.publish();
+          return { ok: false, code: 'confirmation_required', message: '編集中の内容を破棄して読み直すか確認してください。' };
+        }
+        return open(file, undefined, true).then(
+          () => ({ ok: true, code: 'reloaded', path: file && '/data' + file.path }),
+          error => failure(error, file && '/data' + file.path),
+        );
+      }
+      if (req.target === 'save' && value !== saved) return save(file);
     }, () => queueMicrotask(() => {
       if (closed || file || busy) return;
       const state = services.storage.get('document');
@@ -197,6 +253,7 @@ export function documentApps(host: {
       if (!reload && value !== saved) throw new Error('編集中の文書を保存してから次のファイルを開いてください。');
       reading = busy = true;
       status = '文書を読み込んでいます…';
+      operation = { state: 'running', path: '/data' + next.path };
       view.publish();
       try {
         const data = await (await connection(next.disk)).read(next.path);
@@ -205,25 +262,35 @@ export function documentApps(host: {
         value = draft?.value ?? saved;
         version = draft?.version ?? data.version;
         discard = false;
-        status = draft && version !== data.version ? 'ディスク上の文書が変更されています。下書きを復元しました。' : '';
+        const conflict = draft && version !== data.version;
+        status = conflict ? 'ディスク上の文書が変更されています。下書きを復元しました。' : '';
+        operation = conflict ? { state: 'failed', code: 'conflict', path: '/data' + next.path } : { state: value === saved ? 'succeeded' : 'dirty', path: '/data' + next.path };
         persist();
       } catch (error) {
         status = message(error);
+        operation = statusFor(failure(error, '/data' + next.path));
         throw error;
       } finally { reading = busy = false; view.publish(); }
     }
-    async function save(target: OpenFile) {
+    async function save(target: OpenFile): Promise<ActionOutcome> {
       const sent = value;
+      const path = '/data' + target.path;
       busy = true;
       status = '保存中…';
+      operation = { state: 'running', path };
       view.publish();
+      let result: ActionOutcome;
       try {
         version = await (await connection(target.disk)).write(target.path, sent, version);
         saved = sent;
-        status = value === saved ? 'ディスクに保存しました。' : '未保存の編集があります。';
+        result = { ok: true, code: 'saved', path, message: value === saved ? 'ディスクに保存しました。' : '未保存の編集があります。' };
         persist();
-      } catch (error) { status = message(error); }
-      finally { busy = false; view.publish(); }
+      } catch (error) { result = failure(error, path); }
+      status = result.message ?? '';
+      operation = result.ok && value !== saved ? { state: 'dirty', path } : statusFor(result);
+      busy = false;
+      view.publish();
+      return result;
     }
 
     const load = (next: OpenFile) => open(next);
