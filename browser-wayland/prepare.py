@@ -104,7 +104,14 @@ printf '\\033]2;Linux shell\\007'
 
 if __name__ == "__main__":
     os.chdir(Path(__file__).resolve().parent)
-    kernel, base, disk = split_kernel(Path("node_modules/unkernel/dist/unkernel.wasm").read_bytes())
+    source = Path("../vendor/unkernel").resolve()
+    sdk = Path("node_modules/unkernel")
+    if sdk.resolve() != source:
+        raise SystemExit("Link the unkernel submodule with npm ci before preparing the guest.")
+    bundle = sdk / "dist/unkernel.wasm"
+    if not bundle.is_file() or not (sdk / "dist/web.mjs").is_file():
+        raise SystemExit("Build the unkernel SDK and kernel with npm run build:unkernel first.")
+    kernel, base, disk = split_kernel(bundle.read_bytes())
     Path("guest-data.kwsparse.gz").write_bytes(disk)
     common = base + bytes(-len(base) % 4) + newc(common_files(), ("bin", "dev", "proc", "run", "tmp"))
     foot = newc(foot_files())
