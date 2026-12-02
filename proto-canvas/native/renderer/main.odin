@@ -225,6 +225,10 @@ handle :: proc(body: []u8) {
 				id = .NS_RESIZE
 			case 5:
 				id = .NOT_ALLOWED
+			case 6:
+				id = .NWSE_RESIZE
+			case 7:
+				id = .NESW_RESIZE
 			case:
 				id = .DEFAULT
 			}

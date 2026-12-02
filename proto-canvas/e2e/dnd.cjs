@@ -10,7 +10,8 @@ const { chromium } = require('playwright');
 const root = path.join(__dirname, '..', 'www');
 const shotsDir = path.join(__dirname, '..', 'screenshots');
 const server = http.createServer((req, res) => {
-  const file = path.join(root, req.url === '/' ? 'index.html' : req.url.split('?')[0]);
+  const pathname = req.url.split('?')[0];
+  const file = path.join(root, pathname === '/' ? 'index.html' : pathname);
   if (!file.startsWith(root) || !fs.existsSync(file)) return res.writeHead(404).end();
   res.writeHead(200, { 'content-type': file.endsWith('.js') ? 'text/javascript' : 'text/html' }).end(fs.readFileSync(file));
 });
@@ -47,7 +48,7 @@ async function step(name, fn) {
   page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
-  await page.goto(`http://127.0.0.1:${server.address().port}/`);
+  await page.goto(`http://127.0.0.1:${server.address().port}/?layout=tile`);
   await page.evaluate(() => localStorage.clear());
   await page.reload();
   await page.waitForFunction(() => window.lastFrame);

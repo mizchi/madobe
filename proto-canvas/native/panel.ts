@@ -172,7 +172,7 @@ export function drawPanel(s: PanelState, x0: number, h: number, measure: Measure
   for (const l of s.status) text(l, 12, 400, 'muted');
   if (s.windows?.length) {
     text('ウィンドウ', 13, 600, 'text');
-    row([{ action: 'launcher', label: 'アプリを開く' }, { action: 'equalize', label: '均等に並べる' }]);
+    row([{ action: 'launcher', label: 'アプリを開く' }, { action: 'equalize', label: '自動整列' }]);
     for (const app of s.apps ?? []) row([{ action: `launch:${app.id}`, label: wrap(app.title, inner - 32, 13, measure, 1)[0] ?? app.id }]);
     for (const win of s.windows) {
       const label = wrap(win.title, inner - 76, 13, measure, 1)[0] ?? win.id;

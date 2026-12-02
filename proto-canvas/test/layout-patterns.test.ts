@@ -128,6 +128,30 @@ test('shell: 受け口へ運ぶと最小化してドックに入り、札を押�
   assert.ok(f.windows.find((w) => w.app === 'settings')!.tile.h > 200);
 });
 
+test('自由配置の左上リサイズは右下を固定し、画面の端と最小サイズで止まる', () => {
+  const shell = make();
+  shell.freePlacement = true;
+  shell.animations = false;
+  const time = { now: 0 };
+  const notes = tileOf(shell, 'notes', time)!;
+  shell.pointerDown(notes.x + 2, notes.y + 2);
+  shell.pointerMove(-500, -500);
+  shell.pointerUp();
+  const grown = tileOf(shell, 'notes', time)!;
+  assert.equal(grown.x, 8);
+  assert.equal(grown.y, 8);
+  assert.equal(grown.x + grown.w, notes.x + notes.w);
+  assert.equal(grown.y + grown.h, notes.y + notes.h);
+
+  shell.pointerDown(grown.x + 2, grown.y + 2);
+  shell.pointerMove(W, H);
+  shell.pointerUp();
+  const shrunk = tileOf(shell, 'notes', time)!;
+  assert.ok(shrunk.w >= 120 && shrunk.h >= 110);
+  assert.equal(shrunk.x + shrunk.w, notes.x + notes.w);
+  assert.equal(shrunk.y + shrunk.h, notes.y + notes.h);
+});
+
 test('shell: 最後の窓は最小化できない', () => {
   const shell = make();
   shell.frame(W, H, 0);

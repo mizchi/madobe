@@ -53,6 +53,7 @@ if (argv.includes('--help') || argv.includes('-h')) {
   --theme light|dark  テーマを選ぶ
   --font <ttf>        描画に使うフォント
   --kv <file>         データの保存先
+  --layout tile       タイトルバーのドラッグをタイルの組み替えに使う
   --fresh             前回のウィンドウ配置を復元せずに起動する
   --package <json>    アプリのマニフェストを読み込む（複数指定可）
   --pty               ターミナルからホストのシェルを利用できるようにする
@@ -159,7 +160,7 @@ for (const path of packagePaths) {
 }
 kv.set(PACKAGES_KEY, JSON.stringify(packagePaths));
 
-const platform = createPlatform({ apps: [...builtinManifests, terminal, ...packageManifests], initial: ['todo', 'settings', 'notes'], measure, templates, kv, restoreSession: !flag('--fresh') });
+const platform = createPlatform({ apps: [...builtinManifests, terminal, ...packageManifests], initial: ['todo', 'settings', 'notes'], measure, templates, kv, restoreSession: !flag('--fresh'), freePlacement: opt('--layout') !== 'tile' });
 if (flag('--pty')) platform.services.pty = directPtyConnector();
 const theme: ThemeName = (opt('--theme') as ThemeName | undefined) ?? (kv.get('platform.theme') === 'dark' ? 'dark' : 'light');
 const colors = THEMES[theme];
@@ -167,6 +168,7 @@ const colors = THEMES[theme];
 let shell: Shell = platform.shell;
 let workspace: 1 | 2 = 1;
 const switchWorkspace = (n: number) => {
+  shell.pointerCancel();
   resetComposition();
   workspace = n === 2 ? 2 : 1;
   shell = workspace === 1 ? platform.shell : platform.agentShell;
@@ -639,6 +641,9 @@ async function onInput(e: RendererEvent) {
       break;
     }
     case 'blur':
+      shell.pointerCancel();
+      pointerInPanel = false;
+      pendingDouble = null;
       pressedCandidate = null;
       resetComposition();
       break;
@@ -761,6 +766,7 @@ if (control)
     await settle();
     switch (c.t) {
       case 'state': {
+        const access = shell.accessibility();
         const texts = lastOps.filter((o) => o[0] === 'text').map((o) => (o[1] as { str: string }).str);
         reply({
           t: 'state',
@@ -769,7 +775,8 @@ if (control)
           size,
           panelFocus,
           windows: shell.windows().map((w) => ({ id: w.id, title: w.title })),
-          focused: shell.accessibility().windows.find((w) => w.focused)?.app ?? null,
+          focused: access.windows.find(w => w.focused)?.app ?? null,
+          windowRects: Object.fromEntries(access.windows.map(w => [w.app, w.rect])),
           ime: ime.t,
           selection: ime.t === 'ime-enable' ? { anchor: ime.anchor, cursor: ime.cursor, caret: ime.caret } : null,
           imeBackend: appIme ? 'azookey' : 'system',

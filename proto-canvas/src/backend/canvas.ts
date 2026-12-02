@@ -23,6 +23,7 @@ export interface BackendEvents {
   pointerDown(x: number, y: number): void;
   pointerMove(x: number, y: number): void;
   pointerUp(): void;
+  pointerCancel(): void;
   doubleClick(x: number, y: number): void;
   wheel(x: number, y: number, dy: number): void;
   input(msg: ImeFromHost): void;
@@ -79,7 +80,10 @@ export function createCanvasBackend(canvas: HTMLCanvasElement, sink: HTMLTextAre
     const r = canvas.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
+  let primaryPointer: number | undefined;
   canvas.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || primaryPointer !== undefined) return;
+    primaryPointer = e.pointerId;
     const p = local(e);
     canvas.setPointerCapture(e.pointerId);
     ev.pointerDown(p.x, p.y);
@@ -87,10 +91,20 @@ export function createCanvasBackend(canvas: HTMLCanvasElement, sink: HTMLTextAre
     sink.focus({ preventScroll: true });
   });
   canvas.addEventListener('pointermove', (e) => {
+    if (primaryPointer !== undefined && primaryPointer !== e.pointerId) return;
     const p = local(e);
     ev.pointerMove(p.x, p.y);
   });
-  canvas.addEventListener('pointerup', () => ev.pointerUp());
+  canvas.addEventListener('pointerup', e => {
+    if (primaryPointer !== e.pointerId || e.button !== 0) return;
+    primaryPointer = undefined;
+    ev.pointerUp();
+  });
+  canvas.addEventListener('lostpointercapture', e => {
+    if (primaryPointer !== e.pointerId) return;
+    primaryPointer = undefined;
+    ev.pointerCancel();
+  });
   canvas.addEventListener(
     'wheel',
     (e) => {

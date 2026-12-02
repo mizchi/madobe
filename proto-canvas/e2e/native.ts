@@ -42,6 +42,7 @@ interface State {
   workspace: number;
   windows: { id: string; title: string }[];
   focused: string | null;
+  windowRects: Record<string, Rect>;
   ime: string;
   composition: { preedit: string; candidates: string[] } | null;
   panelFocus: string | null;
@@ -218,6 +219,25 @@ await step('ホストの窓一覧で最小化・復帰・最大化し、キー�
   assert.ok((await host.state()).buttons.some(b => b.action === 'zoom:notes' && b.label === '元の大きさ'));
   await host.cmd({ t: 'key', code: 'Backquote', key: '`', alt: true, shift: false });
   assert.equal((await host.state()).focused, 'todo');
+});
+
+await step('窓をドラッグして重ね、角でリサイズし、自動整列に戻す', async () => {
+  const { todo, notes } = (await host.state()).windowRects;
+  const drag = async (x: number, y: number, dx: number, dy: number) => {
+    await host.cmd({ t: 'down', x, y, clicks: 1 });
+    await host.cmd({ t: 'move', x: x + dx, y: y + dy });
+    await host.cmd({ t: 'up' });
+  };
+  await drag(todo.x + 15, todo.y + 15, 100, 0);
+  const moved = (await host.state()).windowRects.todo;
+  assert.equal(Math.round(moved.x - todo.x), 100);
+  assert.deepEqual((await host.state()).windowRects.notes, notes);
+  await drag(moved.x + moved.w - 2, moved.y + moved.h - 2, -50, -65);
+  const resized = (await host.state()).windowRects.todo;
+  assert.equal(Math.round(moved.w - resized.w), 50);
+  assert.equal(Math.round(moved.h - resized.h), 65);
+  await host.press('equalize');
+  await waitForState(host, s => Math.abs(s.windowRects.todo.x - todo.x) < 1, '自動整列で元の位置に戻る');
 });
 
 await step('ポインタ: Todo のチェックを押すと、意味的な操作になり、保存はファイル (KeyValue) に書かれる', async () => {

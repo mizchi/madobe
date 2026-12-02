@@ -8,6 +8,7 @@ import type { ActionName, Actor, AppId, Measure } from '../protocol.ts';
 import { Shell } from '../shell.ts';
 import { allApps, leaves } from '../tiling.ts';
 import type { TileNode } from '../tiling.ts';
+import type { WindowPlacement } from '../window-placement.ts';
 import { AppRegistry } from './registry.ts';
 import { ServiceHost } from './services.ts';
 import type { KeyValue } from './services.ts';
@@ -24,6 +25,7 @@ export interface PlatformConfig {
   kv: KeyValue;
   /** 前回のセッション (開いていた窓と配置) を復元する */
   restoreSession?: boolean;
+  freePlacement?: boolean;
 }
 
 /** 保存するセッション */
@@ -33,6 +35,8 @@ export interface Session {
   tiles: TileNode;
   minimized: AppId[];
   zoomed: AppId | null;
+  placements?: WindowPlacement[];
+  focused?: AppId;
 }
 
 export interface Platform {
@@ -94,13 +98,25 @@ export function createPlatform(cfg: PlatformConfig): Platform {
   else for (const app of cfg.initial) open(app, registry.nextId(app));
 
   shell = new Shell(apps, cfg.measure, cfg.templates);
+  shell.freePlacement = cfg.freePlacement ?? false;
   shell.factory = registry;
   shell.onWindowClosed = (id) => registry.forget(id);
   if (session) {
     shell.tiles = session.tiles;
     shell.minimized = session.minimized;
     shell.zoomed = session.zoomed;
-    shell.showWindow(shell.zoomed ?? leaves(shell.tiles)[0]);
+    if (shell.freePlacement && Array.isArray(session.placements)) {
+      const ids = new Set(session.windows.map(w => w.id));
+      shell.placements = session.placements.filter(p => {
+        if (!p?.rect || !ids.has(p.app)) return false;
+        const { x, y, w, h } = p.rect;
+        if (![x, y, w, h].every(Number.isFinite) || w <= 0 || h <= 0) return false;
+        ids.delete(p.app);
+        return true;
+      });
+    }
+    const shown = leaves(shell.tiles);
+    shell.showWindow(shell.zoomed ?? (session.focused && shown.includes(session.focused) ? session.focused : shown[0]));
   }
   const sh = shell;
   services.launch = (appId, by) => {
@@ -115,6 +131,7 @@ export function createPlatform(cfg: PlatformConfig): Platform {
   const desk = createAgentDeskApp('agent-desk', services) as App & { refresh(): void };
   const ash = new Shell([desk], cfg.measure, memoryStorage()); // template の保存先は分ける (2 つの cache が同じ場所を上書きしないように)
   agentShell = ash;
+  ash.freePlacement = sh.freePlacement;
   ash.policy.agentDirect = true;
   ash.badge = 'agent のワークスペース';
   ash.factory = {
@@ -161,7 +178,7 @@ export function createPlatform(cfg: PlatformConfig): Platform {
     },
     saveSession() {
       const l = sh.getLayout();
-      const s: Session = { v: 1, windows: sh.windows().map((w) => ({ id: w.id, app: registry.appOf(w.id) ?? w.id })), tiles: l.tiles, minimized: l.minimized, zoomed: l.zoomed };
+      const s: Session = { v: 1, windows: sh.windows().map((w) => ({ id: w.id, app: registry.appOf(w.id) ?? w.id })), tiles: l.tiles, minimized: l.minimized, zoomed: l.zoomed, placements: l.placements, focused: sh.focusedWindow };
       const json = JSON.stringify(s);
       if (json !== lastSaved) {
         cfg.kv.set(SESSION_KEY, json);

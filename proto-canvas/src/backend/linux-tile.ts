@@ -1,3 +1,4 @@
+import type { Rect } from '../protocol.ts';
 import type { AppManifest } from '../platform/types.ts';
 import { layoutKey } from './keys.ts';
 import type { Frame, Shell } from '../shell.ts';
@@ -11,6 +12,29 @@ function launchUrl() {
   }
   for (const relay of params.getAll('relay')) guestURL.searchParams.append('relay', relay);
   return guestURL.href;
+}
+
+/** A DOM guest is painted above the canvas. Clip it wherever the shell paints over it. */
+function clipGuest(rect: Rect, blockers: Rect[]): string {
+  let visible = [rect];
+  for (const blocker of blockers) visible = visible.flatMap(part => {
+    const left = Math.max(part.x, blocker.x), top = Math.max(part.y, blocker.y);
+    const right = Math.min(part.x + part.w, blocker.x + blocker.w);
+    const bottom = Math.min(part.y + part.h, blocker.y + blocker.h);
+    if (right <= left || bottom <= top) return [part];
+    return [
+      { ...part, h: top - part.y },
+      { ...part, y: bottom, h: part.y + part.h - bottom },
+      { x: part.x, y: top, w: left - part.x, h: bottom - top },
+      { x: right, y: top, w: part.x + part.w - right, h: bottom - top },
+    ].filter(p => p.w > 0 && p.h > 0);
+  });
+  if (visible[0] === rect) return '';
+  if (!visible.length) return 'inset(100%)';
+  return 'path("' + visible.map(p => {
+    const x = p.x - rect.x, y = p.y - rect.y;
+    return `M ${x.toFixed(3)} ${y.toFixed(3)} h ${p.w.toFixed(3)} v ${p.h.toFixed(3)} h -${p.w.toFixed(3)} Z`;
+  }).join(' ') + '")';
 }
 
 /** The iframe owns the guest Worker. Keep it mounted across layout changes, and remove it on close. */
@@ -58,7 +82,6 @@ export function linuxTile(stage: HTMLElement, activeShell: () => Shell, focusShe
         surface.contentDocument?.addEventListener('pointerdown', () => {
           const shell = activeShell();
           shell.activate(id, 'root');
-          shell.onChange();
         }, { capture: true });
       });
       return {
@@ -77,12 +100,18 @@ export function linuxTile(stage: HTMLElement, activeShell: () => Shell, focusShe
   };
 
   function draw(frame: Frame, shell: Shell) {
+    const windows = frame.windows.filter(w => w.content);
     for (const [id, surface] of surfaces) {
-      const visible = frame.windows.find(w => w.app === id)?.content;
+      const index = windows.findIndex(w => w.app === id);
+      const visible = windows[index]?.content;
       surface.hidden = !visible || Boolean(shell.windowDrag()?.active);
       if (!visible || surface.hidden) continue;
       const { x, y, w, h } = visible;
-      Object.assign(surface.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: Math.max(0, h) + 'px' });
+      const blockers = [...windows.slice(index + 1).map(window => window.tile), ...frame.overlays];
+      Object.assign(surface.style, {
+        left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px',
+        clipPath: clipGuest(visible, blockers),
+      });
       if (!surface.isConnected) stage.append(surface);
     }
   }

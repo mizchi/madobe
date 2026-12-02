@@ -4,7 +4,7 @@ import type { ColorToken, DrawOp } from '../src/protocol.ts';
 
 export const MSG = { font: 1, frame: 2, capture: 3, ime: 4, cursor: 5, quit: 6 } as const;
 const OP = { rect: 1, text: 2, clip: 3, layer: 4, pop: 5 } as const;
-export const CURSOR: Record<string, number> = { default: 0, pointer: 1, grab: 2, grabbing: 2, 'col-resize': 3, 'row-resize': 4, 'not-allowed': 5 };
+export const CURSOR: Record<string, number> = { default: 0, pointer: 1, grab: 2, grabbing: 2, 'col-resize': 3, 'row-resize': 4, 'not-allowed': 5, 'nwse-resize': 6, 'nesw-resize': 7 };
 
 /** '#rrggbb' → 0xAABBGGRR (Odin の Color) */
 export const rgba = (hex: string) => {

@@ -59,6 +59,7 @@ const backend = createCanvasBackend(canvas, sink, {
   pointerDown: (x, y) => shell?.pointerDown(x, y),
   pointerMove: (x, y) => shell?.pointerMove(x, y),
   pointerUp: () => shell?.pointerUp(),
+  pointerCancel: () => shell?.pointerCancel(),
   doubleClick: (x, y) => shell?.doubleClick(x, y),
   wheel: (x, y, dy) => shell?.wheel(x, y, dy),
   input: (m) => shell?.input(m),
@@ -241,6 +242,7 @@ const platform = createPlatform({
   kv: perf ? memoryKeyValue() : localKeyValue,
   // ?session=off で前回の窓を復元しない
   restoreSession: !perf && params.get('session') !== 'off',
+  freePlacement: params.get('layout') !== 'tile',
 });
 shell = platform.shell;
 // 窓・配置が変わったら、すぐにセッションを保存する (変わっていなければ書かない)
@@ -253,6 +255,7 @@ platform.agentShell.onChange = schedule;
 // ワークスペース: Alt+1 で人の、Alt+2 で agent のワークスペースを見る (どちらの窓も動き続ける)
 let workspace: 1 | 2 = 1;
 function switchWorkspace(n: number) {
+  shell.pointerCancel();
   workspace = n === 2 ? 2 : 1;
   shell = workspace === 1 ? platform.shell : platform.agentShell;
   Object.assign(window, { shell });
@@ -430,9 +433,12 @@ panel.innerHTML = `
   <div id="pkgErr" class="err" role="alert"></div>
 
   <h2>レイアウト</h2>
-  <div class="row"><label><input type="checkbox" id="live"> ライブプレビュー (ほかの窓が場所を空ける)</label></div>
-  <div class="muted">タイトルバーを掴んで運ぶ: 端で分割 / 中央で入れ替え / タイトルバーでタブ / 境界で差し込み / 外周で全体の端 / 下の受け口で最小化。
-  ダブルクリック: タイトルバーでズーム、境界で均等。Alt+方向キーで隣と入れ替え、Alt+Enter ズーム、Alt+M 最小化、Alt+E 均等。</div>
+  <div class="row"><button id="arrange-windows" data-arrange="1">自動整列</button>
+  ${params.get('layout') === 'tile' ? '<label><input type="checkbox" id="live"> ライブプレビュー</label>' : ''}</div>
+  <div class="muted">${params.get('layout') === 'tile'
+    ? 'タイトルバーを掴んでタイルを分割・入れ替え・タブ化。Alt+方向キーで隣と入れ替え。'
+    : 'タイトルバーをドラッグして移動、窓の端や角をドラッグしてリサイズ。'}
+  Alt+Enter で最大化、Alt+M で最小化、Alt+E で自動整列。</div>
 
   <h2>Agent の提案</h2>
   <div class="row"><label><input type="checkbox" id="auto"> sensitive でない提案は自動承認</label></div>
@@ -483,7 +489,7 @@ fullscreen.onclick = async () => {
 $<HTMLTextAreaElement>('proposalJson').value = JSON.stringify(SAMPLE_PROPOSAL, null, 2);
 $<HTMLTextAreaElement>('tplJson').value = JSON.stringify(SAMPLE_CARD, null, 2);
 
-$<HTMLInputElement>('live').addEventListener('change', (e) => {
+$<HTMLInputElement>('live')?.addEventListener('change', (e) => {
   shell.previewMode = (e.target as HTMLInputElement).checked ? 'live' : 'overlay';
   backend.focusInput();
 });
@@ -558,6 +564,7 @@ panel.addEventListener('click', (e) => {
     shell.applyLayout({ type: 'zoom', app: shell.zoomed === d.zoomWin ? null : d.zoomWin }, 'human');
   }
   else if (d.closeWin) shell.applyLayout({ type: 'close', app: d.closeWin }, 'human');
+  else if (d.arrange) shell.applyLayout({ type: 'equalize' }, 'human');
   else if (d.ws) switchWorkspace(Number(d.ws));
   // 持ち込みに答える (人だけ)
   else if (d.merge) platform.services.answerMerge(d.merge, d.ok === '1', 'human');
@@ -747,7 +754,7 @@ function render() {
   backend.ime(frame.ime);
   backend.setCursor(frame.cursor);
   // パネルの DOM はアニメーション中は更新しない (重い)。止まったら更新する
-  if (!frame.animating && !shell.windowDrag()?.active) {
+  if (!frame.animating && !shell.windowDrag()?.active && !shell.placingWindow) {
     renderPanel(frame);
     aria.update(shell.accessibility());
     announce();
