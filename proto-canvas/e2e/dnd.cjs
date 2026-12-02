@@ -122,17 +122,22 @@ async function step(name, fn) {
   });
 
   await step('最小幅を下回る分割は赤いプレビューになり、離しても変わらない', async () => {
-    await page.setViewportSize({ width: 1000, height: 900 }); // canvas は 620px
-    await page.waitForTimeout(200);
-    const before = await leaves();
-    const s = await tile('notes');
-    const g = await drag('todo', s.x + s.w - 40, s.y + s.h / 2, { shot: 'dnd-4-invalid.png' });
-    assert.equal(g.valid, false);
-    assert.match(g.reason, /最小幅/);
-    assert.equal(await page.evaluate(() => window.lastFrame.cursor), 'not-allowed');
-    await settle();
-    assert.deepEqual(await leaves(), before);
-    await page.setViewportSize({ width: 1680, height: 900 });
+    await page.setViewportSize({ width: 1000, height: 900 });
+    try {
+      await page.waitForTimeout(200);
+      const before = await leaves();
+      const n = await tile('notes');
+      const g = await drag('todo', n.x + n.w - 40, n.y + n.h / 2, { release: false, shot: 'dnd-4-invalid.png' });
+      assert.equal(g.valid, false);
+      assert.match(g.reason, /最小幅/);
+      assert.equal(await page.evaluate(() => window.lastFrame.cursor), 'not-allowed');
+      await page.mouse.up();
+      await settle();
+      assert.deepEqual(await leaves(), before);
+    } finally {
+      await page.mouse.up();
+      await page.setViewportSize({ width: 1680, height: 900 });
+    }
   });
 
   // ---- ここからは各パターンを初期配置から試す ----
@@ -220,6 +225,7 @@ async function step(name, fn) {
 
   await step('agent: レイアウトの提案を破線でプレビューし、承認で実行する', async () => {
     await reset();
+    await page.click('#center-developer > summary');
     await page.click('#sampleLayout');
     await page.click('#propose');
     await page.waitForSelector('#proposals button[data-op="approve"]');

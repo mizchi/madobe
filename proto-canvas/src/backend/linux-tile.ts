@@ -90,7 +90,8 @@ export function linuxTile(stage: HTMLElement, activeShell: () => Shell, focusShe
           if (e.key === 'F6') {
             e.preventDefault();
             e.stopImmediatePropagation();
-            document.querySelector<HTMLElement>('#panel button:not(:disabled), #panel select')?.focus();
+            document.querySelector<HTMLElement>('#panel:not([hidden]) #close-center')?.focus();
+            if (document.getElementById('panel')?.hidden) document.getElementById('center-toggle')?.focus();
             return;
           }
           if (!e.altKey) return;

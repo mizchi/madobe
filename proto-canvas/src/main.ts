@@ -8,6 +8,8 @@ import { createAriaMirror } from './backend/aria.ts';
 import { mountLinuxSettings } from './backend/linux-settings.ts';
 import { linuxTile } from './backend/linux-tile.ts';
 import { createCanvasBackend } from './backend/canvas.ts';
+import { controlCenter, navigation } from './backend/control-center.ts';
+import { setDesktopLocale, text } from './backend/desktop-locale.ts';
 import type { CacheEntry, Storage } from './cache.ts';
 import type { ViewTemplate } from './catalog.ts';
 import type { ActionName, Measure } from './protocol.ts';
@@ -450,91 +452,57 @@ const SAMPLE_CARD: ViewTemplate = {
 };
 const SAMPLE_BAD: ViewTemplate = { type: 'box', axis: 'vertical', children: [{ type: 'text', text: { bind: 'label' }, size: 16 }] };
 
-panel.innerHTML = `
-  <h2>コントロールセンター</h2>
-  <div class="row"><label>テーマ <select id="theme"><option value="system">システムに従う</option><option value="light">ライト</option><option value="dark">ダーク</option></select></label> <button id="fullscreen" hidden>全画面表示</button></div>
-  <div class="row" role="group" aria-label="ワークスペース">ワークスペース <button data-ws="1" id="ws1">人 (Alt+1)</button><button data-ws="2" id="ws2">agent (Alt+2)</button></div>
-  <div id="merge-result" role="status"></div>
-  <div id="merges"></div>
-  <div id="intents"></div>
-  <div id="prompts"></div>
-  <div id="notices"></div>
-
-  <h2>アプリ</h2>
-  <div class="row" id="installed"></div>
-  <div class="muted">F6 でデスクトップとこのパネルの間を移る。Alt+L でランチャー (それ自体も意味ツリーを出すアプリ)。Alt + バッククォートで次の窓、Shift を加えて前の窓へ。</div>
-  ${linux ? `<details class="guest-settings"><summary>Linux の起動設定</summary>
-    <form id="guest-settings">
-      <label>実行環境 <select name="engine"><option value="auto">自動</option><option value="unkernel">unkernel / kwemu</option><option value="host">Odin / kwemu</option><option value="hybrid">Odin / ハイブリッド CPU</option><option value="odin">Odin / 独立 CPU</option></select></label>
-      <label>メモリ <select name="ram"><option value="96">96 MiB</option><option value="128">128 MiB</option><option value="256">256 MiB</option></select></label>
-      <label>画面 <select name="screen"><option value="wayland">Wayland 端末</option><option value="fb">フレームバッファ</option></select></label>
-      <label>ネットワーク <select name="network"><option value="none">外部接続なし</option><option value="fetch">登録先への HTTP</option><option value="wisp">Wisp 中継</option></select></label>
-      <label>中継 URL <input name="servers" placeholder="wss://…" spellcheck="false"></label>
-      <label>永続ディスク名 <input name="volume" pattern="[a-z0-9][a-z0-9\\-]{0,47}" maxlength="48" placeholder="省略時は保存しない" spellcheck="false"></label>
-      <fieldset id="volume-tools"><legend>永続ディスクの管理</legend>
-        <button type="button" data-volume="export">書き出す</button>
-        <label>バックアップ <input type="file" name="archive" accept=".gz"></label>
-        <button type="button" data-volume="import">復元</button>
-        <button type="button" data-volume="reset">初期化</button>
-      </fieldset>
-      <label><input type="checkbox" name="files"> ファイルを /shared で共有</label>
-      <label><input type="checkbox" name="audio"> Linux の音声</label>
-      <button>次回の起動設定を保存</button><output role="status"></output>
-    </form></details>` : ''}
-  <h2>ウィンドウ</h2>
-  <div id="openWins"></div>
-  <div class="row"><label>パッケージ <input id="pkgUrl" value="packages/todo-rs/app.json" size="28" spellcheck="false" aria-label="パッケージ (app.json) の URL"></label><button id="pkgInstall">入れる</button></div>
-  <div class="muted">WIT のコンポーネントのアプリ (app.json + .wasm)。glue はホストが .wasm から作り、パッケージの JS は動かさない。能力は import として渡す (宣言していない import を持つものは入らない)。</div>
-  <div id="pkgErr" class="err" role="alert"></div>
-
-  <h2>レイアウト</h2>
-  <div class="row"><button id="arrange-windows" data-arrange="1">自動整列</button>
-  ${params.get('layout') === 'tile' ? '<label><input type="checkbox" id="live"> ライブプレビュー</label>' : ''}</div>
-  <div class="muted">${params.get('layout') === 'tile'
-    ? 'タイトルバーを掴んでタイルを分割・入れ替え・タブ化。Alt+方向キーで隣と入れ替え。'
-    : 'タイトルバーで移動、端や角でリサイズ。画面の上端で放すと最大化し、下へ引くと元のサイズに戻る。'}
-  Alt+Enter で最大化、Alt+M で最小化、Alt+E で自動整列。</div>
-
-  <h2>Agent の提案</h2>
-  <div class="row"><label><input type="checkbox" id="auto"> sensitive でない提案は自動承認</label></div>
-  <div id="proposals"></div>
-  <textarea class="json" id="proposalJson" spellcheck="false"></textarea>
-  <div class="row"><button class="primary" id="propose">提案する (agent として)</button><button id="sampleAction">例: 操作</button><button id="sampleLayout">例: レイアウト</button></div>
-  <div id="proposeErr" class="err"></div>
-
-  <h2>View Template (LLM の出力の代わり)</h2>
-  <div class="row"><select id="sigSel"></select></div>
-  <textarea class="json" id="tplJson" spellcheck="false"></textarea>
-  <div class="row">
-    <button id="sampleCard">サンプル: カード</button>
-    <button id="sampleBad">サンプル: 不正 (操作を落とす)</button>
-  </div>
-  <div class="row">
-    <button class="primary" id="applyTpl">適用 (ephemeral)</button>
-    <button id="pinTpl">好み: pin</button>
-    <button id="rejectTpl">reject</button>
-    <button id="clearTpl">削除</button>
-  </div>
-  <div id="tplErr" class="err"></div>
-  <div id="cache"></div>
-
-  <h2>Window</h2>
-  <div id="wins"></div>
-
-  <h2>Semantic Tree (agent から見える形)</h2>
-  <div class="row"><select id="treeApp"></select></div>
-  <pre id="tree"></pre>
-
-  <h2>監査ログ</h2>
-  <pre id="audit"></pre>
-`;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-if (linux) mountLinuxSettings($<HTMLFormElement>('guest-settings'), disk => { if (!perf) localKeyValue.set(DOCUMENT_DISK_KEY, disk); });
+const header = $('desktop-header');
+header.innerHTML = navigation;
+panel.innerHTML = controlCenter(Boolean(linux), params.get('layout') === 'tile');
+
 const fullscreen = $<HTMLButtonElement>('fullscreen');
 fullscreen.hidden = !document.fullscreenEnabled;
-document.addEventListener('fullscreenchange', () => {
-  fullscreen.textContent = document.fullscreenElement ? '全画面表示を終了' : '全画面表示';
+const updateFullscreen = () => {
+  fullscreen.textContent = document.fullscreenElement
+    ? text('全画面表示を終了', 'Exit fullscreen') : text('全画面表示', 'Fullscreen');
+};
+document.addEventListener('fullscreenchange', updateFullscreen);
+
+const centerToggle = $<HTMLButtonElement>('center-toggle');
+function showCenter(show: boolean) {
+  panel.hidden = !show;
+  document.body.classList.toggle('center-hidden', !show);
+  centerToggle.setAttribute('aria-expanded', String(show));
+}
+header.addEventListener('click', (event) => {
+  const button = (event.target as Element).closest('button');
+  if (!button) return;
+  if (button.dataset.ws) {
+    switchWorkspace(Number(button.dataset.ws));
+    backend.focusInput();
+  } else if (button.dataset.center) {
+    showCenter(true);
+    const section = $<HTMLDetailsElement>('center-' + button.dataset.center);
+    for (const entry of panel.querySelectorAll<HTMLDetailsElement>('.center-section')) entry.open = entry === section;
+    section.querySelector('summary')?.focus({ preventScroll: true });
+    section.scrollIntoView({ block: 'start' });
+  } else if (button === centerToggle) showCenter(panel.hidden);
 });
+$('close-center').onclick = () => {
+  showCenter(false);
+  centerToggle.focus();
+};
+
+const localeSelect = $<HTMLSelectElement>('locale');
+localeSelect.value = !perf && localKeyValue.get('platform.locale') === 'en' ? 'en' : 'ja';
+function applyLocale() {
+  setDesktopLocale(localeSelect.value);
+  updateFullscreen();
+}
+applyLocale();
+localeSelect.addEventListener('change', () => {
+  applyLocale();
+  if (!perf) localKeyValue.set('platform.locale', localeSelect.value);
+  schedule();
+});
+if (linux) mountLinuxSettings($<HTMLFormElement>('guest-settings'), disk => { if (!perf) localKeyValue.set(DOCUMENT_DISK_KEY, disk); });
 fullscreen.onclick = async () => {
   try {
     if (document.fullscreenElement) await document.exitFullscreen();
@@ -620,7 +588,6 @@ panel.addEventListener('click', (e) => {
   }
   else if (d.closeWin) shell.applyLayout({ type: 'close', app: d.closeWin }, 'human');
   else if (d.arrange) shell.applyLayout({ type: 'equalize' }, 'human');
-  else if (d.ws) switchWorkspace(Number(d.ws));
   // 持ち込みに答える (人だけ)
   else if (d.merge) platform.services.answerMerge(d.merge, d.ok === '1', 'human');
   // アプリどうしの書き込みの依頼に答える (人だけ)
@@ -634,7 +601,7 @@ const openApps = () => shell.windows().map((w) => w.id);
 if (packageWarnings.length) $('pkgErr').textContent = packageWarnings.join('\n');
 $('pkgInstall').addEventListener('click', async () => {
   const url = $<HTMLInputElement>('pkgUrl').value.trim();
-  $('pkgErr').textContent = '読み込み中…';
+  $('pkgErr').textContent = text('読み込み中…', 'Loading…');
   const r = await readPackage(url);
   const why = r.ok ? platform.install(r.manifest) : r.errors.join('\n');
   $('pkgErr').textContent = why;
@@ -644,7 +611,8 @@ $('pkgInstall').addEventListener('click', async () => {
     localKeyValue.set(QUARANTINE_KEY, JSON.stringify([...quarantined]));
     localKeyValue.set(PACKAGES_KEY, JSON.stringify([...new Set([...packageUrls, url])]));
     packageUrls.push(url);
-    aria.announce(`${r.ok ? r.manifest.title : ''} を入れた`);
+    const title = r.ok ? r.manifest.title : '';
+    aria.announce(text(`${title} を入れた`, `Installed ${title}`));
   }
   schedule();
 });
@@ -652,8 +620,9 @@ $('pkgInstall').addEventListener('click', async () => {
 window.addEventListener('keydown', (e) => {
   if (e.key !== 'F6') return;
   e.preventDefault();
-  if (panel.contains(document.activeElement)) backend.focusInput();
-  else panel.querySelector<HTMLElement>('button:not([disabled]), select, input, textarea')?.focus();
+  if (panel.contains(document.activeElement) || header.contains(document.activeElement)) backend.focusInput();
+  else if (panel.hidden) centerToggle.focus();
+  else (panel.querySelector<HTMLElement>('#center-activity[open] :is([data-merge], [data-intent], [data-grant], [data-op])') ?? $('close-center')).focus();
 });
 // テーマ: システムに従う / ライト / ダーク。<html data-theme> を切り替え、Canvas の backend は CSS 変数を読み直す
 const THEME_KEY = 'platform.theme';
@@ -668,33 +637,66 @@ themeSel.addEventListener('change', () => {
   applyTheme(themeSel.value);
   if (!perf) localKeyValue.set(THEME_KEY, themeSel.value);
   schedule();
-  backend.focusInput();
+});
+
+const accent = $<HTMLSelectElement>('accent');
+const savedAccent = perf ? null : localKeyValue.get('platform.accent');
+accent.value = savedAccent === 'plum' || savedAccent === 'teal' ? savedAccent : 'blue';
+function applyAccent() {
+  document.documentElement.dataset.accent = accent.value;
+}
+applyAccent();
+accent.addEventListener('change', () => {
+  applyAccent();
+  if (!perf) localKeyValue.set('platform.accent', accent.value);
+  schedule();
 });
 
 function escapeHtml(s: string) {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }
 
+let previousAttention = new Set<string>();
+const proposalStatus = {
+  pending: '承認待ち', approved: '承認済み', running: '実行中', rejected: '却下',
+  done: '完了', failed: '失敗', stale: '期限切れ',
+} as const;
+const englishAppTitles: Record<string, string> = { linux: 'Linux Terminal', files: 'Files', editor: 'Text Editor', launcher: 'Launcher', 'agent-desk': 'Agent workspace' };
 function renderPanel(frame: ReturnType<Shell['frame']>) {
   const sv = platform.services;
-  const mergeResult = mergeDecisionLabel(sv.lastMergeDecision);
+  const decision = sv.lastMergeDecision;
+  const mergeResult = text(mergeDecisionLabel(decision),
+    !decision || decision.status === 'pending' ? '' : decision.status === 'stale'
+      ? `Merge ${decision.id} conflicted. Personal changes were kept.`
+      : `Merge ${decision.id} ${decision.status}.`);
   if ($('merge-result').textContent !== mergeResult) $('merge-result').textContent = mergeResult;
   $('ws1').setAttribute('aria-pressed', String(workspace === 1));
   $('ws2').setAttribute('aria-pressed', String(workspace === 2));
-  $('ws1').className = workspace === 1 ? 'primary' : '';
-  $('ws2').className = workspace === 2 ? 'primary' : '';
-  const shortV = (v: string | undefined) => escapeHtml(v === undefined ? '(なし)' : v.length > 60 ? `${v.slice(0, 60)}…` : v);
+  const attention = [
+    ...sv.merges.filter(m => m.status === 'pending').map(m => 'merge:' + m.id),
+    ...sv.intents.filter(i => i.status === 'pending').map(i => 'intent:' + i.id),
+    ...sv.prompts.filter(p => p.status === 'pending').map(p => 'permission:' + p.id),
+    ...shell.proposals.filter(p => p.status === 'pending').map(p => 'proposal:' + workspace + ':' + p.id),
+    ...sv.notifications.slice(-3).map(n => 'notice:' + n.id),
+  ];
+  const badge = $('attention-count');
+  badge.hidden = attention.length === 0;
+  badge.textContent = String(attention.length);
+  const newlyPending = attention.some(id => !previousAttention.has(id));
+  previousAttention = new Set(attention);
+  if (newlyPending) $<HTMLDetailsElement>('center-activity').open = true;
+  const shortV = (v: string | undefined) => escapeHtml(v === undefined ? text('(なし)', '(none)') : v.length > 60 ? `${v.slice(0, 60)}…` : v);
   const mergesHtml = sv.merges
     .filter((m) => m.status === 'pending')
     .map(
-      (m) => `<div class="card sensitive" role="alertdialog" aria-label="持ち込みの提案"><div><b>持ち込みの提案 ${m.id}</b> (${m.by === 'agent' ? 'agent' : '人'}): ${escapeHtml(m.intent)}</div>
+      (m) => `<div class="card sensitive" role="alertdialog" aria-label="${text('持ち込みの提案', 'Merge proposal')}"><div><b>${text('持ち込みの提案', 'Merge proposal')} ${m.id}</b> (${m.by === 'agent' ? 'agent' : text('人', 'human')}): ${escapeHtml(m.intent)}</div>
         <ol>${m.changes
           .map(
             (c) => `<li>${escapeHtml(c.app)} / ${escapeHtml(c.key)}: ${shortV(c.before)} → ${shortV(c.after)}
-              <details><summary>全文</summary><div class="muted">前</div><pre>${escapeHtml(c.before ?? '(なし)')}</pre><div class="muted">後</div><pre>${escapeHtml(c.after)}</pre></details></li>`,
+              <details><summary>${text('全文', 'Full text')}</summary><div class="muted">${text('前', 'Before')}</div><pre>${escapeHtml(c.before ?? text('(なし)', '(none)'))}</pre><div class="muted">${text('後', 'After')}</div><pre>${escapeHtml(c.after)}</pre></details></li>`,
           )
           .join('')}</ol>
-        <div class="row"><button class="primary" data-merge="${m.id}" data-ok="1">人のワークスペースに書く</button><button data-merge="${m.id}" data-ok="0">却下</button></div></div>`,
+        <div class="row"><button class="primary" data-merge="${m.id}" data-ok="1">${text('人のワークスペースに書く', 'Apply to personal workspace')}</button><button data-merge="${m.id}" data-ok="0">${text('却下', 'Reject')}</button></div></div>`,
     )
     .join('');
   // 変わったときだけ書き換える (開いた「全文」やフォーカスを、ほかの更新で閉じない)
@@ -706,8 +708,11 @@ function renderPanel(frame: ReturnType<Shell['frame']>) {
   const intentsHtml = sv.intents
     .filter((i) => i.status === 'pending')
     .map(
-      (i) => `<div class="card sensitive" role="alertdialog" aria-label="アプリの依頼"><div><b>${escapeHtml(i.fromTitle)}</b> が <b>${escapeHtml(i.toTitle)}</b> に頼んでいる: ${escapeHtml(i.summary)}</div>
-        <div class="row"><button class="primary" data-intent="${i.id}" data-ok="1">実行する</button><button data-intent="${i.id}" data-ok="0">断る</button></div></div>`,
+      (i) => `<div class="card sensitive" role="alertdialog" aria-label="${text('アプリの依頼', 'App request')}"><div>${text(
+        `<b>${escapeHtml(i.fromTitle)}</b> が <b>${escapeHtml(i.toTitle)}</b> に頼んでいる: ${escapeHtml(i.summary)}`,
+        `<b>${escapeHtml(i.fromTitle)}</b> asks <b>${escapeHtml(i.toTitle)}</b>: ${escapeHtml(i.summary)}`,
+      )}</div>
+        <div class="row"><button class="primary" data-intent="${i.id}" data-ok="1">${text('実行する', 'Run')}</button><button data-intent="${i.id}" data-ok="0">${text('断る', 'Decline')}</button></div></div>`,
     )
     .join('');
   // 変わったときだけ書き換える (キーボードのフォーカスを、ほかの更新で失わない)
@@ -718,29 +723,37 @@ function renderPanel(frame: ReturnType<Shell['frame']>) {
   $('prompts').innerHTML = sv.prompts
     .filter((p) => p.status === 'pending')
     .map(
-      (p) => `<div class="card sensitive" role="alertdialog" aria-label="許可の要求"><div><b>${escapeHtml(p.appTitle)}</b> が <b>${escapeHtml(capLabel(p.capability))}</b> の許可を求めている</div>
-        <div class="row"><button class="primary" data-grant="${p.id}" data-allow="1">許可</button><button data-grant="${p.id}" data-allow="0">拒否</button></div></div>`,
+      (p) => `<div class="card sensitive" role="alertdialog" aria-label="${text('許可の要求', 'Permission request')}"><div>${text(
+        `<b>${escapeHtml(p.appTitle)}</b> が <b>${escapeHtml(capLabel(p.capability))}</b> の許可を求めている`,
+        `<b>${escapeHtml(p.appTitle)}</b> requests <b>${escapeHtml(p.capability)}</b> permission`,
+      )}</div>
+        <div class="row"><button class="primary" data-grant="${p.id}" data-allow="1">${text('許可', 'Allow')}</button><button data-grant="${p.id}" data-allow="0">${text('拒否', 'Deny')}</button></div></div>`,
     )
     .join('');
   $('notices').innerHTML = sv.notifications
     .slice(-3)
     .reverse()
-    .map((n) => `<div class="card"><span class="tag">通知</span> <b>${escapeHtml(n.title)}</b> ${escapeHtml(n.body ?? '')} <span class="muted">(${escapeHtml(n.window)})</span> <button data-dismiss="${n.id}">閉じる</button></div>`)
+    .map((n) => `<div class="card"><span class="tag">${text('通知', 'Notification')}</span> <b>${escapeHtml(n.title)}</b> ${escapeHtml(n.body ?? '')} <span class="muted">(${escapeHtml(n.window)})</span> <button data-dismiss="${n.id}">${text('閉じる', 'Close')}</button></div>`)
     .join('');
   const installed = platform.registry.list().filter(app => workspace === 1 || !app.humanOnly);
-  const html = installed.map((m) => `<button data-launch="${m.id}" title="${escapeHtml(m.description)}" ${platform.registry.has(m.id) ? '' : 'disabled'}>${escapeHtml(m.title)} を開く</button>`).join('');
+  const html = installed.map(m => {
+    const title = text(m.title, englishAppTitles[m.id] ?? m.title);
+    const label = text(`${m.title} を開く`, `Open ${title}`);
+    return `<button data-launch="${m.id}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}" ${platform.registry.has(m.id) ? '' : 'disabled'}>${escapeHtml(title)}</button>`;
+  }).join('');
   if ($('installed').innerHTML !== html) $('installed').innerHTML = html;
   const wins = shell.windows();
   const visibleCount = wins.length - shell.minimized.length;
   const winsHtml = wins.map(w => {
     const id = escapeHtml(w.id), title = escapeHtml(w.title);
     const minimized = shell.minimized.includes(w.id);
-    return `<div class="card" role="group" aria-label="${title} (${id})">
-      <button data-show-win="${id}" aria-pressed="${w.id === shell.focusedWindow}">${title}</button>
-      <span class="muted">${minimized ? '最小化中' : shell.zoomed === w.id ? '最大化中' : id}</span>
-      <div class="row"><button data-zoom-win="${id}">${shell.zoomed === w.id ? '元の大きさ' : '最大化'}</button>
-      ${!minimized && visibleCount > 1 ? `<button data-min-win="${id}">最小化</button>` : ''}
-      ${minimized || visibleCount > 1 ? `<button data-close-win="${id}">閉じる</button>` : ''}</div></div>`;
+    const status = minimized ? text('最小化中', 'Minimized') : shell.zoomed === w.id ? text('最大化中', 'Maximized') : '';
+    return `<div class="window-row" role="group" aria-label="${title} (${id})">
+      <button class="window-title" data-show-win="${id}" aria-pressed="${w.id === shell.focusedWindow}">${title}</button>
+      ${status ? `<span class="muted">${status}</span>` : ''}
+      <div class="row"><button data-zoom-win="${id}">${shell.zoomed === w.id ? text('元の大きさ', 'Restore size') : text('最大化', 'Maximize')}</button>
+      ${!minimized && visibleCount > 1 ? `<button data-min-win="${id}">${text('最小化', 'Minimize')}</button>` : ''}
+      ${minimized || visibleCount > 1 ? `<button data-close-win="${id}">${text('閉じる', 'Close')}</button>` : ''}</div></div>`;
   }).join('');
   if ($('openWins').dataset.html !== winsHtml) {
     $('openWins').innerHTML = winsHtml;
@@ -761,7 +774,7 @@ function renderPanel(frame: ReturnType<Shell['frame']>) {
       .sort((a, b) => shell.proposals.indexOf(b) - shell.proposals.indexOf(a))
       .map(
         (p) => `<div class="card ${p.sensitive ? 'sensitive' : ''}">
-          <div><b>${p.id}</b> ${escapeHtml(p.intent)} <span class="tag">${p.status}</span>${p.sensitive ? ' <span class="tag">sensitive</span>' : ''}</div>
+          <div><b>${p.id}</b> ${escapeHtml(p.intent)} <span class="tag">${text(proposalStatus[p.status], p.status)}</span>${p.sensitive ? ' <span class="tag">sensitive</span>' : ''}</div>
           <ol>${p.steps
             .map((s) =>
               isLayoutStep(s)
@@ -774,10 +787,10 @@ function renderPanel(frame: ReturnType<Shell['frame']>) {
             const detail = a.outcome?.message ?? a.reason ?? a.outcome?.path ?? '';
             return detail ? `<div class="${a.result === 'failed' || a.result === 'denied' ? 'err' : 'muted'}">${escapeHtml(detail)}</div>` : '';
           }).join('')}
-          ${p.status === 'pending' ? `<div class="row"><button class="primary" data-op="approve" data-id="${p.id}">承認して実行</button><button data-op="reject" data-id="${p.id}">却下</button></div>` : ''}
+          ${p.status === 'pending' ? `<div class="row"><button class="primary" data-op="approve" data-id="${p.id}">${text('承認して実行', 'Approve and run')}</button><button data-op="reject" data-id="${p.id}">${text('却下', 'Reject')}</button></div>` : ''}
         </div>`,
       )
-      .join('') || '<div class="muted">提案はまだありません</div>';
+      .join('') || `<div class="muted">${text('提案はまだありません', 'No proposals yet')}</div>`;
 
   if ($('proposals').dataset.html !== proposalHtml) {
     $('proposals').innerHTML = proposalHtml;
@@ -791,9 +804,9 @@ function renderPanel(frame: ReturnType<Shell['frame']>) {
     .join('');
   $('wins').innerHTML = frame.windows
     .map(
-      (w) => `<div class="card"><b>${escapeHtml(w.title)}</b> 幅 ${Math.floor(w.tile.w)}px / 最小 ${w.minWidth}px
-        ${w.overflow.length ? '<span class="tag">はみ出し</span>' : ''}
-        ${w.issues.map((i) => `<div class="err">template を既定に戻した: ${escapeHtml(i.reason)}</div>`).join('')}</div>`,
+      (w) => `<div class="card"><b>${escapeHtml(w.title)}</b> ${text('幅', 'Width')} ${Math.floor(w.tile.w)}px / ${text('最小', 'Min.')} ${w.minWidth}px
+        ${w.overflow.length ? `<span class="tag">${text('はみ出し', 'Overflow')}</span>` : ''}
+        ${w.issues.map((i) => `<div class="err">${text('template を既定に戻した', 'Template reset')}: ${escapeHtml(i.reason)}</div>`).join('')}</div>`,
     )
     .join('');
   $('tree').textContent = JSON.stringify(shell.getTree($<HTMLSelectElement>('treeApp').value)[0], null, 1);

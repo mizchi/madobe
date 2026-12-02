@@ -47,7 +47,7 @@ export function createCanvasBackend(canvas: HTMLCanvasElement, sink: HTMLTextAre
   new MutationObserver(() => {
     colors = readColors();
     ev.resize();
-  }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-accent'] });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
     colors = readColors();
     ev.resize();

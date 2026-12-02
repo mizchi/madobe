@@ -88,6 +88,7 @@ jobs:
           node wayland-handoff-smoke.mjs 'http://127.0.0.1:4182/site/?net=fetch'
           node desktop-smoke.mjs 'http://127.0.0.1:4182/site/?runtime=odin&boot=checkpoint'
           pnpm --dir ../proto-canvas e2e
+          pnpm --dir ../proto-canvas e2e:theme
       - name: Package the tested site
         run: |
           cd build

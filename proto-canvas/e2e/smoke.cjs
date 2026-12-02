@@ -142,6 +142,7 @@ async function step(name, fn) {
   await step('agent: 承認なしの直接操作は拒否、提案はプレビューされ、承認で実行', async () => {
     const denied = await page.evaluate(() => window.shell.dispatch({ app: 'todo', target: 'i3', action: 'click', by: 'agent' }).result);
     assert.equal(denied, 'denied');
+    await page.click('#center-developer > summary');
     await page.click('#propose');
     assert.equal((await nodeOf('todo', 'i1')).checked, false, '承認前は副作用なし');
     await page.waitForSelector('#proposals button[data-op="approve"]');
@@ -176,6 +177,7 @@ async function step(name, fn) {
   });
 
   await step('template: 操作できるノードを落とす template は既定に戻り、理由が出る', async () => {
+    await page.click('#center-developer > summary');
     await page.click('#sampleBad');
     await page.click('#applyTpl');
     await page.waitForSelector('#wins .err');
