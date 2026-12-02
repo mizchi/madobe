@@ -27,6 +27,7 @@ const TEXT_MOTION: Record<string, TextMotion> = { ArrowLeft: 'left', ArrowRight:
 
 /** Layout shortcuts reserved by the desktop, including when a guest surface has focus. */
 export function layoutKey(e: KeyInput): ImeFromHost | null {
+  if (e.alt && e.code === 'Backquote') return { t: 'key', key: e.shift ? 'PreviousWindow' : 'NextWindow' };
   return e.alt && LAYOUT[e.code] ? { t: 'key', key: LAYOUT[e.code] } : null;
 }
 

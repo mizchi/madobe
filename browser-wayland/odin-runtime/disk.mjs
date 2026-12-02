@@ -63,6 +63,72 @@ async function sparseImage(template) {
   return { size, seed };
 }
 
+function openStore(id, existing) {
+  const open = indexedDB.open("kwdisk:" + id, 1);
+  open.onupgradeneeded = () => {
+    if (existing) open.transaction.abort();
+    else {
+      open.result.createObjectStore("blocks");
+      open.result.createObjectStore("meta");
+    }
+  };
+  return request(open);
+}
+
+function seedVolume(blocks, meta, seed, identity) {
+  blocks.clear();
+  meta.clear();
+  for (const [key, bytes] of seed) blocks.put(bytes, key);
+  const uid = crypto.randomUUID();
+  meta.put(identity, "identity");
+  meta.put(uid, "uid");
+  meta.put(true, "initialized");
+  meta.put(0, "gen");
+  return uid;
+}
+
+// The caller holds the same named volume lock as a running guest.
+export async function offlineVolume(spec, action, file) {
+  const id = spec.name + "-" + spec.version;
+  const template = await sparseImage(spec.template);
+  const size = template.size;
+  const image = action === "import" ? await sparseImage(file) : template;
+  if (image.size !== size) throw new Error("ディスクの容量が一致しません");
+  const identity = id + " size=" + size + " bs=" + BLOCK;
+  const db = await openStore(id, action === "export");
+  try {
+    if (action === "import" || action === "reset") {
+      await transaction(db, true, async (blocks, meta) => {
+        const stored = await request(meta.get("identity"));
+        if (stored !== undefined && stored !== identity) throw new Error("ディスクの形式が異なります");
+        seedVolume(blocks, meta, image.seed, identity);
+      });
+      return;
+    }
+    if (action !== "export") throw new Error("Unknown volume action");
+    const archive = await transaction(db, false, async (blocks, meta) => {
+      if (await request(meta.get("identity")) !== identity) throw new Error("初期化済みのディスクを選択してください");
+      const [keys, data] = await Promise.all([request(blocks.getAllKeys()), request(blocks.getAll())]);
+      const header = new Uint8Array(24 + keys.length * 8);
+      header.set(new TextEncoder().encode("KWSPARS1"));
+      const view = new DataView(header.buffer);
+      view.setBigUint64(8, BigInt(size), true);
+      view.setUint32(16, BLOCK, true);
+      view.setUint32(20, keys.length, true);
+      keys.forEach((key, i) => {
+        if (!Number.isSafeInteger(key) || key < 0 || key >= size / BLOCK) throw new Error("Invalid disk key");
+        view.setBigUint64(24 + i * 8, BigInt(key), true);
+        if (data[i]?.byteLength === 0) data[i] = new Uint8Array(BLOCK);
+        if (data[i]?.byteLength !== BLOCK) throw new Error("Invalid disk block");
+      });
+      return new Blob([header, ...data]);
+    });
+    return await new Response(archive.stream().pipeThrough(new CompressionStream("gzip"))).blob();
+  } finally {
+    db.close();
+  }
+}
+
 export async function openDisk(spec, memory, complete, expected) {
   if (spec.kind !== "data" || spec.backend !== "idb" || !spec.name || spec.mode === "snapshot")
     throw new Error("The Odin host needs a named IndexedDB data disk");
@@ -70,16 +136,7 @@ export async function openDisk(spec, memory, complete, expected) {
   if (spec.size !== undefined && spec.size !== size) throw new RangeError("Disk resizing is unsupported");
   const id = spec.name + "-" + (spec.version ?? "v1");
   const identity = id + " size=" + size + " bs=" + BLOCK;
-  const open = indexedDB.open("kwdisk:" + id, 1);
-  open.onupgradeneeded = () => {
-    if (expected) {
-      open.transaction.abort();
-      return;
-    }
-    open.result.createObjectStore("blocks");
-    open.result.createObjectStore("meta");
-  };
-  const db = await request(open);
+  const db = await openStore(id, Boolean(expected));
   db.onversionchange = () => db.close();
   let generation;
   let uid;
@@ -105,12 +162,7 @@ export async function openDisk(spec, memory, complete, expected) {
         return gen ?? 0;
       }
       if (await request(blocks.count())) throw new Error("Uninitialized data disk contains blocks");
-      for (const [key, bytes] of seed) blocks.put(bytes, key);
-      meta.put(identity, "identity");
-      uid = crypto.randomUUID();
-      meta.put(uid, "uid");
-      meta.put(true, "initialized");
-      meta.put(0, "gen");
+      uid = seedVolume(blocks, meta, seed, identity);
       return 0;
     });
   } catch (error) {

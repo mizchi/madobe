@@ -80,8 +80,8 @@ const H = 800;
 function dragTo(shell: Shell, app: string, x: number, y: number, t: { now: number }) {
   const f = shell.frame(W, H, (t.now += 16));
   const tile = f.windows.find((w) => w.app === app)!.tile;
-  shell.pointerDown(tile.x + tile.w - 60, tile.y + 12);
-  shell.pointerMove(tile.x + tile.w - 50, tile.y + 20);
+  shell.pointerDown(tile.x + 14, tile.y + 12);
+  shell.pointerMove(tile.x + 24, tile.y + 20);
   shell.pointerMove(x, y);
   const g = shell.windowDrag();
   shell.frame(W, H, (t.now += 16));

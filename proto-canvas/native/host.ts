@@ -241,6 +241,7 @@ const PRESS_DELAY_MS = 500;
 const buttonKey = (b: PanelButton) => `${b.action}@${b.rect.x},${b.rect.y}`;
 /** パネルのキーボードのフォーカス (ボタンの action。null ならデスクトップ)。並びが変わっても同じボタンに留まる */
 let panelFocus: string | null = null;
+let listApps = false;
 let inputSession = 0;
 let textOwner = '';
 let composition: ImeUpdate | null = null;
@@ -336,6 +337,9 @@ function render() {
   const sv = platform.services;
   const st = {
     workspace,
+    windows: shell.windows().map(w => ({ ...w, focused: w.id === shell.focusedWindow, minimized: shell.minimized.includes(w.id) })),
+    zoomed: shell.zoomed,
+    apps: listApps ? platform.registry.list().filter(m => platform.registry.has(m.id)).map(m => ({ id: m.id, title: m.title })) : undefined,
     merges: sv.merges.filter((m) => m.status === 'pending'),
     mergeResult: mergeDecisionLabel(sv.lastMergeDecision),
     prompts: sv.prompts.filter((p) => p.status === 'pending').map((p) => ({ id: p.id, text: `${p.appTitle} が ${capLabel(p.capability)} の許可を求めている` })),
@@ -488,6 +492,19 @@ let pendingDouble: { x: number; y: number } | null = null;
 function press(action: string) {
   const [kind, id, ok] = action.split(':');
   if (kind === 'ws') switchWorkspace(Number(id));
+  else if (kind === 'launcher') listApps = !listApps;
+  else if (kind === 'launch') {
+    const why = shell.applyLayout({ type: 'launch', app: id }, 'human');
+    if (!why) {
+      listApps = false;
+      panelFocus = null;
+    }
+  } else if (kind === 'equalize') shell.applyLayout({ type: 'equalize' }, 'human');
+  else if (kind === 'show') {
+    if (!shell.showWindow(id)) panelFocus = null;
+  } else if (kind === 'zoom') shell.applyLayout({ type: 'zoom', app: shell.zoomed === id ? null : id }, 'human');
+  else if (kind === 'min') shell.minimizeApp(id);
+  else if (kind === 'close') shell.applyLayout({ type: 'close', app: id }, 'human');
   else if (kind === 'grant') platform.services.answer(id, ok === '1', 'human');
   else if (kind === 'merge') {
     platform.services.answerMerge(id, ok === '1', 'human');

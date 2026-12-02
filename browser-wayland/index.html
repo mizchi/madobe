@@ -23,6 +23,11 @@
   #shared-files .controls { padding: .5rem; background: #141820; }
   .tile #shared-files[open] .controls { position: absolute; z-index: 2; max-width: 100%; }
   #shared-files output { display: block; overflow-wrap: anywhere; }
+  #machine { display: inline-block; vertical-align: top; }
+  #machine .controls { padding: .5rem; background: #141820; }
+  #machine button { margin: .15rem; }
+  #machine output { display: block; max-height: min(35vh, 16rem); overflow: auto; white-space: pre-wrap; font: 12px/1.4 monospace; }
+  .tile #machine[open] .controls { position: absolute; inset-inline: 0; z-index: 3; }
   a { color: #a9dad5; }
 </style>
 <header><h1>Linux / Wayland 入力デモ</h1>
@@ -36,6 +41,11 @@
 <output aria-live="polite"></output></div></details>
 <button id="play-tone" type="button" hidden>テスト音を再生</button> <output id="sound-status" aria-live="polite"></output>
 <button id="handoff" type="button" hidden></button>
+<details id="machine"><summary>システム操作</summary><div class="controls">
+<button type="button" id="inspect" disabled>稼働状況を更新</button>
+<button type="button" id="suspend" hidden>一時停止</button><button type="button" id="resume" hidden>再開</button>
+<button type="button" id="reboot" disabled>Linux を再起動</button><button type="button" id="poweroff" disabled>シャットダウン</button>
+<output aria-label="Linux の稼働状況"></output></div></details>
 <button id="restart" hidden>再起動</button><details><summary>起動時間</summary><ul id="timings"></ul></details></div>
 <div id="desktop" aria-label="ゲストの Wayland 画面"></div>
 <div class="diagnostics"><h2>ゲストの出力</h2>

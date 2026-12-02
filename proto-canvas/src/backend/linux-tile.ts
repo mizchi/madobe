@@ -2,6 +2,17 @@ import type { AppManifest } from '../platform/types.ts';
 import { layoutKey } from './keys.ts';
 import type { Frame, Shell } from '../shell.ts';
 
+function launchUrl() {
+  const guestURL = new URL('linux/?app=foot&tile', document.baseURI);
+  const params = new URLSearchParams(location.search);
+  for (const name of ['runtime', 'jit', 'memory', 'agent', 'disk', 'boot', 'handoff', 'cpu', 'quantum', 'cpujit', 'profile', 'buffers', 'share', 'net', 'display', 'sound']) {
+    const value = params.get(name);
+    if (value !== null) guestURL.searchParams.set(name, value);
+  }
+  for (const relay of params.getAll('relay')) guestURL.searchParams.append('relay', relay);
+  return guestURL.href;
+}
+
 /** The iframe owns the guest Worker. Keep it mounted across layout changes, and remove it on close. */
 export function linuxTile(stage: HTMLElement, activeShell: () => Shell, focusShell: () => void) {
   let compiled: { url: string; module: WebAssembly.Module } | undefined;
@@ -25,17 +36,16 @@ export function linuxTile(stage: HTMLElement, activeShell: () => Shell, focusShe
       const surface = document.createElement('iframe');
       surface.title = 'Linux ターミナル';
       surface.className = 'linux-surface';
-      Object.assign(surface, { madobeKernelCache: kernelCache });
-      const guestURL = new URL('linux/?app=foot&tile', document.baseURI);
-      const params = new URLSearchParams(location.search);
-      for (const name of ['runtime', 'jit', 'agent', 'disk', 'boot', 'handoff', 'cpu', 'quantum', 'cpujit', 'profile', 'buffers', 'share', 'net', 'display', 'sound']) {
-        const value = params.get(name);
-        if (value !== null) guestURL.searchParams.set(name, value);
-      }
-      for (const relay of params.getAll('relay')) guestURL.searchParams.append('relay', relay);
-      surface.src = guestURL.href;
+      Object.assign(surface, { madobeKernelCache: kernelCache, madobeLaunchUrl: launchUrl });
+      surface.src = launchUrl();
       surface.addEventListener('load', () => {
         surface.contentWindow?.addEventListener('keydown', e => {
+          if (e.key === 'F6') {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            document.querySelector<HTMLElement>('#panel button:not(:disabled), #panel select')?.focus();
+            return;
+          }
           if (!e.altKey) return;
           const key = layoutKey({ key: e.key, code: e.code, shift: e.shiftKey, alt: true });
           if (!key) return;
@@ -76,5 +86,9 @@ export function linuxTile(stage: HTMLElement, activeShell: () => Shell, focusShe
       if (!surface.isConnected) stage.append(surface);
     }
   }
-  return { manifest, draw };
+  function focus(id: string) {
+    const surface = surfaces.get(id);
+    if (surface?.isConnected && !surface.hidden) surface.contentWindow?.dispatchEvent(new Event('madobe-focus'));
+  }
+  return { manifest, draw, focus };
 }

@@ -1,0 +1,98 @@
+// Launch choices live in the desktop URL, so the same link reproduces the guest.
+export function mountLinuxSettings(form: HTMLFormElement) {
+  const params = new URLSearchParams(location.search);
+  const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement;
+  const select = (name: string) => form.elements.namedItem(name) as HTMLSelectElement;
+  const profile = select('engine'), network = select('network'), display = select('screen'), memory = select('ram');
+  const relay = field('servers'), disk = field('volume'), sound = field('audio'), share = field('files');
+  const feedback = form.querySelector('output')!;
+  const cpu = params.get('cpu') ?? (params.get('cpujit') === '1' ? 'hybrid' : 'kwemu');
+  const runtime = params.get('runtime');
+  profile.value = cpu === 'kwemu' ? (runtime === 'odin' ? 'host' : runtime ?? 'auto') : cpu;
+  memory.value = params.get('memory') ?? '96';
+  network.value = params.get('net') ?? 'none';
+  relay.value = params.getAll('relay').join(' ');
+  disk.value = params.get('disk') ?? '';
+  display.value = params.get('display') === 'fb' ? 'fb' : 'wayland';
+  sound.checked = params.get('sound') === '1';
+  share.checked = params.get('share') === '1';
+
+  const tools = form.querySelector<HTMLFieldSetElement>('#volume-tools')!;
+  tools.addEventListener('click', async event => {
+    const action = (event.target as Element).closest('button')?.dataset.volume;
+    if (!action || tools.disabled) return;
+    const name = disk.value;
+    if (!name || !disk.checkValidity()) {
+      feedback.textContent = '操作する永続ディスク名を入力してください。';
+      disk.focus();
+      return;
+    }
+    const file = field('archive').files?.[0];
+    if (action === 'import' && !file) {
+      feedback.textContent = '復元するバックアップを選んでください。';
+      return;
+    }
+    if (action !== 'export' && !confirm(`ディスク「${name}」の内容を${action === 'import' ? 'バックアップで置き換え' : '初期化し'}ますか？`)) return;
+    tools.disabled = true;
+    feedback.textContent = 'ディスクを処理しています…';
+    try {
+      const { manageVolume } = await import(new URL('linux/guest-disk.js', document.baseURI).href);
+      const archive = await manageVolume(name, action, file);
+      if (action === 'export') {
+        const link = document.createElement('a');
+        const href = URL.createObjectURL(archive);
+        link.href = href;
+        link.download = name + '.kwsparse.gz';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(href), 60000);
+      }
+      feedback.textContent = `「${name}」を${action === 'export' ? '書き出し' : action === 'import' ? '復元し' : '初期化し'}ました。`;
+    } catch (error) {
+      feedback.textContent = error instanceof Error ? error.message : String(error);
+    } finally {
+      tools.disabled = false;
+    }
+  });
+
+  function networkFields() {
+    const framebuffer = display.value === 'fb';
+    network.disabled = framebuffer;
+    share.disabled = framebuffer;
+    relay.disabled = framebuffer || network.value !== 'wisp';
+    relay.required = !relay.disabled;
+    relay.setCustomValidity('');
+  }
+  networkFields();
+  display.addEventListener('change', networkFields);
+  network.addEventListener('change', networkFields);
+  relay.addEventListener('input', () => relay.setCustomValidity(''));
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const url = new URL(location.href);
+    const next = url.searchParams;
+    const set = (name: string, value: string) => value ? next.set(name, value) : next.delete(name);
+    const servers = relay.value.trim().split(/\s+/).filter(Boolean);
+    if (!relay.disabled && (!servers.length || servers.some(s => {
+      try { return !['wss:', 'ws:'].includes(new URL(s).protocol); } catch { return true; }
+    }))) {
+      relay.setCustomValidity('ws:// または wss:// から始まる中継 URL を入力してください');
+      relay.reportValidity();
+      return;
+    }
+    const cpu = profile.value === 'odin' || profile.value === 'hybrid' ? profile.value : '';
+    set('runtime', profile.value === 'unkernel' ? 'unkernel' : profile.value === 'auto' ? '' : 'odin');
+    set('cpu', cpu);
+    if (cpu !== 'hybrid' && cpu !== 'odin') next.delete('cpujit');
+    if (cpu === 'odin') next.delete('handoff');
+    set('net', network.disabled || network.value === 'none' ? '' : network.value);
+    next.delete('relay');
+    if (!relay.disabled) servers.forEach(s => next.append('relay', s));
+    set('disk', disk.value);
+    set('memory', memory.value === '96' ? '' : memory.value);
+    set('display', display.value === 'fb' ? 'fb' : '');
+    set('sound', sound.checked ? '1' : '');
+    set('share', !share.disabled && share.checked ? '1' : '');
+    history.replaceState(history.state, '', url);
+    feedback.textContent = '保存しました。Linux の次回起動または再起動で適用します。';
+  });
+}

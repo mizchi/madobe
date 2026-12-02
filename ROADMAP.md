@@ -13,6 +13,20 @@
 
 配布版の起動方法と実機での確認手順はそれぞれの文書にまとめた。[実装状況](./README.md#7-実装状況とロードマップ) · [実機確認](./human_checks.md)
 
+## unkernel の UI との比較
+
+上流デモのランチャー、ウィンドウ、Control Center、Settings、System の操作を基準に、madobe の対応と次の受け入れ試験を整理した。[上流のデスクトップ](https://unkernel.dev/) · [Control Center](https://github.com/pithings/unkernel/blob/eb6f2a24958bc4687a019971764d1b869dd562ba/web/src/components/ControlCenter.tsx) · [Settings](https://github.com/pithings/unkernel/blob/eb6f2a24958bc4687a019971764d1b869dd562ba/web/src/components/Settings.tsx) · [System](https://github.com/pithings/unkernel/blob/eb6f2a24958bc4687a019971764d1b869dd562ba/web/src/components/Overview.tsx)
+
+| 操作 | madobe でできること | 次に実装・検証すること |
+|---|---|---|
+| アプリと窓 | 検索起動、ワークスペース切替、窓一覧、タイトルバーの最小化・最大化・終了、タブ・分割、全画面表示（ブラウザ）。窓一覧はネイティブのキーボードと AT-SPI にも公開。 | **優先 1**　同じ VM の複数の Wayland アプリを別々の窓として扱う。一方を閉じても他方の端末が入力を受け、プロセスが生きていることを試験する。 |
+| 電源とセッション | 起動・シャットダウン・設定を適用する再起動。Wayland の session モードは VM のメモリをタブ内に退避し、Worker を作り直して同じシェルを再開。 | **優先 2**　ブラウザを閉じた後の休止復帰。容量不足やディスク世代の不一致を表示し、失敗時も保存済みの状態を保持する。 |
+| システムモニター | 表示時と更新ボタンで実際の Linux の uptime、メモリ、PID・コマンド、マウント使用量、NIC カウンターを読む。 | **優先 3**　プロセス単位の CPU 推移、プロセス終了、ポートと転送の一覧。停止した PID の再利用も検証する。 |
+| ストレージと設定 | URL で再現できる CPU・メモリ・画面・通信・音声・共有設定。名前付き ext4 のバックアップ、復元、初期化。稼働中のディスクは別タブからも変更を拒む。 | 共有フォルダーのファイル一覧・移動、転送進捗・取消を画面から扱う。 |
+| デバイス | Wayland / framebuffer、音声出力、Fetch / Wisp 中継を選べる。 | ゲスト側の対応と合わせて GPU、マイク、カメラ、Serial、USB、Bluetooth の許可・接続・切断を表示する。 |
+
+公開版の操作手順と、停止・復元を両ホストで確かめるテストを用意した。[操作手順](./README.md#デスクトップと-linux-を画面から操作する) · [E2E](./browser-wayland/controls-smoke.mjs)
+
 ## unkernel を置き換える順序
 
 1. **実装済み**　起動引数と initramfs に必要な WASI、VSOCK とフロー制御を Odin に実装した。ブラウザ API と JSPI は薄い JavaScript 層から使う。両ホストで実際の `uname`、PTY・パイプ、コンテナの分離、Wayland の入力と描画を照合する。[構成と試し方](./browser-wayland/README.md#linux-の実行ホストを切り替える)

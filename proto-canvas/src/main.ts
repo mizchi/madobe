@@ -3,6 +3,7 @@ import { terminalManifest } from './apps/terminal/terminal.ts';
 import { wsPtyConnector } from './apps/terminal/pty-link.ts';
 import { createTodoApp } from './apps/todo.ts';
 import { createAriaMirror } from './backend/aria.ts';
+import { mountLinuxSettings } from './backend/linux-settings.ts';
 import { linuxTile } from './backend/linux-tile.ts';
 import { createCanvasBackend } from './backend/canvas.ts';
 import type { CacheEntry, Storage } from './cache.ts';
@@ -258,7 +259,14 @@ function switchWorkspace(n: number) {
   aria.announce(workspace === 1 ? '人のワークスペース' : 'agent のワークスペース');
   schedule();
 }
-for (const sh of [platform.shell, platform.agentShell]) sh.onWorkspaceKey = switchWorkspace;
+for (const sh of [platform.shell, platform.agentShell]) {
+  sh.onWorkspaceKey = switchWorkspace;
+  sh.onWindowShown = id => {
+    if (linux && platform.registry.appOf(id) === 'linux') requestAnimationFrame(() => {
+      if (shell === sh && shell.focusedWindow === id) linux.focus(id);
+    });
+  };
+}
 // ?pty=ws://127.0.0.1:8140/?token=... で、Terminal から本物のシェルにつなげる (pty/server.ts)
 const ptyUrl = params.get('pty');
 if (ptyUrl) platform.services.pty = wsPtyConnector(ptyUrl);
@@ -385,7 +393,8 @@ const SAMPLE_CARD: ViewTemplate = {
 const SAMPLE_BAD: ViewTemplate = { type: 'box', axis: 'vertical', children: [{ type: 'text', text: { bind: 'label' }, size: 16 }] };
 
 panel.innerHTML = `
-  <div class="row"><label>テーマ <select id="theme"><option value="system">システムに従う</option><option value="light">ライト</option><option value="dark">ダーク</option></select></label></div>
+  <h2>コントロールセンター</h2>
+  <div class="row"><label>テーマ <select id="theme"><option value="system">システムに従う</option><option value="light">ライト</option><option value="dark">ダーク</option></select></label> <button id="fullscreen" hidden>全画面表示</button></div>
   <div class="row" role="group" aria-label="ワークスペース">ワークスペース <button data-ws="1" id="ws1">人 (Alt+1)</button><button data-ws="2" id="ws2">agent (Alt+2)</button></div>
   <div id="merge-result" role="status"></div>
   <div id="merges"></div>
@@ -395,7 +404,26 @@ panel.innerHTML = `
 
   <h2>アプリ</h2>
   <div class="row" id="installed"></div>
-  <div class="muted">F6 でデスクトップとこのパネルの間を移る。Alt+L でランチャー (それ自体も意味ツリーを出すアプリ)。窓はタイトルバーの × で閉じる。</div>
+  <div class="muted">F6 でデスクトップとこのパネルの間を移る。Alt+L でランチャー (それ自体も意味ツリーを出すアプリ)。Alt + バッククォートで次の窓、Shift を加えて前の窓へ。</div>
+  ${linux ? `<details class="guest-settings"><summary>Linux の起動設定</summary>
+    <form id="guest-settings">
+      <label>実行環境 <select name="engine"><option value="auto">自動</option><option value="unkernel">unkernel / kwemu</option><option value="host">Odin / kwemu</option><option value="hybrid">Odin / ハイブリッド CPU</option><option value="odin">Odin / 独立 CPU</option></select></label>
+      <label>メモリ <select name="ram"><option value="96">96 MiB</option><option value="128">128 MiB</option><option value="256">256 MiB</option></select></label>
+      <label>画面 <select name="screen"><option value="wayland">Wayland 端末</option><option value="fb">フレームバッファ</option></select></label>
+      <label>ネットワーク <select name="network"><option value="none">外部接続なし</option><option value="fetch">登録先への HTTP</option><option value="wisp">Wisp 中継</option></select></label>
+      <label>中継 URL <input name="servers" placeholder="wss://…" spellcheck="false"></label>
+      <label>永続ディスク名 <input name="volume" pattern="[a-z0-9][a-z0-9\\-]{0,47}" maxlength="48" placeholder="省略時は保存しない" spellcheck="false"></label>
+      <fieldset id="volume-tools"><legend>永続ディスクの管理</legend>
+        <button type="button" data-volume="export">書き出す</button>
+        <label>バックアップ <input type="file" name="archive" accept=".gz"></label>
+        <button type="button" data-volume="import">復元</button>
+        <button type="button" data-volume="reset">初期化</button>
+      </fieldset>
+      <label><input type="checkbox" name="files"> ファイルを /shared で共有</label>
+      <label><input type="checkbox" name="audio"> Linux の音声</label>
+      <button>次回の起動設定を保存</button><output role="status"></output>
+    </form></details>` : ''}
+  <h2>ウィンドウ</h2>
   <div id="openWins"></div>
   <div class="row"><label>パッケージ <input id="pkgUrl" value="packages/todo-rs/app.json" size="28" spellcheck="false" aria-label="パッケージ (app.json) の URL"></label><button id="pkgInstall">入れる</button></div>
   <div class="muted">WIT のコンポーネントのアプリ (app.json + .wasm)。glue はホストが .wasm から作り、パッケージの JS は動かさない。能力は import として渡す (宣言していない import を持つものは入らない)。</div>
@@ -440,6 +468,18 @@ panel.innerHTML = `
   <pre id="audit"></pre>
 `;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+if (linux) mountLinuxSettings($<HTMLFormElement>('guest-settings'));
+const fullscreen = $<HTMLButtonElement>('fullscreen');
+fullscreen.hidden = !document.fullscreenEnabled;
+document.addEventListener('fullscreenchange', () => {
+  fullscreen.textContent = document.fullscreenElement ? '全画面表示を終了' : '全画面表示';
+});
+fullscreen.onclick = async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  } catch (e) { aria.announce(String(e)); }
+};
 $<HTMLTextAreaElement>('proposalJson').value = JSON.stringify(SAMPLE_PROPOSAL, null, 2);
 $<HTMLTextAreaElement>('tplJson').value = JSON.stringify(SAMPLE_CARD, null, 2);
 
@@ -511,6 +551,12 @@ panel.addEventListener('click', (e) => {
   else if (d.dismiss) platform.services.dismiss(Number(d.dismiss));
   // 開く・閉じるは、今見ているワークスペースで
   else if (d.launch) shell.applyLayout({ type: 'launch', app: d.launch }, 'human');
+  else if (d.showWin) shell.showWindow(d.showWin);
+  else if (d.minWin) shell.minimizeApp(d.minWin);
+  else if (d.zoomWin) {
+    shell.showWindow(d.zoomWin);
+    shell.applyLayout({ type: 'zoom', app: shell.zoomed === d.zoomWin ? null : d.zoomWin }, 'human');
+  }
   else if (d.closeWin) shell.applyLayout({ type: 'close', app: d.closeWin }, 'human');
   else if (d.ws) switchWorkspace(Number(d.ws));
   // 持ち込みに答える (人だけ)
@@ -623,9 +669,21 @@ function renderPanel(frame: ReturnType<Shell['frame']>) {
   const html = installed.map((m) => `<button data-launch="${m.id}" title="${escapeHtml(m.description)}" ${platform.registry.has(m.id) ? '' : 'disabled'}>${escapeHtml(m.title)} を開く</button>`).join('');
   if ($('installed').innerHTML !== html) $('installed').innerHTML = html;
   const wins = shell.windows();
-  $('openWins').innerHTML = wins
-    .map((w) => `<div class="card"><b>${escapeHtml(w.title)}</b> <span class="muted">${w.id} (${platform.registry.appOf(w.id) ?? 'システム'})</span>${wins.length > 1 ? ` <button data-close-win="${w.id}">閉じる</button>` : ''}</div>`)
-    .join('');
+  const visibleCount = wins.length - shell.minimized.length;
+  const winsHtml = wins.map(w => {
+    const id = escapeHtml(w.id), title = escapeHtml(w.title);
+    const minimized = shell.minimized.includes(w.id);
+    return `<div class="card" role="group" aria-label="${title} (${id})">
+      <button data-show-win="${id}" aria-pressed="${w.id === shell.focusedWindow}">${title}</button>
+      <span class="muted">${minimized ? '最小化中' : shell.zoomed === w.id ? '最大化中' : id}</span>
+      <div class="row"><button data-zoom-win="${id}">${shell.zoomed === w.id ? '元の大きさ' : '最大化'}</button>
+      ${!minimized && visibleCount > 1 ? `<button data-min-win="${id}">最小化</button>` : ''}
+      ${minimized || visibleCount > 1 ? `<button data-close-win="${id}">閉じる</button>` : ''}</div></div>`;
+  }).join('');
+  if ($('openWins').dataset.html !== winsHtml) {
+    $('openWins').innerHTML = winsHtml;
+    $('openWins').dataset.html = winsHtml;
+  }
   const treeSel = $<HTMLSelectElement>('treeApp');
   const opts = wins.map((w) => `<option>${escapeHtml(w.id)}</option>`).join('');
   if (treeSel.dataset.opts !== opts) {

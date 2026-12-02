@@ -96,6 +96,10 @@
       .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
       .card { border: 1px solid var(--c-border); background: var(--c-surface); border-radius: 8px; padding: 8px; margin: 6px 0; }
       .card.sensitive { border-color: var(--c-danger); }
+      .guest-settings summary { cursor: pointer; }
+      #guest-settings { display: grid; gap: 6px; padding: 8px 0; }
+      #guest-settings button { justify-self: start; }
+      #guest-settings output { color: var(--c-muted); }
       .muted { color: var(--c-muted); }
       .err { color: var(--c-danger); white-space: pre-wrap; }
       .tag { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--c-border); }

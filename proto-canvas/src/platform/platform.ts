@@ -6,7 +6,7 @@ import { memoryStorage } from '../cache.ts';
 import type { Storage } from '../cache.ts';
 import type { ActionName, Actor, AppId, Measure } from '../protocol.ts';
 import { Shell } from '../shell.ts';
-import { allApps } from '../tiling.ts';
+import { allApps, leaves } from '../tiling.ts';
 import type { TileNode } from '../tiling.ts';
 import { AppRegistry } from './registry.ts';
 import { ServiceHost } from './services.ts';
@@ -100,9 +100,16 @@ export function createPlatform(cfg: PlatformConfig): Platform {
     shell.tiles = session.tiles;
     shell.minimized = session.minimized;
     shell.zoomed = session.zoomed;
+    shell.showWindow(shell.zoomed ?? leaves(shell.tiles)[0]);
   }
   const sh = shell;
-  services.launch = (appId, by) => sh.applyLayout({ type: 'launch', app: appId }, by);
+  services.launch = (appId, by) => {
+    if (!registry.manifest(appId)?.multiInstance) {
+      const existing = sh.windows().find(w => registry.appOf(w.id) === appId);
+      if (existing) return sh.showWindow(existing.id);
+    }
+    return sh.applyLayout({ type: 'launch', app: appId }, by);
+  };
 
   // agent のワークスペース (セッションには残さない。重ねた層も起動ごとに空から)
   const desk = createAgentDeskApp('agent-desk', services) as App & { refresh(): void };

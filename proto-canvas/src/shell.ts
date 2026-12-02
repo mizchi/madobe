@@ -170,6 +170,7 @@ export class Shell {
   /** 通知を初めて描いた時刻 (2 つのワークスペースで同じ Map を共有し、切り替えで出し直さない) */
   noticeSeen = new Map<number, number>();
   /** Alt+1 / Alt+2 (ワークスペースの切り替え。プラットフォームが差し込む) */
+  onWindowShown: (app: AppId) => void = () => {};
   onWorkspaceKey: (n: number) => void = () => {};
   /** タイルの分割ツリー */
   tiles: TileNode;
@@ -188,7 +189,8 @@ export class Shell {
   onWindowClosed: (id: AppId) => void = () => {};
 
   private wins: Win[] = [];
-  private closeRects = new Map<AppId, Rect>();
+  private titleButtons: { op: LayoutOp; rect: Rect }[] = [];
+  private pressedTitleButton: { op: LayoutOp; rect: Rect } | null = null;
   private noticeRects: { id: number; rect: Rect; close: Rect; window?: AppId }[] = [];
   /** launch の提案のプレビューで使う、まだ無い窓の名前 */
   private pendingTitles = new Map<AppId, string>();
@@ -314,11 +316,7 @@ export class Shell {
     const note = this.noticeRects.find((n) => inside(n.rect, x, y));
     if (note) {
       if (!inside(note.close, x, y) && note.window && this.wins.some((w) => w.app.id === note.window)) {
-        // 隠れている窓は見えるようにしてから移る (ドック → 戻す、裏のタブ → 表に、ほかの窓のズーム → 解く)
-        if (this.minimized.includes(note.window)) this.restoreApp(note.window, 'human');
-        this.tiles = activateTab(this.tiles, note.window);
-        if (this.zoomed && this.zoomed !== note.window) this.zoomed = null;
-        this.focusApp(note.window);
+        this.showWindow(note.window);
       }
       this.onDismissNotice(note.id);
       this.onChange();
@@ -329,10 +327,10 @@ export class Shell {
       this.restoreApp(chip.app, 'human');
       return;
     }
-    // 閉じるボタン (×)
-    for (const [app, r] of this.closeRects) {
-      if (!inside(r, x, y)) continue;
-      this.applyLayout({ type: 'close', app }, 'human');
+    this.hover = { x, y };
+    const button = this.titleButtons.find(b => inside(b.rect, x, y));
+    if (button) {
+      this.pressedTitleButton = button;
       return;
     }
     const div = this.zoomed ? undefined : this.dividers.find((d) => inside(grow(d.rect, 3), x, y));
@@ -421,6 +419,13 @@ export class Shell {
   }
 
   pointerUp(): void {
+    if (this.pressedTitleButton) {
+      const button = this.pressedTitleButton;
+      this.pressedTitleButton = null;
+      const current = this.titleButtons.find(b => b.op.type === button.op.type && 'app' in b.op && 'app' in button.op && b.op.app === button.op.app);
+      if (current && inside(current.rect, this.hover.x, this.hover.y)) this.applyLayout(current.op, 'human');
+      return;
+    }
     this.selectingText = false;
     this.dividerDrag = null;
     const g = this.drag;
@@ -536,6 +541,25 @@ export class Shell {
     return this.wins.map((w) => ({ id: w.app.id, title: this.titleOf(w.app.id) }));
   }
 
+  get focusedWindow(): AppId {
+    return this.wins[this.focusedWin].app.id;
+  }
+
+  /** Bring a docked, tabbed or zoom-obscured window back into view. */
+  showWindow(id: AppId): string {
+    if (!this.wins.some(w => w.app.id === id)) return `${id} は開いていない`;
+    if (this.minimized.includes(id)) {
+      const error = this.restoreApp(id);
+      if (error) return error;
+    }
+    this.tiles = activateTab(this.tiles, id);
+    if (this.zoomed !== id) this.zoomed = null;
+    this.focusApp(id);
+    this.onChange();
+    this.onWindowShown(id);
+    return '';
+  }
+
   private addWindow(app: App, from?: Rect) {
     if (this.wins.some((w) => w.app.id === app.id)) throw new Error(`窓 ${app.id} はすでにある`);
     const w: Win = { app, tree: new SemanticTree() };
@@ -554,7 +578,7 @@ export class Shell {
     const cur = this.anims.get(id)?.value;
     // 閉じた窓は、その場で縮みながら消える
     if (cur) this.leaving.set(id, { rect: new AnimatedRect(cur, TILE_SPRING), alpha: new Spring(1, TILE_SPRING) });
-    for (const m of [this.anims, this.minWidths, this.scrolls, this.scrollMax, this.tileRects, this.titles, this.closeRects]) m.delete(id);
+    for (const m of [this.anims, this.minWidths, this.scrolls, this.scrollMax, this.tileRects, this.titles]) m.delete(id);
     this.focusedWin = Math.max(0, this.wins.findIndex((x) => x.app.id === (focused === id ? leaves(this.tiles)[0] : focused)));
   }
 
@@ -592,16 +616,7 @@ export class Shell {
       case 'restore': {
         if (!st.minimized.includes(op.app)) return `${op.app} はドックにない`;
         const rest = st.minimized.filter((a) => a !== op.app);
-        const area = this.areaFor(rest.length);
-        let next = addToLargest(st.tiles, op.app, area, GAP);
-        if (this.invalidReason(next, rest.length)) {
-          // 分けると狭すぎるなら、一番大きいペーンのタブに入れる
-          const { tiles } = computeRects(st.tiles, area, GAP);
-          const largest = [...tiles].sort((p, q) => q[1].w * q[1].h - p[1].w * p[1].h)[0][0];
-          const g = groupOf(st.tiles, largest)!;
-          next = mapGroup(st.tiles, g.app, (l) => ({ kind: 'leaf', app: op.app, tabs: [...(l.tabs ?? [l.app]), op.app] }));
-        }
-        return { ...st, tiles: next, minimized: rest };
+        return { tiles: this.placeWindow(st.tiles, op.app, rest.length), minimized: rest, zoomed: null };
       }
       case 'equalize':
         return { ...st, tiles: equalize(st.tiles) };
@@ -610,9 +625,7 @@ export class Shell {
         if (!this.factory.has(op.app)) return `アプリ ${op.app} を開けない (インストールされていないか、1 つの窓だけのアプリですでに開いている)`;
         const id = this.factory.nextId(op.app);
         this.pendingTitles.set(id, this.factory.title(op.app));
-        const next = addToLargest(st.tiles, id, this.areaFor(st.minimized.length), GAP);
-        const why = this.invalidReason(next, st.minimized.length);
-        return why || { ...st, tiles: next };
+        return { ...st, tiles: this.placeWindow(st.tiles, id, st.minimized.length), zoomed: null };
       }
       case 'close': {
         if (!visible(op.app) && !st.minimized.includes(op.app)) return `${op.app} は開いていない`;
@@ -621,6 +634,16 @@ export class Shell {
         return { tiles: next, minimized: st.minimized.filter((a) => a !== op.app), zoomed: st.zoomed === op.app ? null : st.zoomed };
       }
     }
+  }
+
+  /** When a split would be too narrow, open a tab in the largest pane. */
+  private placeWindow(tiles: TileNode, id: AppId, dockCount: number): TileNode {
+    const area = this.areaFor(dockCount);
+    const next = addToLargest(tiles, id, area, GAP);
+    if (!this.invalidReason(next, dockCount)) return next;
+    const rects = computeRects(tiles, area, GAP).tiles;
+    const largest = [...rects].sort((a, b) => b[1].w * b[1].h - a[1].w * a[1].h)[0][0];
+    return mapGroup(tiles, largest, l => ({ kind: 'leaf', app: id, tabs: [...(l.tabs ?? [l.app]), id] }));
   }
 
   private state(): LayoutState {
@@ -790,7 +813,7 @@ export class Shell {
       case 'Launcher': {
         // ランチャー (システムのアプリ) を開く。開いていればそこへフォーカスする
         const open = this.wins.find((x) => x.app.id === 'launcher');
-        if (open) this.focusApp('launcher');
+        if (open) this.showWindow('launcher');
         else this.applyLayout({ type: 'launch', app: 'launcher' }, 'human');
         this.onChange();
         break;
@@ -802,6 +825,7 @@ export class Shell {
         break;
       }
       case 'Escape':
+        this.pressedTitleButton = null;
         this.cancelPreedit();
         if (this.drag) {
           this.drag = null;
@@ -811,6 +835,12 @@ export class Shell {
         else if (this.zoomed) this.zoomed = null;
         this.onChange();
         break;
+      case 'NextWindow':
+      case 'PreviousWindow': {
+        const delta = msg.key === 'NextWindow' ? 1 : -1;
+        this.showWindow(this.wins[(this.focusedWin + delta + this.wins.length) % this.wins.length].app.id);
+        break;
+      }
       case 'MoveLeft':
       case 'MoveRight':
       case 'MoveUp':
@@ -835,7 +865,7 @@ export class Shell {
 
   /** フォーカス順は木の順。表示中の窓をまたいで巡回する */
   private moveFocus(dir: 1 | -1) {
-    const shown = leaves(this.tiles);
+    const shown = this.zoomed ? [this.zoomed] : leaves(this.tiles);
     const order: { app: AppId; node: SemanticNode }[] = this.wins
       .filter((w) => shown.includes(w.app.id))
       .flatMap((w) => w.tree.actionable().filter((n) => n.actions?.includes('focus')).map((node) => ({ app: w.app.id, node })));
@@ -1000,7 +1030,7 @@ export class Shell {
     const ops: DrawOp[] = [['rect', { x: 0, y: 0, w: width, h: height, fill: 'bg' }]];
     this.hits = [];
     this.titles.clear();
-    this.closeRects.clear();
+    this.titleButtons = [];
     this.tabRects = [];
     const windows: WindowInfo[] = [];
     let ime: ImeToHost = { t: 'ime-disable' };
@@ -1081,6 +1111,16 @@ export class Shell {
       // つまみ (⠿) : タイトルバーを掴んで動かせることを示す
       for (let r = 0; r < 3; r++)
         for (let c = 0; c < 2; c++) ops.push(['rect', { x: tile.x + 12 + c * 4, y: tile.y + 10 + r * 4, w: 2, h: 2, radius: 1, fill: 'muted' }]);
+      const hidden = this.zoomed && this.zoomed !== app;
+      const closable = this.wins.length - this.minimized.length > 1;
+      const controls: { glyph: string; op: LayoutOp }[] = [
+        ...(closable ? [{ glyph: '−', op: { type: 'minimize' as const, app } }] : []),
+        { glyph: this.zoomed === app ? '❐' : '□', op: { type: 'zoom', app: this.zoomed === app ? null : app } },
+        ...(closable ? [{ glyph: '×', op: { type: 'close' as const, app } }] : []),
+      ];
+      const right = tile.x + tile.w - 4 - controls.length * 24;
+      const titleWidth = Math.max(0, right - tile.x - 26);
+      ops.push(['clip', { x: tile.x + 26, y: tile.y, w: titleWidth, h: TITLE_H }]);
       const group = groupOf(shownTree, app);
       if (group?.tabs) {
         // タブ: 表に出ているものを強調。タブを掴めばその窓だけを運べる
@@ -1092,25 +1132,20 @@ export class Shell {
           const on = tabApp === app;
           if (on) ops.push(['rect', { ...r, radius: 6, fill: 'bg' }]);
           ops.push(['text', { x: r.x + 10, y: r.y + r.h / 2, str: label, size: 12, weight: 600, color: on ? 'text' : 'muted' }]);
-          this.tabRects.push({ app: tabApp, rect: r });
+          const hit = intersect(r, { x: tile.x + 26, y: tile.y, w: titleWidth, h: TITLE_H });
+          if (!hidden && !dim && hit) this.tabRects.push({ app: tabApp, rect: hit });
           tx += tw + 4;
         }
       } else ops.push(['text', { x: tile.x + 28, y: tile.y + TITLE_H / 2, str: title, size: 12, weight: 600, color: 'muted' }]);
-      // 閉じるボタン (×): 最後の 1 枚には出さない
-      const closable = this.wins.length > 1;
-      const cr = { x: tile.x + tile.w - 28, y: tile.y + 4, w: 22, h: 22 };
-      if (closable) {
-        const hot = inside(cr, this.hover.x, this.hover.y);
-        if (hot) ops.push(['rect', { ...cr, radius: 6, fill: 'bg' }]);
-        ops.push(['text', { x: cr.x + 6, y: cr.y + 11, str: '×', size: 15, weight: 600, color: hot ? 'text' : 'muted' }]);
+      ops.push(['pop']);
+      for (const [index, { glyph, op }] of controls.entries()) {
+        const rect = { x: right + index * 24, y: tile.y + 4, w: 22, h: 22 };
+        const hot = inside(rect, this.hover.x, this.hover.y);
+        if (hot) ops.push(['rect', { ...rect, radius: 5, fill: 'bg' }]);
+        ops.push(['text', { x: rect.x + 5, y: rect.y + 11, str: glyph, size: 15, weight: 600, color: hot ? 'text' : 'muted' }]);
+        if (!hidden && !dim) this.titleButtons.push({ op, rect });
       }
-      const right = tile.x + tile.w - (closable ? 32 : 8);
-      if (this.zoomed === app) {
-        const z = 'ズーム中 (ダブルクリック / Esc で戻す)';
-        const zw = this.measure(z, 11, 600) + 16;
-        ops.push(['rect', { x: right - zw, y: tile.y + 6, w: zw, h: 18, radius: 9, fill: 'accent' }]);
-        ops.push(['text', { x: right - zw + 8, y: tile.y + 15, str: z, size: 11, weight: 600, color: 'accentText' }]);
-      } else if (lo.overflow.length && settled) {
+      if (!this.zoomed && lo.overflow.length && settled) {
         const long = `はみ出し: 最小 ${lo.minWidth}px > 幅 ${Math.floor(content.w)}px`;
         const fits = this.measure(long, 11, 600) + 12 + 110 < tile.w;
         const msg = fits ? long : `${lo.minWidth}px 必要`;
@@ -1131,9 +1166,7 @@ export class Shell {
       }
       ops.push(['pop']);
       if (dim) ops.push(['pop']);
-      const hidden = this.zoomed && this.zoomed !== app;
-      if (!hidden) this.titles.set(app, { x: tile.x, y: tile.y, w: tile.w - (closable ? 32 : 0), h: TITLE_H });
-      if (!hidden && closable && !dim) this.closeRects.set(app, cr);
+      if (!hidden) this.titles.set(app, { x: tile.x, y: tile.y, w: Math.max(0, right - tile.x), h: TITLE_H });
       // 窓の中身の矩形で切る (隣の窓にはみ出した部分や、タイトルバーの裏に隠れた部分は押せない)
       if (!dim && !hidden)
         for (const hit of pt.hits) {
@@ -1286,6 +1319,7 @@ export class Shell {
     const div = this.dividerDrag ?? this.dividers.find((d) => inside(grow(d.rect, 3), hv.x, hv.y));
     if (g) cursor = g.drop && !g.valid ? 'not-allowed' : 'grabbing';
     else if (div && !this.zoomed) cursor = div.dir === 'row' ? 'col-resize' : 'row-resize';
+    else if (this.titleButtons.some(b => inside(b.rect, hv.x, hv.y))) cursor = 'pointer';
     else if (this.chips.some((c) => inside(c.rect, hv.x, hv.y))) cursor = 'pointer';
     else if (this.noticeRects.some((n) => inside(n.rect, hv.x, hv.y))) cursor = 'pointer';
     else if ([...this.titles.values()].some((r) => inside(r, hv.x, hv.y))) cursor = 'grab';

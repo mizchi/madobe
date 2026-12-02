@@ -208,6 +208,18 @@ await step('起動: 描画プロセスが wgpu-native で準備でき、shell �
   if (shots) await host.capture(path.join(shotsDir, 'native-start.png'));
 });
 
+await step('ホストの窓一覧で最小化・復帰・最大化し、キーボードで別の窓に戻れる', async () => {
+  await host.press('show:notes');
+  await host.press('min:notes');
+  assert.notEqual((await host.state()).focused, 'notes');
+  await host.press('show:notes');
+  assert.equal((await host.state()).focused, 'notes');
+  await host.press('zoom:notes');
+  assert.ok((await host.state()).buttons.some(b => b.action === 'zoom:notes' && b.label === '元の大きさ'));
+  await host.cmd({ t: 'key', code: 'Backquote', key: '`', alt: true, shift: false });
+  assert.equal((await host.state()).focused, 'todo');
+});
+
 await step('ポインタ: Todo のチェックを押すと、意味的な操作になり、保存はファイル (KeyValue) に書かれる', async () => {
   const r = await host.rects();
   await host.clickRect(r['todo/i1']);

@@ -9,6 +9,7 @@ export async function runFramebuffer({
   signal,
   status,
   append,
+  machine,
 }) {
   const desktop = document.querySelector("#desktop"),
     button = document.querySelector("#handoff");
@@ -94,6 +95,7 @@ export async function runFramebuffer({
       }
       return await activeProcess.ended;
     };
+    machine.attach(source);
     const ended = draw().then(
       (result) => ({ result }),
       (error) => ({ error }),
@@ -108,7 +110,8 @@ export async function runFramebuffer({
         }
       });
       button.onclick = () => {
-        if (switching) return;
+        if (switching || machine.powering) return;
+        machine.state("saving");
         button.disabled = true;
         switching = (async () => {
           const provider = await loadProvider(target),
@@ -122,6 +125,7 @@ export async function runFramebuffer({
         })();
         switching.then(changed.resolve, (error) => {
           switching = undefined;
+          machine.state("running");
           button.disabled = false;
           append("画面を引き継げませんでした　" + error + "\n");
         });
@@ -132,7 +136,7 @@ export async function runFramebuffer({
     button.onclick = null;
     button.disabled = true;
     if (!transfer) {
-      if (signal.aborted) return;
+      if (signal.aborted || machine.powering) return;
       if (event.error) throw event.error;
       throw new Error("フレームバッファを終了しました " + JSON.stringify(event.result));
     }

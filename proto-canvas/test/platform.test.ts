@@ -26,6 +26,20 @@ test('ランチャーのボタンでアプリを開く (システムのアプリ
   assert.equal(p.services.prompts.length, 0);
 });
 
+test('ランチャーで絞り込み、Enter で最小化した単一インスタンスの窓を戻す', () => {
+  const p = make();
+  p.launch('settings');
+  p.shell.minimizeApp('settings');
+  p.launch('launcher');
+  p.shell.input({ t: 'ime-commit', text: 'ＳＥＴ' });
+  assert.equal(p.shell.tree('launcher').get('open-notes'), undefined);
+  assert.ok(p.shell.tree('launcher').get('open-settings'));
+  p.shell.input({ t: 'key', key: 'Enter' });
+  assert.equal(p.shell.focusedWindow, 'settings');
+  assert.deepEqual(p.shell.minimized, []);
+  assert.equal(ids(p).filter(id => id === 'settings').length, 1);
+});
+
 test('複数の窓を開けるアプリは id-2, id-3 になり、1 つだけのアプリは二重に開けない', () => {
   const p = make();
   assert.equal(p.launch('todo'), '');

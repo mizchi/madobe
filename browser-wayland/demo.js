@@ -1,3 +1,4 @@
+import { machineControls } from "./machine-controls.js";
 import referenceKernel, {hybridKernel,odinKernel} from "./kernel-asset.js";
 import { openGuestDisk } from "./guest-disk.js";
 import { guestBootImage } from "./guest-agent.js";
@@ -24,12 +25,21 @@ status.dataset.runtime = runtime;
 const diskName = params.get("disk");
 const agent = params.get("agent") ?? (runtime === "odin" ? "odin" : "kwbox");
 status.dataset.agent = agent;
+const memoryMiB = Number(params.get("memory") ?? 96);
 const app = framebuffer ? "fb" : params.get("app") === "foot" ? "foot" : "wev";
 const lifetime = new AbortController();
 let viewer;
 let vm;
 let shellReady = false;
 let sharedTree;
+
+function restart() {
+  const url = params.has("tile") && window.frameElement?.madobeLaunchUrl?.();
+  if (url && url !== location.href) location.replace(url);
+  else location.reload();
+}
+const machine = machineControls({signal:lifetime.signal, status, stopPage:dispose, restart});
+status.dataset.phase = "starting";
 
 function timing(name, label, start = 0) {
   const entry = performance.measure("linux." + name, { start, end: performance.now() });
@@ -81,12 +91,13 @@ async function readCheckpoint(initrd) {
   if (framebuffer) inputs.push("odin-fb/demo.cpio.gz");
   if (agent === "odin") inputs.push("odin-guest/agent.cpio.gz");
   if (inputs.some(name => !versions[name])) return;
-  const key = [runtime,agent,bufferMode,fetchNetwork,JSON.stringify(relayServers),params.get("jit") !== "0",...inputs.map(name => versions[name])].join("/");
+  const key = [runtime,agent,bufferMode,memoryMiB,handoff,fetchNetwork,JSON.stringify(relayServers),params.get("jit") !== "0",...inputs.map(name => versions[name])].join("/");
   const bytes = cache.readCheckpoint(key);
   return {cache,key,bytes:bytes && new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength)};
 }
 
 async function boot(provider) {
+  if (![96, 128, 256].includes(memoryMiB)) throw new Error("メモリは 96、128、256 MiB から指定してください");
   if(wispNetwork && !relayServers.length) throw new Error("Wisp 中継サーバーの URL を relay で指定してください");
   const start = performance.now();
   let kernelStart;
@@ -105,7 +116,7 @@ async function boot(provider) {
     openGuestDisk(diskName, import.meta.url, lifetime.signal), checkpointEnabled ? undefined : image(),
   ]);
   const options = {
-    kernel, cpu, cpuJit:params.get("cpujit")==="1", cpuProfile:params.get("profile")==="1", cpuQuantum:params.has("quantum") ? Number(params.get("quantum")) : undefined, disks:volume.disks, worker:true, cpus:1, jit:params.get("jit") !== "0", memoryMiB:96,
+    kernel, cpu, cpuJit:params.get("cpujit")==="1", cpuProfile:params.get("profile")==="1", cpuQuantum:params.has("quantum") ? Number(params.get("quantum")) : undefined, disks:volume.disks, worker:true, cpus:1, jit:params.get("jit") !== "0", memoryMiB,
     memoryFallbackMiB:[], signal:lifetime.signal,
     ...(handoff ? {shm:false,net:false} : kwshm ? {shm:true} : {}),
     ...(framebuffer ? {display:{width:320,height:192,dpi:96},shm:false,net:false} : {}),
@@ -164,6 +175,10 @@ async function main() {
   let provider = await loadProvider(runtime);
   timing("modules", "ページと JS モジュール");
   const bootTimes = await boot(provider);
+  if (embedded) window.addEventListener("madobe-focus", () => {
+    if (framebuffer) document.querySelector("#desktop canvas")?.focus();
+    else viewer?.windows()[0]?.raise();
+  }, {signal:lifetime.signal});
   if(framebuffer){
     if(bootTimes.checkpoint) {
       const {cache,key}=bootTimes.checkpoint;
@@ -174,8 +189,12 @@ async function main() {
         cache.writeCheckpoint(key,bytes);status.dataset.checkpoint="stored";
       } catch(error) {lifetime.signal.throwIfAborted();append("起動チェックポイントを保存できませんでした　"+error+"\n");}
     }
+    if (diskName !== null) {
+      const mount = await vm.exec("sh", ["-ec", "mkdir -p /data && mount -t ext4 -o sync /dev/wda /data"]);
+      if (mount.exitCode !== 0) throw new Error(mount.stderr);
+    }
     document.querySelector("h1").textContent="Linux フレームバッファ";
-    return (await import("./framebuffer-demo.js")).runFramebuffer({vm,options:bootTimes.options,runtime,loadProvider,handoff,signal:lifetime.signal,status,append});
+    return (await import("./framebuffer-demo.js")).runFramebuffer({vm,options:bootTimes.options,runtime,loadProvider,handoff,signal:lifetime.signal,status,append,machine});
   }
   const desktop = document.querySelector("#desktop");
   if (embedded) {
@@ -193,14 +212,29 @@ async function main() {
     delete status.dataset.shell;
     const options = {...bootTimes.options,restore:transfer.snapshot,onProgress:undefined,
       ...(sharedTree ? {mounts:{"/opt/wayland/shared":sharedTree}} : {})};
-    try {
-      vm = await transfer.provider.createKernel(options);
-      runtime = transfer.target;
-      provider = transfer.provider;
-    } catch(error) {
-      lifetime.signal.throwIfAborted();
-      append("移行先を起動できなかったため元のホストで再開します　" + error + "\n");
-      vm = await provider.createKernel(options);
+    if (transfer.suspend) {
+      for (;;) {
+        await machine.waitForResume();
+        lifetime.signal.throwIfAborted();
+        try {
+          vm = await provider.createKernel(options);
+          break;
+        } catch (error) {
+          lifetime.signal.throwIfAborted();
+          append("復元できませんでした　" + error + "\n");
+          document.querySelector("#machine output").textContent = "復元できませんでした　" + error;
+        }
+      }
+    } else {
+      try {
+        vm = await transfer.provider.createKernel(options);
+        runtime = transfer.target;
+        provider = transfer.provider;
+      } catch(error) {
+        lifetime.signal.throwIfAborted();
+        append("移行先を起動できなかったため元のホストで再開します　" + error + "\n");
+        vm = await provider.createKernel(options);
+      }
     }
     status.dataset.runtime = runtime;
     resume = {tty:transfer.tty,identity:transfer.identity,start:transfer.start};
@@ -310,51 +344,51 @@ async function runWayland(provider,bootTimes,resume,loadProvider) {
     cp /bin/busybox /opt/wayland/bin/
     echo "guest pidns=$(readlink /proc/self/ns/pid) mntns=$(readlink /proc/self/ns/mnt)"
     exec /bin/unshare -mupif /bin/chroot /opt/wayland /bin/busybox sh /init "$1" "$2" "$3"
-  `, "sh", app, bufferMode, soundEnabled ? "sound" : ""],{detachable:handoff});
+  `, "sh", app, bufferMode, soundEnabled ? "sound" : ""],{detachable:!browserCompositor});
   const guest = vm;
   const button = document.querySelector("#handoff");
   const changed = Promise.withResolvers();
   let switching;
+  function capture(target, suspend) {
+    if (switching || machine.powering) return;
+    button.disabled = true;
+    machine.state("saving");
+    status.textContent = suspend ? "Linux を一時停止しています…" : "端末を " + target + " へ引き継ぎ中…";
+    switching = (async () => {
+      await machine.waitForInspection();
+      const start = performance.now();
+      const nextProvider = suspend ? provider : await loadProvider(target);
+      let tty;
+      for (;;) {
+        try {
+          const snapshot = await guest.snapshot({commit: state => {
+            tty = state.ttys?.find(entry => entry.id === container.sessionId);
+            if (!tty) throw new Error("ゲストの端末を保存できませんでした");
+          }});
+          return {provider:nextProvider,target,snapshot,tty,identity,start,suspend};
+        } catch (error) {
+          if (runtime !== "unkernel" || tty || performance.now()-start > 7000 ||
+              !/snapshot: (?:errno 16\b|.* in flight\b)/i.test(error.message)) throw error;
+          await new Promise(resolve => setTimeout(resolve,70));
+          lifetime.signal.throwIfAborted();
+        }
+      }
+    })();
+    switching.then(changed.resolve,error => {
+      switching = undefined;
+      if (lifetime.signal.aborted) return;
+      machine.state("running");
+      button.disabled = !handoff;
+      status.textContent = "スナップショットを保存できませんでした　" + error;
+    });
+  }
+  machine.attach(guest, container.sessionId ? () => capture(runtime, true) : undefined);
   if (handoff && container.sessionId) {
     const target = runtime === "odin" ? "unkernel" : "odin";
     button.textContent = (target === "odin" ? "Odin" : "unkernel") + " へ引き継ぐ";
     button.hidden = false;
     button.disabled = false;
-    button.onclick = () => {
-      if (switching) return;
-      button.disabled = true;
-      status.textContent = "端末を " + target + " へ引き継ぎ中…";
-      switching = (async () => {
-        const start = performance.now();
-        const provider = await loadProvider(target);
-        let tty;
-        const capture = () => guest.snapshot({commit:state => {
-          tty = state.ttys?.find(entry => entry.id === container.sessionId);
-          if (!tty) throw new Error("ゲストの端末を保存できませんでした");
-        }});
-        let snapshot;
-        for (;;) {
-          try {
-            snapshot = await capture();
-            break;
-          } catch (error) {
-            // The reference host reports transient pre-commit blockers as text.
-            // Once committed the original VM has stopped and must never be retried.
-            if (runtime !== "unkernel" || tty || performance.now()-start > 7000 ||
-                !/snapshot: (?:errno 16\b|.* in flight\b)/i.test(error.message)) throw error;
-            await new Promise(resolve => setTimeout(resolve,70));
-            lifetime.signal.throwIfAborted();
-          }
-        }
-        return {provider,target,snapshot,tty,identity,start};
-      })();
-      switching.then(changed.resolve,error => {
-        switching = undefined;
-        if (lifetime.signal.aborted) return;
-        button.disabled = false;
-        status.textContent = "ホストを切り替えられませんでした　" + error;
-      });
-    };
+    button.onclick = () => capture(target, false);
   }
   async function watchContainer() {
     for await (const chunk of container.output.pipeThrough(new TextDecoderStream())) append(chunk);
@@ -369,6 +403,7 @@ async function runWayland(provider,bootTimes,resume,loadProvider) {
   const transfer = switching && await switching.catch(() => undefined);
   if (transfer) return transfer;
   button.hidden = true;
+  if (machine.powering || lifetime.signal.aborted) return;
   if (event.error) throw event.error;
   if (event.result?.type === "exit" && event.result.code === 0) {
     status.textContent = "終了しました。";
@@ -380,10 +415,10 @@ async function runWayland(provider,bootTimes,resume,loadProvider) {
 
 }
 
-document.querySelector("#restart").onclick = () => location.reload();
+document.querySelector("#restart").onclick = restart;
 window.addEventListener("pagehide", dispose, { once: true });
 main().catch(error => {
-  if (lifetime.signal.aborted) return;
+  if (lifetime.signal.aborted || machine.powering) return;
   status.dataset.error = "true";
   status.textContent = String(error);
   document.querySelector("#restart").hidden = false;

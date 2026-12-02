@@ -113,7 +113,7 @@ export type ImeFromHost =
   | { t: 'text-motion'; motion: TextMotion; extend: boolean }
   | { t: 'key'; key: 'Tab' | 'ShiftTab' | 'Space' | 'Enter' | 'Backspace' | 'Delete' | 'Escape' | LayoutKey };
 /** レイアウトのキー操作 (Alt + 方向キー / Enter / M / E) */
-export type LayoutKey = 'MoveLeft' | 'MoveRight' | 'MoveUp' | 'MoveDown' | 'Zoom' | 'Minimize' | 'Equalize' | 'Launcher' | 'Workspace1' | 'Workspace2';
+export type LayoutKey = 'NextWindow' | 'PreviousWindow' | 'MoveLeft' | 'MoveRight' | 'MoveUp' | 'MoveDown' | 'Zoom' | 'Minimize' | 'Equalize' | 'Launcher' | 'Workspace1' | 'Workspace2';
 
 export interface Rect {
   x: number;

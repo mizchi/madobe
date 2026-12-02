@@ -18,6 +18,9 @@ export interface PanelState {
   proposals: { id: string; intent: string; steps: string[]; sensitive: boolean }[];
   status: string[];
   mergeResult?: string;
+  windows?: { id: string; title: string; focused: boolean; minimized: boolean }[];
+  zoomed?: string | null;
+  apps?: { id: string; title: string }[];
 }
 
 export interface PanelButton {
@@ -167,6 +170,23 @@ export function drawPanel(s: PanelState, x0: number, h: number, measure: Measure
   if (!s.merges.length && !s.intents.length && !s.prompts.length && !s.proposals.length) text('答えを待っているものは無い', 12, 400, 'muted');
   y += 6;
   for (const l of s.status) text(l, 12, 400, 'muted');
+  if (s.windows?.length) {
+    text('ウィンドウ', 13, 600, 'text');
+    row([{ action: 'launcher', label: 'アプリを開く' }, { action: 'equalize', label: '均等に並べる' }]);
+    for (const app of s.apps ?? []) row([{ action: `launch:${app.id}`, label: wrap(app.title, inner - 32, 13, measure, 1)[0] ?? app.id }]);
+    for (const win of s.windows) {
+      const label = wrap(win.title, inner - 76, 13, measure, 1)[0] ?? win.id;
+      row([{ action: `show:${win.id}`, label: label + (win.minimized ? '（最小化）' : ''), pressed: win.focused }], x0 + PAD, win.title);
+    }
+    const current = s.windows.find(win => win.focused);
+    if (current) {
+      const canHide = s.windows.some(w => w.id !== current.id && !w.minimized);
+      row([
+        { action: `zoom:${current.id}`, label: s.zoomed === current.id ? '元の大きさ' : '最大化' },
+        ...(canHide ? [{ action: `min:${current.id}`, label: '最小化' }, { action: `close:${current.id}`, label: '閉じる' }] : []),
+      ], x0 + PAD, current.title);
+    }
+  }
   text('F6 でパネルへ。Tab で移り、Enter で押す', 12, 400, 'muted');
   ops.push(['pop']);
   return { ops, buttons, contentH: y + scroll + PAD };
