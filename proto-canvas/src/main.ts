@@ -225,8 +225,10 @@ const browserApps: AppManifest[] = linux ? [terminal, linux.manifest, ...documen
         const volume = document.querySelector<HTMLInputElement>('#guest-settings [name="volume"]');
         if (volume && !volume.value) volume.value = 'workspace';
       }
+      const focused = human.focusedWindow;
       const error = platform.launch('linux');
       if (error) throw new Error(error);
+      human.showWindow(focused);
       linuxId = human.windows().find(w => platform.registry.appOf(w.id) === 'linux')?.id;
     }
     if (!linuxId) throw new Error('Linux ターミナルを起動できませんでした。');
@@ -412,7 +414,7 @@ if (mcpUrl)
     mcpUrl,
     platform.shell,
     (s) => Object.assign(window, { mcpStatus: s }),
-    () => platform.registry.list().map((m) => ({ id: m.id, title: m.title, description: m.description, multiInstance: m.multiInstance, capabilities: m.capabilities })),
+    () => platform.registry.list().map((m) => ({ id: m.id, title: m.title, description: m.description, multiInstance: m.multiInstance, capabilities: m.capabilities, workspaces: m.humanOnly ? ['human'] : ['human', 'agent'] })),
     agent.workspace,
   );
 
@@ -752,9 +754,10 @@ function renderPanel(frame: ReturnType<Shell['frame']>) {
     treeSel.dataset.opts = opts;
     treeSel.value = wins.some((w) => w.id === prev) ? prev : wins[0].id;
   }
-  $('proposals').innerHTML =
-    // 待っている提案はすべて出す (承認・却下の口を失わない)。済んだものは新しい 4 件だけ
-    [...shell.proposals.filter((p) => p.status !== 'pending').slice(-4), ...shell.proposals.filter((p) => p.status === 'pending')]
+  const proposalHistory = shell.proposals.filter(p => ['done', 'failed', 'stale', 'rejected'].includes(p.status));
+  const openProposals = shell.proposals.filter(p => ['pending', 'approved', 'running'].includes(p.status));
+  const proposalHtml =
+    [...proposalHistory.slice(-4), ...openProposals]
       .sort((a, b) => shell.proposals.indexOf(b) - shell.proposals.indexOf(a))
       .map(
         (p) => `<div class="card ${p.sensitive ? 'sensitive' : ''}">
@@ -767,10 +770,19 @@ function renderPanel(frame: ReturnType<Shell['frame']>) {
                   `<li>${escapeHtml(`${s.app}/${s.target} ${s.action}`)}${s.data !== undefined ? ` "${escapeHtml(s.data)}"` : ''}</li>`,
             )
             .join('')}</ol>
+          ${shell.audit.filter(a => a.proposal === p.id && (a.outcome || a.reason)).map(a => {
+            const detail = a.outcome?.message ?? a.reason ?? a.outcome?.path ?? '';
+            return detail ? `<div class="${a.result === 'failed' || a.result === 'denied' ? 'err' : 'muted'}">${escapeHtml(detail)}</div>` : '';
+          }).join('')}
           ${p.status === 'pending' ? `<div class="row"><button class="primary" data-op="approve" data-id="${p.id}">承認して実行</button><button data-op="reject" data-id="${p.id}">却下</button></div>` : ''}
         </div>`,
       )
       .join('') || '<div class="muted">提案はまだありません</div>';
+
+  if ($('proposals').dataset.html !== proposalHtml) {
+    $('proposals').innerHTML = proposalHtml;
+    $('proposals').dataset.html = proposalHtml;
+  }
 
   fillSigs();
   $('cache').innerHTML = shell.cache
@@ -788,7 +800,7 @@ function renderPanel(frame: ReturnType<Shell['frame']>) {
   $('audit').textContent = shell.audit
     .slice(-12)
     .reverse()
-    .map((a) => `${a.result === 'ok' ? 'ok    ' : 'DENIED'} ${a.by.padEnd(5)} ${a.app}/${a.target} ${a.action}${a.data !== undefined ? ` "${a.data}"` : ''}${a.proposal ? ` (${a.proposal})` : ''}${a.reason ? ` — ${a.reason}` : ''}`)
+    .map((a) => `${a.result.toUpperCase().padEnd(7)} ${a.by.padEnd(5)} ${a.app}/${a.target} ${a.action}${a.data !== undefined ? ` "${a.data}"` : ''}${a.proposal ? ` (${a.proposal})` : ''}${a.reason ? ` — ${a.reason}` : ''}`)
     .join('\n');
 }
 

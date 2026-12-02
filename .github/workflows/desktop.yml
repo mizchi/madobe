@@ -65,6 +65,7 @@ jobs:
           node window-placement-smoke.mjs 'http://127.0.0.1:4182/site/'
           node files-smoke.mjs 'http://127.0.0.1:4182/site/'
           node files-smoke.mjs 'http://127.0.0.1:4182/site/?cpu=odin'
+          node ../proto-canvas/e2e/files-mcp.ts 'http://127.0.0.1:4182/site/'
           node controls-smoke.mjs 'http://127.0.0.1:4182/site/'
           node console-smoke.mjs 'http://127.0.0.1:4182/site/linux/'
           node desktop-smoke.mjs 'http://127.0.0.1:4182/site/?cpu=hybrid'

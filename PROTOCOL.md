@@ -101,7 +101,8 @@ README の「宣言的 UI ツリー」を一歩進め、**アクセシビリテ�
 ```
 
 - 差分で送る (送ったノードだけ置換)。`focus` は毎回送る (AccessKit と同じ規約)
-- 独自拡張は `sensitive` だけにする。権限そのものはツリーに入れず、shell のポリシーに置く
+- `sensitive` は、操作に毎回承認が必要なノードに付ける。権限は shell のポリシーに置く
+- 状態を伝えるノードは `operation` に `state` (`ready` / `running` / `succeeded` / `failed` / `dirty`) と、必要に応じて `code`、`path` を持てる。`label` は人に表示する説明に使う
 
 ### P2: ActionRequest (shell → app)
 
@@ -111,7 +112,8 @@ README の「宣言的 UI ツリー」を一歩進め、**アクセシビリテ�
 ```
 
 - `by` (actor) と `proposal` (承認済み提案の ID) は、shell が付ける封筒 (envelope) である。アプリは `by` を見て拒否してもよい
-- AI 側には MCP として `get_tree` / `propose(actions[])` / `wait(proposal)` を公開する
+- AI 側には MCP として `get_tree` / `propose` / `wait_proposal` を公開する
+- アプリが非同期の結果を返す場合、提案は `running` になり、処理が完了してから次の手順に進む。`wait_proposal` は成功を `done`、失敗を `failed` で返す。`log[].outcome` から、ファイルの作成や保存の結果コード、パス、失敗理由を読める。失敗した手順以降は実行しない
 
 ### P2': 格子の大きさ (shell → app)
 

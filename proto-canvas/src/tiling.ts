@@ -4,7 +4,7 @@ import type { AppId, Rect } from './protocol.ts';
 
 export type Dir = 'row' | 'column';
 /** leaf の tabs はグループ内の全ての窓 (app はその中で表示中のもの)。2 つ以上のときだけ持つ */
-export type TileNode = { kind: 'leaf'; app: AppId; tabs?: AppId[] } | { kind: 'split'; dir: Dir; ratio: number; a: TileNode; b: TileNode };
+export type TileNode = { kind: 'leaf'; app: AppId; tabs?: AppId[] } | { kind: 'split'; dir: Dir; ratio: number; minRowWidth?: number; a: TileNode; b: TileNode };
 export type Edge = 'left' | 'right' | 'top' | 'bottom';
 export type Drop =
   /** target が null ならワークスペース全体の端 */
@@ -53,16 +53,17 @@ export function computeRects(t: TileNode, area: Rect, gap: number): { tiles: Map
       tiles.set(n.app, r);
       return;
     }
-    if (n.dir === 'row') {
+    const dir = n.dir === 'row' && n.minRowWidth !== undefined && r.w < n.minRowWidth ? 'column' : n.dir;
+    if (dir === 'row') {
       const aw = (r.w - gap) * n.ratio;
       visit(n.a, { x: r.x, y: r.y, w: aw, h: r.h }, [...path, 0]);
       visit(n.b, { x: r.x + aw + gap, y: r.y, w: r.w - gap - aw, h: r.h }, [...path, 1]);
-      dividers.push({ path, dir: n.dir, area: r, rect: { x: r.x + aw, y: r.y, w: gap, h: r.h } });
+      dividers.push({ path, dir, area: r, rect: { x: r.x + aw, y: r.y, w: gap, h: r.h } });
     } else {
       const ah = (r.h - gap) * n.ratio;
       visit(n.a, { x: r.x, y: r.y, w: r.w, h: ah }, [...path, 0]);
       visit(n.b, { x: r.x, y: r.y + ah + gap, w: r.w, h: r.h - gap - ah }, [...path, 1]);
-      dividers.push({ path, dir: n.dir, area: r, rect: { x: r.x, y: r.y + ah, w: r.w, h: gap } });
+      dividers.push({ path, dir, area: r, rect: { x: r.x, y: r.y + ah, w: r.w, h: gap } });
     }
   };
   visit(t, area, []);

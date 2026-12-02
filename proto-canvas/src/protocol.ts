@@ -35,6 +35,16 @@ export type Role =
 /** AccessKit の Action 名を camelCase で借りたもの。 */
 export type ActionName = 'click' | 'focus' | 'setValue' | 'replaceSelectedText' | 'increment' | 'decrement';
 
+export interface OperationStatus {
+  state: 'running' | 'succeeded' | 'failed' | 'dirty' | 'ready';
+  code?: string;
+  path?: string;
+}
+
+export type ActionOutcome =
+  | { ok: true; code?: string; message?: string; path?: string }
+  | { ok: false; code: string; message: string; path?: string };
+
 export interface SemanticNode {
   id: NodeId;
   role: Role;
@@ -50,6 +60,7 @@ export interface SemanticNode {
   valueMax?: number;
   disabled?: boolean;
   multiline?: boolean;
+  operation?: OperationStatus;
   /** The semantic button invoked by the editor's Save shortcut. */
   saveTarget?: NodeId;
   /** agent からの操作に毎回承認を要する */

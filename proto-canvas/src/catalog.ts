@@ -149,7 +149,7 @@ function baseTemplate(node: SemanticNode): ViewTemplate {
     case 'heading':
       return { type: 'text', text: { bind: 'label' }, size: 18, weight: 700, color: 'text' };
     case 'paragraph':
-      return { type: 'text', text: { bind: 'label' }, size: 13, color: 'muted' };
+      return { type: 'text', text: { bind: 'label' }, size: 13, color: node.operation?.state === 'failed' ? 'danger' : 'muted' };
     case 'list':
       return { type: 'box', axis: 'vertical', gap: 4, children: [{ type: 'children' }] };
     case 'group':

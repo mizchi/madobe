@@ -193,7 +193,7 @@ if (mcpUrl)
       mcpStatus = s;
       schedule();
     },
-    () => platform.registry.list().map((m) => ({ id: m.id, title: m.title, description: m.description, multiInstance: m.multiInstance, capabilities: m.capabilities })),
+    () => platform.registry.list().map((m) => ({ id: m.id, title: m.title, description: m.description, multiInstance: m.multiInstance, capabilities: m.capabilities, workspaces: m.humanOnly ? ['human'] : ['human', 'agent'] })),
     {
       getTree: (app) => platform.agentShell.getTree(app),
       windows: () => platform.agentShell.windows(),

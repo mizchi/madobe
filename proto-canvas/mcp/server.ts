@@ -50,7 +50,7 @@ server.registerTool('list_apps', { description: '表示中・ドックにある�
 
 server.registerTool(
   'list_installed',
-  { description: 'インストール済みのアプリ (起動できるもの)。新しい窓は propose の {kind:"layout", op:{type:"launch", app}} で人に提案する' },
+  { description: 'インストール済みのアプリと利用可能な workspaces (human / agent)。人の窓の起動は propose の {kind:"layout", op:{type:"launch", app}} で人に提案する' },
   () => wrap(() => call('listInstalled')),
 );
 
@@ -92,7 +92,7 @@ server.registerTool(
 );
 server.registerTool(
   'workspace_launch',
-  { description: 'agent のワークスペースでアプリを開く (承認は要らない)。list_installed の id', inputSchema: { app: z.string() } },
+  { description: 'agent のワークスペースでアプリを開く (承認は要らない)。list_installed で workspaces に agent がある id', inputSchema: { app: z.string() } },
   ({ app }) => wrap(() => call('workspaceLaunch', { app })),
 );
 server.registerTool(
@@ -133,7 +133,7 @@ server.registerTool(
 server.registerTool(
   'wait_proposal',
   {
-    description: '提案の結果を待つ。done (実行した) / rejected (人が却下) / stale (承認の前に状況が変わった) / pending (時間切れ)',
+    description: '提案の結果を待つ。done (操作が完了) / failed (操作が失敗。log に詳細) / running (処理中) / rejected (人が却下) / stale (承認の前に状況が変わった) / pending (時間切れ)',
     inputSchema: { id: z.string(), timeout_s: z.number().min(0).max(600).default(60) },
   },
   ({ id, timeout_s }) =>
@@ -141,7 +141,7 @@ server.registerTool(
       const until = Date.now() + timeout_s * 1000;
       for (;;) {
         const r = (await call('proposalStatus', { id })) as { status: string };
-        if (r.status !== 'pending' && r.status !== 'approved') return r;
+        if (r.status !== 'pending' && r.status !== 'approved' && r.status !== 'running') return r;
         if (Date.now() >= until) return r;
         await new Promise((ok) => setTimeout(ok, 200));
       }

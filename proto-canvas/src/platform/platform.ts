@@ -157,7 +157,9 @@ export function createPlatform(cfg: PlatformConfig): Platform {
     shell: sh,
     agentShell: ash,
     agent: {
-      launch: (appId) => ash.applyLayout({ type: 'launch', app: appId }, 'agent'),
+      launch: (appId) => registry.manifest(appId)?.humanOnly
+        ? 'このアプリは人のワークスペース専用です。propose で起動を提案できます。'
+        : ash.applyLayout({ type: 'launch', app: appId }, 'agent'),
       act: (app, target, action, data) => {
         const e = ash.dispatch({ app, target, action, data, by: 'agent' });
         return e.result === 'ok' ? '' : (e.reason ?? 'denied');

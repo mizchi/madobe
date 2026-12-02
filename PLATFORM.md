@@ -55,6 +55,8 @@ interface AppManifest {
 
 A2UI のカタログ、状態バインディング、構造化された操作を参考にした。実装は madobe の P1/P2 と既存のカタログを使う。ファイル操作はブラウザ内 Linux の現在の永続ディスクに渡し、人のワークスペースから開ける組み込みアプリが担当する。[A2UI のカタログ仕様](https://a2ui.org/concepts/catalogs/) · [madobe のデータと操作](./PROTOCOL.md)
 
+MCP の `list_installed` はアプリを起動できる `workspaces` を返す。`human` 専用の「ファイル」は `propose` の `launch` で起動を提案する。Linux ターミナルの意味ツリーには起動状態、実行環境、ゲストの窓名、VM の起動ログが出る。対話シェルの入出力は引き続き foot が扱う。
+
 ## 能力 (capability) と許可
 
 | 能力 | 既定 | 内容 |

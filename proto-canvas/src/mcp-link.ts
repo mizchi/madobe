@@ -77,7 +77,7 @@ export function connectMcp(url: string, shell: Shell, onStatus: (s: string) => v
       case 'proposalStatus': {
         const pr = shell.proposals.find((x) => x.id === p.id);
         if (!pr) throw new Error(`提案 ${String(p.id)} がない`);
-        const log = shell.audit.filter((a) => a.proposal === pr.id).map((a) => ({ app: a.app, target: a.target, action: a.action, result: a.result, reason: a.reason }));
+        const log = shell.audit.filter((a) => a.proposal === pr.id).map((a) => ({ app: a.app, target: a.target, action: a.action, result: a.result, reason: a.reason, outcome: a.outcome }));
         return { id: pr.id, status: pr.status, log };
       }
       default:

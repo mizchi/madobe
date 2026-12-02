@@ -27,6 +27,7 @@ try {
   await page.locator('[data-launch="files"]').click();
   await guest.locator("#status[data-shell]").waitFor();
   await status("files", "件");
+  assert.equal(await page.evaluate(() => window.shell.focusedWindow), "files");
   await page.locator('[data-show-win="files"]').click();
   await enterName("作業");
   await press("files", "mkdir");
@@ -58,6 +59,16 @@ try {
     const right = windows.find(w => w.app === "editor")?.tile;
     return left && right && Math.abs(left.y - right.y) < 1 && right.x >= left.x + left.w && !window.lastFrame.animating;
   });
+  await status("editor", "ディスクに保存しました");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForFunction(() => {
+    const windows = window.lastFrame.windows;
+    const top = windows.find(w => w.app === "linux")?.tile;
+    const bottom = windows.find(w => w.app === "editor")?.tile;
+    return top && bottom && Math.abs(top.x - bottom.x) < 1 && bottom.y >= top.y + top.h && !window.lastFrame.animating;
+  });
+  assert.ok((await body.boundingBox()).height >= 80, "the narrow editor must show multiple lines");
+  await page.setViewportSize({ width: 1600, height: 950 });
   const exec = async (command, title) => {
     await guest.locator("#desktop").click();
     await typeShellCommand(page, command);
@@ -71,6 +82,35 @@ try {
   });
   assert.equal(stored.value, "日本語のメモ\nterminal-shared");
   assert.equal(await exec('grep -q terminal-shared /data/*/*.txt; printf "\\\\033]2;file-check-%s\\\\007" "$?"', "file-check-"), "file-check-0");
+
+  // A true-color band isolates the three wide cells. Identical outlines would be missing-glyph boxes.
+  await exec('clear; printf "\\033[48;2;17;151;103m"; head -c 9 /data/*/*.txt; printf "\\033[0m\\n\\033]2;japanese-glyphs\\007"', "japanese-glyphs");
+  const frame = page.frames().find(frame => new URL(frame.url()).searchParams.get("app") === "foot");
+  await frame.waitForFunction(() => {
+    const canvases = [...document.querySelectorAll("#desktop canvas")];
+    const canvas = canvases.reduce((a, b) => a.width * a.height >= b.width * b.height ? a : b);
+    const { data } = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
+    let left = canvas.width, right = -1, top = canvas.height, bottom = -1;
+    for (let y = 0, i = 0; y < canvas.height; y++) {
+      for (let x = 0; x < canvas.width; x++, i += 4) {
+        if (data[i] !== 17 || data[i + 1] !== 151 || data[i + 2] !== 103) continue;
+        left = Math.min(left, x); right = Math.max(right, x);
+        top = Math.min(top, y); bottom = Math.max(bottom, y);
+      }
+    }
+    const width = (right + 1 - left) / 3;
+    if (bottom <= top || width < 6 || !Number.isInteger(width)) return false;
+    const shapes = Array.from({ length: 3 }, (_, cell) => {
+      let mask = "";
+      for (let y = top; y <= bottom; y++) {
+        for (let x = left + cell * width; x < left + (cell + 1) * width; x++) {
+          mask += data[(y * canvas.width + x) * 4] > 120 ? "1" : "0";
+        }
+      }
+      return mask;
+    });
+    return shapes.every(shape => shape.includes("1")) && new Set(shapes).size === 3;
+  });
 
   await page.goto(url.href);
   await guest.locator("#status[data-shell]").waitFor();
@@ -93,7 +133,7 @@ try {
   await status("editor", "下書きを復元しました");
   assert.equal(await body.inputValue(), "保存前の下書き");
   assert.deepEqual(errors, []);
-  console.log(JSON.stringify({ cpu: url.searchParams.get("cpu") ?? "kwemu", saved: true, reopened: true, conflictPreserved: true, split: true }));
+  console.log(JSON.stringify({ cpu: url.searchParams.get("cpu") ?? "kwemu", saved: true, reopened: true, conflictPreserved: true, focusPreserved: true, narrowSplit: true, japaneseGlyphs: true }));
 } finally {
   await browser.close();
 }

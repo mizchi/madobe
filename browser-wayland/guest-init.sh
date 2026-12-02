@@ -49,8 +49,7 @@ while [ ! -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do
 done
 case "$app" in
   foot)
-    # This image ships a single, known monospace font.
-    /foot --maximized --config=/dev/null --override="font=DejaVu Sans Mono:size=11" \
+    /foot --maximized --config=/dev/null --override="font=DejaVu Sans Mono:size=11,M PLUS 1 Code:size=11" \
       --override=tweak.font-monospace-warn=no --override=workers=0 /bin/sh -i
     ;;
   wev) /wev ;;
