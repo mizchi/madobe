@@ -73,7 +73,7 @@ export function layout(view: ViewNode, width: number, measure: Measure, origin =
           r = { w: M.switchW + M.labelGap + Math.ceil(measure(label, M.fontSize, 400)), h: M.rowH };
           break;
         case 'textField':
-          r = { w: M.fieldMinW, h: M.fieldH };
+          r = { w: M.fieldMinW, h: v.node.multiline ? 240 : M.fieldH };
           break;
         case 'terminal':
           // 横は窓に合わせて伸び、狭ければ右の桁を切り取る (タイルの最小幅を押し上げない)

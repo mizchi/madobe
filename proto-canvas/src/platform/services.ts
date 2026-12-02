@@ -278,7 +278,13 @@ export class ServiceHost {
       ...human,
       clipboard: { read: () => outside('clipboard.read', 'read'), write: () => outside('clipboard.write', 'write') },
       notify: () => outside('notifications', 'notify'),
-      apps: { list: human.apps.list, launch: (id) => outside('apps.launch', `launch ${id}`) },
+      apps: {
+        list: () => {
+          const result = human.apps.list();
+          return result.ok ? { ok: true, value: result.value.filter(app => !this.registry.manifest(app.id)?.humanOnly) } : result;
+        },
+        launch: (id) => outside('apps.launch', 'launch ' + id),
+      },
       intents: { request: (topic) => outside(`intent:${topic}`, `request ${topic}`) },
       pty: { available: () => false, open: () => outside('terminal.pty', 'open') },
       storage: {

@@ -1,4 +1,5 @@
-import type { Rect } from '../protocol.ts';
+import type { DocumentFiles } from '../apps/files.ts';
+import { clipSurface } from './surface-clip.ts';
 import type { AppManifest } from '../platform/types.ts';
 import { layoutKey } from './keys.ts';
 import type { Frame, Shell } from '../shell.ts';
@@ -12,29 +13,6 @@ function launchUrl() {
   }
   for (const relay of params.getAll('relay')) guestURL.searchParams.append('relay', relay);
   return guestURL.href;
-}
-
-/** A DOM guest is painted above the canvas. Clip it wherever the shell paints over it. */
-function clipGuest(rect: Rect, blockers: Rect[]): string {
-  let visible = [rect];
-  for (const blocker of blockers) visible = visible.flatMap(part => {
-    const left = Math.max(part.x, blocker.x), top = Math.max(part.y, blocker.y);
-    const right = Math.min(part.x + part.w, blocker.x + blocker.w);
-    const bottom = Math.min(part.y + part.h, blocker.y + blocker.h);
-    if (right <= left || bottom <= top) return [part];
-    return [
-      { ...part, h: top - part.y },
-      { ...part, y: bottom, h: part.y + part.h - bottom },
-      { x: part.x, y: top, w: left - part.x, h: bottom - top },
-      { x: right, y: top, w: part.x + part.w - right, h: bottom - top },
-    ].filter(p => p.w > 0 && p.h > 0);
-  });
-  if (visible[0] === rect) return '';
-  if (!visible.length) return 'inset(100%)';
-  return 'path("' + visible.map(p => {
-    const x = p.x - rect.x, y = p.y - rect.y;
-    return `M ${x.toFixed(3)} ${y.toFixed(3)} h ${p.w.toFixed(3)} v ${p.h.toFixed(3)} h -${p.w.toFixed(3)} Z`;
-  }).join(' ') + '")';
 }
 
 /** The iframe owns the guest Worker. Keep it mounted across layout changes, and remove it on close. */
@@ -52,12 +30,13 @@ export function linuxTile(stage: HTMLElement, activeShell: () => Shell, focusShe
       compiled = { url, module: structuredClone(module) };
     },
   };
-  const surfaces = new Map<string, HTMLIFrameElement>();
+  type GuestFrame = HTMLIFrameElement & { madobeDocumentFiles?: () => Promise<DocumentFiles> };
+  const surfaces = new Map<string, GuestFrame>();
   const manifest: AppManifest = {
     id: 'linux', title: 'Linux ターミナル', kind: 'js', capabilities: [], multiInstance: false,
     description: 'ブラウザ内の Linux コンテナで Wayland 端末を起動する',
     create(id) {
-      const surface = document.createElement('iframe');
+      const surface: GuestFrame = document.createElement('iframe');
       surface.title = 'Linux ターミナル';
       surface.className = 'linux-surface';
       Object.assign(surface, { madobeKernelCache: kernelCache, madobeLaunchUrl: launchUrl });
@@ -110,7 +89,7 @@ export function linuxTile(stage: HTMLElement, activeShell: () => Shell, focusShe
       const blockers = [...windows.slice(index + 1).map(window => window.tile), ...frame.overlays];
       Object.assign(surface.style, {
         left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px',
-        clipPath: clipGuest(visible, blockers),
+        clipPath: clipSurface(visible, blockers),
       });
       if (!surface.isConnected) stage.append(surface);
     }
@@ -119,5 +98,24 @@ export function linuxTile(stage: HTMLElement, activeShell: () => Shell, focusShe
     const surface = surfaces.get(id);
     if (surface?.isConnected && !surface.hidden) surface.contentWindow?.dispatchEvent(new Event('madobe-focus'));
   }
-  return { manifest, draw, focus };
+  async function documents(id: string): Promise<DocumentFiles> {
+    const surface = surfaces.get(id);
+    if (!surface) throw new Error('Linux ターミナルを開いてください。');
+    const until = performance.now() + 20000;
+    for (;;) {
+      if (surfaces.get(id) !== surface) throw new Error('Linux ターミナルが閉じられました。');
+      const status = surface.contentDocument?.querySelector<HTMLElement>('#status');
+      if (status?.dataset.error) throw new Error(status.textContent ?? 'Linux の起動に失敗しました。');
+      if (status?.dataset.phase === 'off' || status?.dataset.phase === 'suspended') throw new Error('Linux を起動または再開してください。');
+      if (status?.dataset.ready && !surface.madobeDocumentFiles) {
+        throw new Error('「Linux の起動設定」で永続ディスク名と Wayland 端末を選び、Linux を再起動してください。');
+      }
+      if (status?.dataset.shell && status.dataset.phase === 'running' && surface.madobeDocumentFiles) {
+        return surface.madobeDocumentFiles();
+      }
+      if (performance.now() >= until) throw new Error('Linux の準備を待っています。「更新」でやり直せます。');
+      await new Promise(resolve => setTimeout(resolve, 80));
+    }
+  }
+  return { manifest, draw, focus, documents };
 }

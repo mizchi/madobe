@@ -10,7 +10,7 @@ type Model = ReturnType<Shell['accessibility']>;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 export interface AriaMirror {
-  update(model: Model): void;
+  update(model: Model, textAreas?: { app: AppId; node: SemanticNode }[]): void;
   announce(text: string): void;
 }
 
@@ -19,6 +19,7 @@ export function createAriaMirror(container: HTMLElement, activate: (app: AppId, 
   const tree = container.querySelector('.tree') as HTMLElement;
   const live = container.querySelector('.live') as HTMLElement;
   let last = '';
+  let editors = new Map<AppId, Set<NodeId>>();
 
   container.addEventListener('click', (e) => {
     const el = (e.target as HTMLElement).closest<HTMLElement>('[data-app]');
@@ -54,6 +55,7 @@ export function createAriaMirror(container: HTMLElement, activate: (app: AppId, 
       case 'switch':
         return `<div role="${n.role}" aria-checked="${n.checked === 'mixed' ? 'mixed' : n.checked ? 'true' : 'false'}" tabindex="-1" ${at}${dis}>${label}</div>`;
       case 'textbox':
+        if (editors.get(app)?.has(n.id)) return '';
         return `<div role="textbox" aria-label="${label}" aria-multiline="${n.multiline ? 'true' : 'false'}" tabindex="-1" ${at}${dis}>${esc(n.value ?? '')}</div>`;
       case 'button':
         return `<div role="button" tabindex="-1" ${at}${dis}>${label}</div>`;
@@ -90,7 +92,12 @@ export function createAriaMirror(container: HTMLElement, activate: (app: AppId, 
   };
 
   return {
-    update(model) {
+    update(model, textAreas = []) {
+      editors = new Map();
+      for (const { app, node } of textAreas) {
+        if (!editors.has(app)) editors.set(app, new Set());
+        editors.get(app)!.add(node.id);
+      }
       const html =
         model.windows
           .map((w) => {

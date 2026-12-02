@@ -67,6 +67,8 @@ export interface AppManifest {
   multiInstance: boolean;
   /** システムのアプリ (ランチャーなど)。ランチャーの一覧に出さない */
   system?: boolean;
+  /** Built-in tools that access the human workspace's live resources. */
+  humanOnly?: boolean;
   /** 窓を作る。services はこの窓に渡す能力付きのサービス */
   create(windowId: string, services: AppServices): App;
   /**

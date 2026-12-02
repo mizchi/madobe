@@ -41,6 +41,24 @@ function restart() {
 const machine = machineControls({signal:lifetime.signal, status, stopPage:dispose, restart});
 status.dataset.phase = "starting";
 
+if (diskName !== null && app === "foot" && window.frameElement) {
+  let filesystem;
+  window.frameElement.madobeDocumentFiles = async () => {
+    if (status.dataset.phase !== "running" || !status.dataset.shell) throw new Error("Linux が利用できる状態になってからやり直してください。");
+    const getVm = () => {
+      lifetime.signal.throwIfAborted();
+      if (status.dataset.phase !== "running" || !status.dataset.shell) throw new Error("Linux を起動または再開してください。");
+      return vm;
+    };
+    filesystem ??= import("./document-files.js").then(module => module.documentFiles(diskName, getVm, lifetime.signal));
+    return filesystem;
+  };
+  lifetime.signal.addEventListener("abort", () => {
+    // pagehide can run after the parent has already removed the frame.
+    if (window.frameElement) delete window.frameElement.madobeDocumentFiles;
+  }, {once:true});
+}
+
 function timing(name, label, start = 0) {
   const entry = performance.measure("linux." + name, { start, end: performance.now() });
   const item = document.createElement("li");
@@ -200,6 +218,11 @@ async function main() {
   if (embedded) {
     // Mapping a late first frame must not take focus back from Notes.
     desktop.addEventListener("pointerdown", () => viewer?.windows()[0]?.raise(), {capture:true});
+    // The default pointer-down action can move focus back to the frame body
+    // when the Wayland canvas is being resized by the desktop.
+    desktop.addEventListener("pointerup", () => {
+      if (document.activeElement === document.body) viewer?.windows()[0]?.raise();
+    }, {capture:true});
   }
   let resume;
   for (;;) {

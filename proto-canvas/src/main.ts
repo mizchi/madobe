@@ -1,3 +1,5 @@
+import { documentApps } from './apps/files.ts';
+import { textAreas } from './backend/text-areas.ts';
 import { builtinManifests, todoManifest } from './apps/manifests.ts';
 import { terminalManifest } from './apps/terminal/terminal.ts';
 import { wsPtyConnector } from './apps/terminal/pty-link.ts';
@@ -62,7 +64,12 @@ const backend = createCanvasBackend(canvas, sink, {
   pointerCancel: () => shell?.pointerCancel(),
   doubleClick: (x, y) => shell?.doubleClick(x, y),
   wheel: (x, y, dy) => shell?.wheel(x, y, dy),
-  input: (m) => shell?.input(m),
+  input: (m) => {
+    shell?.input(m);
+    if (m.t === 'key' && (m.key === 'Tab' || m.key === 'ShiftTab')) {
+      requestAnimationFrame(() => { if (document.activeElement === sink) editors.focus(); });
+    }
+  },
   resize: () => schedule(),
 });
 measureImpl = backend.measure;
@@ -193,8 +200,52 @@ const packageManifests: AppManifest[] = [];
 // The combined static server mounts the guest at linux/. The regular shell can also run alone.
 const linuxAvailable = crossOriginIsolated && await fetch('linux/index.html', { method: 'HEAD' })
   .then(r => r.ok && r.headers.get('Content-Type')?.includes('text/html')).catch(() => false);
+const DOCUMENT_DISK_KEY = 'platform.documents.disk';
+if (linuxAvailable && !perf && !params.has('disk') && params.get('session') !== 'off') {
+  const previousDisk = localKeyValue.get(DOCUMENT_DISK_KEY);
+  if (previousDisk && /^[a-z0-9][a-z0-9-]{0,47}$/.test(previousDisk)) {
+    const url = new URL(location.href);
+    url.searchParams.set('disk', previousDisk);
+    history.replaceState(history.state, '', url);
+  }
+}
 const linux = linuxAvailable ? linuxTile(document.getElementById('stage')!, () => shell, backend.focusInput) : null;
-const browserApps = linux ? [terminal, linux.manifest] : [terminal];
+const editors = textAreas(document.getElementById('stage')!, () => shell, backend.focusInput);
+const browserApps: AppManifest[] = linux ? [terminal, linux.manifest, ...documentApps({
+  async connect() {
+    // A persisted editor can request its file while createPlatform is still restoring the windows.
+    await Promise.resolve();
+    const human = platform.shell;
+    let linuxId = human.windows().find(w => platform.registry.appOf(w.id) === 'linux')?.id;
+    if (!linuxId) {
+      const url = new URL(location.href);
+      if (!url.searchParams.has('disk')) {
+        url.searchParams.set('disk', 'workspace');
+        history.replaceState(history.state, '', url);
+        const volume = document.querySelector<HTMLInputElement>('#guest-settings [name="volume"]');
+        if (volume && !volume.value) volume.value = 'workspace';
+      }
+      const error = platform.launch('linux');
+      if (error) throw new Error(error);
+      linuxId = human.windows().find(w => platform.registry.appOf(w.id) === 'linux')?.id;
+    }
+    if (!linuxId) throw new Error('Linux ターミナルを起動できませんでした。');
+    const fs = await linux.documents(linuxId);
+    if (!perf && new URL(location.href).searchParams.get('disk') === fs.disk) localKeyValue.set(DOCUMENT_DISK_KEY, fs.disk);
+    return fs;
+  },
+  openEditor() {
+    const human = platform.shell;
+    const current = human.windows().find(w => platform.registry.appOf(w.id) === 'editor');
+    return current ? human.showWindow(current.id) : platform.launch('editor');
+  },
+  arrange(editorId) {
+    const human = platform.shell;
+    const terminal = human.windows().find(w => platform.registry.appOf(w.id) === 'linux');
+    if (!terminal) return 'Linux ターミナルを開いてください。';
+    return human.arrangePair(terminal.id, editorId);
+  },
+})] : [terminal];
 const takenIds = new Set([...builtinManifests.map((m) => m.id), ...browserApps.map(m => m.id)]);
 // 起動の見張り: コンポーネントは UI スレッドで同期に動くので、止まらないコンポーネントは画面ごと固める (期限では止められない)。
 // 読み込み中のパッケージを記録し、起動が終わったら消す。前回の起動が終わらなかったら、そのパッケージを隔離して読み込まない。
@@ -265,8 +316,10 @@ function switchWorkspace(n: number) {
 for (const sh of [platform.shell, platform.agentShell]) {
   sh.onWorkspaceKey = switchWorkspace;
   sh.onWindowShown = id => {
-    if (linux && platform.registry.appOf(id) === 'linux') requestAnimationFrame(() => {
-      if (shell === sh && shell.focusedWindow === id) linux.focus(id);
+    requestAnimationFrame(() => {
+      if (shell !== sh || shell.focusedWindow !== id) return;
+      if (linux && platform.registry.appOf(id) === 'linux') linux.focus(id);
+      else editors.focus(id);
     });
   };
 }
@@ -279,7 +332,7 @@ const aria = createAriaMirror(
   document.getElementById('a11y')!,
   (app, node) => {
     shell.activate(app, node);
-    backend.focusInput();
+    if (!editors.focus(app)) backend.focusInput();
   },
   (app) => shell.restoreApp(app, 'human'),
 );
@@ -474,7 +527,7 @@ panel.innerHTML = `
   <pre id="audit"></pre>
 `;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-if (linux) mountLinuxSettings($<HTMLFormElement>('guest-settings'));
+if (linux) mountLinuxSettings($<HTMLFormElement>('guest-settings'), disk => { if (!perf) localKeyValue.set(DOCUMENT_DISK_KEY, disk); });
 const fullscreen = $<HTMLButtonElement>('fullscreen');
 fullscreen.hidden = !document.fullscreenEnabled;
 document.addEventListener('fullscreenchange', () => {
@@ -672,7 +725,7 @@ function renderPanel(frame: ReturnType<Shell['frame']>) {
     .reverse()
     .map((n) => `<div class="card"><span class="tag">通知</span> <b>${escapeHtml(n.title)}</b> ${escapeHtml(n.body ?? '')} <span class="muted">(${escapeHtml(n.window)})</span> <button data-dismiss="${n.id}">閉じる</button></div>`)
     .join('');
-  const installed = platform.registry.list();
+  const installed = platform.registry.list().filter(app => workspace === 1 || !app.humanOnly);
   const html = installed.map((m) => `<button data-launch="${m.id}" title="${escapeHtml(m.description)}" ${platform.registry.has(m.id) ? '' : 'disabled'}>${escapeHtml(m.title)} を開く</button>`).join('');
   if ($('installed').innerHTML !== html) $('installed').innerHTML = html;
   const wins = shell.windows();
@@ -751,12 +804,13 @@ function render() {
   const t2 = performance.now();
   Object.assign(window, { lastFrame: { windows: frame.windows, animating: frame.animating, cursor: frame.cursor, shellMs: t1 - t0, drawMs: t2 - t1, ops: frame.ops.length } });
   linux?.draw(frame, shell);
+  editors.draw(frame, shell);
   backend.ime(frame.ime);
   backend.setCursor(frame.cursor);
   // パネルの DOM はアニメーション中は更新しない (重い)。止まったら更新する
   if (!frame.animating && !shell.windowDrag()?.active && !shell.placingWindow) {
     renderPanel(frame);
-    aria.update(shell.accessibility());
+    aria.update(shell.accessibility(), frame.textAreas);
     announce();
   }
   if (frame.animating) {

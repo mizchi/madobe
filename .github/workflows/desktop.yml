@@ -63,6 +63,8 @@ jobs:
           node cpu-smoke.mjs 'http://127.0.0.1:4182/site/linux/'
           node cpu-sqlite-smoke.mjs 'http://127.0.0.1:4182/site/linux/'
           node window-placement-smoke.mjs 'http://127.0.0.1:4182/site/'
+          node files-smoke.mjs 'http://127.0.0.1:4182/site/'
+          node files-smoke.mjs 'http://127.0.0.1:4182/site/?cpu=odin'
           node controls-smoke.mjs 'http://127.0.0.1:4182/site/'
           node console-smoke.mjs 'http://127.0.0.1:4182/site/linux/'
           node desktop-smoke.mjs 'http://127.0.0.1:4182/site/?cpu=hybrid'

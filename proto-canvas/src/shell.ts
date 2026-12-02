@@ -114,6 +114,7 @@ export interface Frame {
   cursor: 'default' | 'grab' | 'grabbing' | 'col-resize' | 'row-resize' | 'nwse-resize' | 'nesw-resize' | 'pointer' | 'not-allowed';
   /** Shell surfaces painted above the windows, in desktop coordinates. */
   overlays: Rect[];
+  textAreas: { app: AppId; node: SemanticNode; rect: Rect }[];
   /** この時刻 (frame の now と同じ時計) に次のフレームが要る (通知が消え始めるときなど)。animating でないときだけ見る */
   wakeAt?: number;
 }
@@ -831,6 +832,23 @@ export class Shell {
     return '';
   }
 
+  /** Place two windows side by side with enough space for both clients. */
+  arrangePair(left: AppId, right: AppId): string {
+    if (left === right || !this.wins.some(w => w.app.id === left) || !this.wins.some(w => w.app.id === right)) return '並べる窓を開いてください。';
+    this.cancelPointerGesture();
+    const rest = removeApp(this.tiles, left);
+    const others = rest && removeApp(rest, right);
+    const pair: TileNode = { kind: 'split', dir: 'row', ratio: 0.5, a: leaf(left), b: leaf(right) };
+    this.tiles = others ? { kind: 'split', dir: 'column', ratio: 0.76, a: pair, b: others } : pair;
+    this.minimized = this.minimized.filter(id => id !== left && id !== right);
+    this.placements = [];
+    this.zoomed = null;
+    this.focusApp(right);
+    this.logLayout('human', 'arrange windows', right, 'ok');
+    this.onChange();
+    return '';
+  }
+
   minimizeApp(app: AppId, by: Actor = 'human'): string {
     return this.applyLayout({ type: 'minimize', app }, by);
   }
@@ -1156,6 +1174,7 @@ export class Shell {
     this.titleButtons = [];
     this.tabRects = [];
     const windows: WindowInfo[] = [];
+    const textAreas: Frame['textAreas'] = [];
     let ime: ImeToHost = { t: 'ime-disable' };
     let animating = false;
     const resizes: { w: Win; node: NodeId; cols: number; rows: number }[] = [];
@@ -1307,7 +1326,12 @@ export class Shell {
       if (!dim && !hidden)
         for (const hit of pt.hits) {
           const r = intersect(hit.rect, content);
-          if (r) this.hits.push({ app, hit: { ...hit, rect: r } });
+          if (!r) continue;
+          this.hits.push({ app, hit: { ...hit, rect: r } });
+          if (hit.widget === 'textField') {
+            const node = w.tree.get(hit.node);
+            if (node?.multiline && node.actions?.includes('setValue')) textAreas.push({ app, node, rect: r });
+          }
         }
       if (edit && pt.caret && w.tree.focus && !hidden) {
         ime = { t: 'ime-enable', node: w.tree.focus, surrounding: edit.value, cursor: edit.cursor, anchor: edit.anchor, caret: pt.caret };
@@ -1491,7 +1515,7 @@ export class Shell {
       this.gridSent.set(key, v);
       r.w.app.onResize!(r.node, r.cols, r.rows);
     }
-    return { ops, ime, windows, overlays: this.noticeRects.map(n => n.rect), animating, cursor, wakeAt: nt.wakeAt };
+    return { ops, ime, windows, textAreas, overlays: this.noticeRects.map(n => n.rect), animating, cursor, wakeAt: nt.wakeAt };
   }
 
   /** 右下 (ドックと札の上) に、新しいものを下にして積む */

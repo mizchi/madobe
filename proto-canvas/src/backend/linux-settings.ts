@@ -1,5 +1,5 @@
 // Launch choices live in the desktop URL, so the same link reproduces the guest.
-export function mountLinuxSettings(form: HTMLFormElement) {
+export function mountLinuxSettings(form: HTMLFormElement, saveVolume: (name: string) => void) {
   const params = new URLSearchParams(location.search);
   const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement;
   const select = (name: string) => form.elements.namedItem(name) as HTMLSelectElement;
@@ -93,6 +93,7 @@ export function mountLinuxSettings(form: HTMLFormElement) {
     set('sound', sound.checked ? '1' : '');
     set('share', !share.disabled && share.checked ? '1' : '');
     history.replaceState(history.state, '', url);
+    saveVolume(disk.value);
     feedback.textContent = '保存しました。Linux の次回起動または再起動で適用します。';
   });
 }

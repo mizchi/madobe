@@ -136,7 +136,7 @@ export function createPlatform(cfg: PlatformConfig): Platform {
   ash.badge = 'agent のワークスペース';
   ash.factory = {
     nextId: (a) => registry.nextId(a),
-    has: (a) => registry.has(a),
+    has: (a) => !registry.manifest(a)?.humanOnly && registry.has(a),
     title: (a) => registry.title(a),
     create: (a, w) => registry.create(a, w, 'agent'),
   };
