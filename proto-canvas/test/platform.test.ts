@@ -19,7 +19,7 @@ test('ランチャーのボタンでアプリを開く (システムのアプリ
   const p = make();
   assert.equal(p.launch('launcher'), '');
   const labels = [...p.shell.tree('launcher').nodes.values()].filter((n) => n.role === 'button').map((n) => n.label);
-  assert.deepEqual(labels, ['Todo を開く', 'Settings を開く', 'Notes を開く', 'Calendar を開く']); // システムのアプリ (ランチャー) は一覧に出ない
+  assert.deepEqual(labels, ['Todo を開く', 'Settings を開く', 'Notes を開く', 'Calendar を開く', 'Chat を開く']); // システムのアプリ (ランチャー) は一覧に出ない
   p.shell.dispatch({ app: 'launcher', target: 'open-settings', action: 'click', by: 'human' });
   assert.deepEqual(ids(p), ['todo', 'notes', 'launcher', 'settings']);
   assert.equal(p.registry.appOf('settings'), 'settings');

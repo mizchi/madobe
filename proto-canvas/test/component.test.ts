@@ -1,6 +1,7 @@
 // WIT のコンポーネント (Rust の Todo、component/todo.wasm) を shell に入れる。能力の境界と、境界のコスト
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import * as shim from '@bytecodealliance/preview2-shim';
@@ -16,7 +17,7 @@ const modules = new Map<string, WebAssembly.Module>();
 const core = (p: string) => modules.get(p) ?? modules.set(p, new WebAssembly.Module(fs.readFileSync(path.join(gen, p)))).get(p)!;
 const measure = (s: string, size: number) => [...s].length * size * 0.6;
 
-const wasmApp = (preopens: 'none' | 'root') =>
+const wasmApp = (preopens: 'none' | Record<string, string>) =>
   createComponentApp('wasm', (host) => {
     // 能力 storage の import (このテストでは、窓ごとの Map に置く)
     const kv = new Map<string, string>();
@@ -50,15 +51,20 @@ test('人の操作も agent の提案も、JS のアプリと同じ権限モデ�
   assert.equal(node(shell, '新しいタスク')!.value, 'あ', 'replaceSelectedText は WIT の replace-selected-text として届く');
 });
 
-test('能力はホストが決める: preopens を渡さなければファイルは読めず、渡せば読める', () => {
+test('能力はホストが決める: preopens を渡さなければファイルは読めず、渡せば読める', t => {
+  const root = fs.mkdtempSync(path.join(tmpdir(), 'madobe-wasi-test-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'etc'));
+  fs.writeFileSync(path.join(root, 'etc', 'hostname'), 'madobe-test\n');
+
   const denied = new Shell([wasmApp('none')], measure, memoryStorage());
   denied.dispatch({ app: 'wasm', target: 'probe', action: 'click', by: 'human' });
   const st = denied.tree('wasm').get('status')!.label!;
   assert.match(st, /ファイルは読めない/);
 
-  const granted = new Shell([wasmApp('root')], measure, memoryStorage());
+  const granted = new Shell([wasmApp({ '/': root })], measure, memoryStorage());
   granted.dispatch({ app: 'wasm', target: 'probe', action: 'click', by: 'human' });
-  assert.match(granted.tree('wasm').get('status')!.label!, /読めた/, 'ホストがルートを開いて渡せば読める');
+  assert.equal(granted.tree('wasm').get('status')?.label, '読めた: madobe-test');
 });
 
 test('境界のコスト: 1 操作 (on-action → tree-update の emit → 木の更新) を JS のアプリと比べる', () => {

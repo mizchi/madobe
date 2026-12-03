@@ -13,10 +13,12 @@ import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { builtinManifests } from '../src/apps/manifests.ts';
+import { ChatProviderError } from '../src/apps/chat-provider.ts';
+import type { ChatProvider } from '../src/apps/chat-provider.ts';
+import { buildBuiltinManifests } from '../src/apps/manifests.ts';
 import { terminalManifest } from '../src/apps/terminal/terminal.ts';
 import { createVt, instantiateGhostty } from '../src/apps/terminal/vt.ts';
 import { createFontMeasure } from '../src/backend/font-metrics.ts';
@@ -32,6 +34,7 @@ import type { ThemeName } from '../src/theme.ts';
 import type { AppManifest } from '../src/platform/types.ts';
 import { candidateMenu, openAzookey } from './azookey.ts';
 import type { ImeUpdate } from './azookey.ts';
+import { loadEndpointChatProvider } from './chat-endpoint.ts';
 import { fileKeyValue } from './kv.ts';
 import { nativeRunner, readNativePackage } from './packages.ts';
 import { PANEL_W, drawPanel } from './panel.ts';
@@ -56,6 +59,7 @@ if (argv.includes('--help') || argv.includes('-h')) {
   --layout tile       タイトルバーのドラッグをタイルの組み替えに使う
   --fresh             前回のウィンドウ配置を復元せずに起動する
   --package <json>    アプリのマニフェストを読み込む（複数指定可）
+  --chat-config <json>  Chat の接続設定（既定は保存ファイルと同じディレクトリの chat.json）
   --pty               ターミナルからホストのシェルを利用できるようにする
   --mcp <url>         MCP サーバーに接続する
   --a11y              Linux の AT-SPI に UI を公開する
@@ -90,6 +94,21 @@ const kvPath = opt('--kv') ?? join(process.env.XDG_DATA_HOME ?? join(homedir(), 
 const fontPath = opt('--font') ?? here('../www/fonts/ipaexg.ttf');
 const rendererPath = opt('--renderer') ?? here('./bin/renderer');
 const log = (...a: unknown[]) => console.error('[host]', ...a);
+const chatConfigPath = opt('--chat-config');
+const chatApiKey = process.env.MADOBE_CHAT_API_KEY?.trim();
+// Keep the model's key out of child processes, including the optional host PTY.
+delete process.env.MADOBE_CHAT_API_KEY;
+let chatProvider: ChatProvider | undefined;
+try {
+  chatProvider = loadEndpointChatProvider(chatConfigPath ?? join(dirname(kvPath), 'chat.json'), chatApiKey, !flag('--chat-config'));
+} catch (error) {
+  log(error instanceof Error ? error.message : 'Chat の設定を読み込めません');
+  chatProvider = {
+    label: () => 'Chat の設定エラー',
+    async *stream() { throw new ChatProviderError('configuration'); },
+  };
+}
+const builtinManifests = buildBuiltinManifests(chatProvider);
 const imeArg = argv.find(a => a === '--ime' || a.startsWith('--ime='));
 const imeBackend = imeArg === '--ime' ? opt('--ime') : imeArg?.slice('--ime='.length) ?? 'system';
 if (imeBackend !== 'system' && imeBackend !== 'azookey') {

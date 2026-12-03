@@ -87,6 +87,7 @@ export function createAriaMirror(container: HTMLElement, activate: (app: AppId, 
       case 'img':
         return `<div role="img" aria-label="${label}" ${at}></div>`;
       case 'log':
+        if (kids.length) return `<div role="log" aria-live="off" aria-label="${label}" ${at}>${inner}</div>`;
         // 画面全体を毎回差し替えるので、読み上げは止めておく (読みたいときに辿る)
         return `<div role="log" aria-live="off" aria-label="${label}" tabindex="-1" ${at}><pre>${esc(n.value ?? '')}</pre></div>`;
     }

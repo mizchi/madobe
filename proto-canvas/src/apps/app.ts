@@ -4,6 +4,10 @@ import type { ActionOutcome, ActionRequest, AppId, NodeId, TreeUpdate } from '..
 export interface App {
   /** 窓の id (同じアプリを複数開くと、窓ごとに違う id になる) */
   id: AppId;
+  /** Follow updates at the bottom, while allowing the user to scroll back. */
+  followScrollEnd?: boolean;
+  /** Maximum width of the app's content in a wide window. */
+  contentWidth?: number;
   start(emit: (u: TreeUpdate) => void): void;
   onAction(req: ActionRequest): void | ActionOutcome | Promise<void | ActionOutcome>;
   /** External windows may acknowledge a close asynchronously before the shell removes them. */

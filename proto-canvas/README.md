@@ -31,6 +31,29 @@
 | ワークスペース | `src/platform/services.ts`, `src/apps/agent-desk.ts`, `src/platform/platform.ts` | 人と agent のワークスペース (Alt+1 / Alt+2)。agent は自分のワークスペースで直接操作し、保存は重ねた層に溜まる。持ち込みは人が承認する |
 | 通知 | `src/shell.ts` (`drawNotices`), `src/platform/platform.ts` | 通知を窓より上の層に描く (アプリから描けない)。出どころは manifest の名前。6 秒で消え、押すと出した窓へ移る |
 | ネイティブのホスト | `native/host.ts`, `native/renderer/main.odin`, `native/panel.ts` | ブラウザを使わずに動かす。Node でプラットフォームと shell を組み立て、Odin の描画プロセス (SDL3 + wgpu-native) が描く。人だけが答えるパネルはホストが描く |
+
+## Chat
+
+個人ワークスペースの「アプリ」から **Chat** を開けます。Enter または「送信」で送信し、応答の途中で「停止」を選べます。送信済みの会話は Madobe のローカル保存領域に残ります。「会話をリセット」で新しく始められます。
+
+### ネイティブ版でモデルに接続する
+
+ネイティブ版では OpenAI 互換の Chat Completions エンドポイントを使えます。保存ファイル `kv.json` と同じディレクトリ（既定は `~/.local/share/ai-native-desktop/`）に `chat.json` を作成し、Madobe を再起動します。下の例はローカルで動いている Ollama 用です。`model` はサーバーで使えるモデル名に置き換えます。[Ollama の互換 API](https://docs.ollama.com/api/openai-compatibility#v1-chat-completions)
+
+```json
+{
+  "endpoint": "http://127.0.0.1:11434/v1/chat/completions",
+  "model": "qwen2.5:0.5b"
+}
+```
+
+別の設定ファイルは起動時に `--chat-config /path/to/chat.json` で選べます。Bearer 認証が必要なサーバーには、起動するシェルの環境変数 `MADOBE_CHAT_API_KEY` でキーを渡します。接続先には HTTPS またはループバックの HTTP URL を指定します。
+
+Chat にモデル名とホストが表示されます。送信するたびに現在の会話履歴を設定先に渡すため、モデルを切り替えて別の会話を始める場合は先に「会話をリセット」します。設定ファイルのないネイティブ版とブラウザ版ではローカルデモが動きます。
+
+別のプロトコルは [`ChatProvider`](src/apps/chat-provider.ts) で実装できます。`stream({ messages, signal })` はロール付きの会話履歴を受け、テキストの差分を `AsyncIterable<string>` で返します。`signal` は下流のリクエストに渡します。[manifest 登録](src/apps/manifests.ts) の `buildBuiltinManifests(provider)` に実装を渡せます。
+
+Odin・MoonBit・Rust で Madobe に入れられるアプリを作る例は [examples](examples/README.md) にあります。
 | アプリどうしの依頼 | `src/platform/services.ts` (`intents`), `src/apps/calendar.ts` (`handles`) | 書き込みは依頼にする。受ける側が handles と説明を持ち、頼む側は `intent:<topic>` を宣言する。頼むたびに人がパネルで答える |
 | タイル | `src/tiling.ts`, `src/anim.ts`, `src/shell.ts` | 分割ツリー。窓のタイトルバーを掴んで運ぶと分割・入れ替えができる (下記)。境界はドラッグで動かせる。最小幅を下回ると「はみ出し」を出す |
 

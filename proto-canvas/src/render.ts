@@ -52,6 +52,14 @@ export function paint(root: LaidOut, state: PaintState, measure: (s: string, siz
     }
     if (off(r)) return; // 画面外の葉は描かない
     if (v.kind === 'text') {
+      if (l.lines) {
+        const lineHeight = r.h / l.lines.length;
+        for (const [index, str] of l.lines.entries()) {
+          const line = { x: r.x, y: r.y + index * lineHeight, w: r.w, h: lineHeight };
+          if (str && !off(line)) ops.push(['text', { x: line.x, y: line.y + line.h / 2, str, size: v.size, weight: v.weight, color: v.color }]);
+        }
+        return;
+      }
       // 等幅の行で広げられた文字は中央に置く (それ以外は r.w が固有幅なので左寄せと同じ)
       const tw = measure(v.str, v.size, v.weight);
       ops.push(['text', { x: r.x + Math.max(0, (r.w - tw) / 2), y: r.y + r.h / 2, str: v.str, size: v.size, weight: v.weight, color: v.color }]);

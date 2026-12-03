@@ -1,0 +1,9 @@
+{
+  "id": "counter-odin",
+  "title": "Counter (Odin)",
+  "description": "A counter app written in Odin",
+  "kind": "component",
+  "capabilities": [],
+  "multiInstance": false,
+  "component": "counter.wasm"
+}

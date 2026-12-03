@@ -71,11 +71,11 @@ export function createComponentApp(id: string, instantiate: (host: { emit(u: Wit
 
 /**
  * preview2-shim の WASI 実装を、jco の import の名前に並べる。
- * preopens: 'none' ならファイルシステムを渡さない。'root' ならホストのルート (/) を開いて渡す (比較用)
+ * preopens: 'none' ならファイルシステムを渡さない。テストではゲスト側とホスト側のパスの組を指定できる。
  */
-export function wasiImports(shim: Record<string, Record<string, unknown>>, opts: { preopens: 'none' | 'root'; version: string }): Record<string, unknown> {
+export function wasiImports(shim: Record<string, Record<string, unknown>>, opts: { preopens: 'none' | Record<string, string>; version: string }): Record<string, unknown> {
   const fsMod = shim.filesystem as Record<string, unknown> & { _setPreopens(p: Record<string, string>): void };
-  if (opts.preopens === 'root') fsMod._setPreopens({ '/': '/' });
+  if (opts.preopens !== 'none') fsMod._setPreopens(opts.preopens);
   const v = opts.version;
   const cli = shim.cli as Record<string, unknown>;
   const out: Record<string, unknown> = {

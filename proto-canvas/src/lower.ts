@@ -93,13 +93,13 @@ export function lower(view: ViewNode, measure: Measure, opts: LowerOptions = {})
   const visit = (v: ViewNode, parent: 'vertical' | 'horizontal' | null, bg: ColorToken, equal = false): string => {
     const cls = `v${n++}`;
     const fills = v.kind === 'widget' && (v.widget === 'textField' || v.widget === 'terminal');
-    const stretch = v.kind === 'box' || fills;
-    const grow = v.kind === 'box' ? (v.style.grow ?? 0) : fills ? 1 : 0;
+    const stretch = v.kind === 'box' || fills || (v.kind === 'text' && v.wrap);
+    const grow = v.kind === 'box' ? (v.style.grow ?? 0) : stretch ? 1 : 0;
     let item = '';
     if (parent === 'vertical') item = `flex: none; align-self: ${stretch ? 'stretch' : 'flex-start'};`;
     if (parent === 'vertical' && !stretch && opts.pxIntrinsic) item += ` width: ${intrinsicWidth(v, measure)}px;`;
     if (parent === 'horizontal') {
-      const basis = opts.pxIntrinsic ? `${intrinsicWidth(v, measure)}px` : 'auto';
+      const basis = opts.pxIntrinsic || (v.kind === 'text' && v.wrap) ? `${intrinsicWidth(v, measure)}px` : 'auto';
       item = grow > 0 ? `flex: ${grow} 0 ${basis};` : `flex: 0 0 ${basis};`;
       // 等幅の行: 基準 0 から同じ割合で伸ばす。固有幅は下限 (layout.ts は箱の固有幅を「最大の子 × 数」にしている)
       if (equal) item = `flex: 1 0 0; min-width: ${intrinsicWidth(v, measure)}px; text-align: center;`;
@@ -115,7 +115,10 @@ export function lower(view: ViewNode, measure: Measure, opts: LowerOptions = {})
     }
     if (v.kind === 'text') {
       pair(v.color, bg, v.size, v.weight);
-      rules.push(`.${cls} { ${text(cls, v.str, v.size, v.weight)} ${paint(`.${cls}`, [['color', v.color]])} ${item} }`);
+      const type = v.wrap
+        ? `font: ${v.weight} ${v.size}px/${lineH(v.size)}px ${family}; min-width: 48px; white-space: pre-wrap; overflow-wrap: anywhere;`
+        : text(cls, v.str, v.size, v.weight);
+      rules.push(`.${cls} { ${type} ${paint(`.${cls}`, [['color', v.color]])} ${item} }`);
       return `<div class="${cls}">${esc(v.str)}</div>`;
     }
     const node = v.node;

@@ -1,0 +1,9 @@
+{
+  "id": "counter-rust",
+  "title": "Counter (Rust)",
+  "description": "A counter app written in Rust",
+  "kind": "component",
+  "capabilities": [],
+  "multiInstance": false,
+  "component": "counter.wasm"
+}

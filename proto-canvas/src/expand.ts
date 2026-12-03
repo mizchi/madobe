@@ -7,7 +7,7 @@ import type { SemanticTree } from './tree.ts';
 
 export type ViewNode =
   | { kind: 'box'; style: BoxStyle; children: ViewNode[] }
-  | { kind: 'text'; str: string; size: number; weight: number; color: ColorToken }
+  | { kind: 'text'; str: string; size: number; weight: number; color: ColorToken; wrap?: boolean }
   | { kind: 'widget'; widget: WidgetKind; node: SemanticNode };
 
 export interface TemplateChoice {
@@ -67,7 +67,8 @@ export function expandTree(tree: SemanticTree, source: TemplateSource): { view: 
           str = t.text.format ? t.text.format.replace('{}', () => raw) : raw;
         }
         // 固定の文字を含む文は強調できない (muted、太字なし)
-        return [{ kind: 'text', str: collapseSpace(str), size: t.size ?? 14, weight: untrusted ? Math.min(t.weight ?? 400, 400) : (t.weight ?? 400), color: untrusted ? 'muted' : (t.color ?? 'text') }];
+        const wrap = (ctx.role === 'paragraph' || ctx.role === 'heading') && ctx.multiline && typeof t.text !== 'string';
+        return [{ kind: 'text', str: wrap ? str : collapseSpace(str), size: t.size ?? 14, weight: untrusted ? Math.min(t.weight ?? 400, 400) : (t.weight ?? 400), color: untrusted ? 'muted' : (t.color ?? 'text'), ...(wrap ? { wrap } : {}) }];
       }
       case 'widget':
         if (!WIDGET_ROLES[t.kind].includes(ctx.role)) throw new TemplateError(`widget ${t.kind} は role ${ctx.role} に結びつけられない`);

@@ -31,6 +31,7 @@ export interface LaidOut {
   view: ViewNode;
   rect: Rect;
   children: LaidOut[];
+  lines?: string[];
 }
 
 export interface Overflow {
@@ -49,8 +50,37 @@ export interface LayoutResult {
 }
 
 const lineH = (size: number) => Math.ceil(size * 1.4);
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+const words = new Intl.Segmenter(undefined, { granularity: 'word' });
 
-export function layout(view: ViewNode, width: number, measure: Measure, origin = { x: 0, y: 0 }): LayoutResult {
+function wrapLines(text: string, width: number, measure: (line: string) => number): string[] {
+  const lines: string[] = [];
+  for (const paragraph of text.split(/\r\n|\r|\n/u)) {
+    let line = '';
+    for (const { segment: word } of words.segment(paragraph)) {
+      if (line && measure(line + word) > width) {
+        lines.push(line.trimEnd());
+        line = '';
+        if (!word.trim()) continue;
+      }
+      if (measure(word) <= width) {
+        line += word;
+      } else {
+        for (const { segment } of graphemes.segment(word)) {
+          if (line && measure(line + segment) > width) {
+            lines.push(line);
+            line = '';
+          }
+          line += segment;
+        }
+      }
+    }
+    lines.push(line.trimEnd());
+  }
+  return lines;
+}
+
+export function layout(view: ViewNode, width: number, measure: Measure, origin = { x: 0, y: 0 }, minHeight = 0): LayoutResult {
   const cache = new Map<ViewNode, { w: number; h: number }>();
   const overflow: Overflow[] = [];
 
@@ -58,7 +88,7 @@ export function layout(view: ViewNode, width: number, measure: Measure, origin =
     const hit = cache.get(v);
     if (hit) return hit;
     let r: { w: number; h: number };
-    if (v.kind === 'text') r = { w: Math.ceil(measure(v.str, v.size, v.weight)), h: lineH(v.size) };
+    if (v.kind === 'text') r = { w: v.wrap ? 48 : Math.ceil(measure(v.str, v.size, v.weight)), h: lineH(v.size) };
     else if (v.kind === 'widget') {
       const label = v.node.label ?? '';
       switch (v.widget) {
@@ -99,57 +129,85 @@ export function layout(view: ViewNode, width: number, measure: Measure, origin =
   };
 
   const fills = (v: ViewNode) => v.kind === 'widget' && (v.widget === 'textField' || v.widget === 'terminal');
-  const stretches = (v: ViewNode) => v.kind === 'box' || fills(v);
-  const growOf = (v: ViewNode) => (v.kind === 'box' ? (v.style.grow ?? 0) : fills(v) ? 1 : 0);
+  const stretches = (v: ViewNode) => v.kind === 'box' || fills(v) || (v.kind === 'text' && v.wrap);
+  const growOf = (v: ViewNode) => (v.kind === 'box' ? (v.style.grow ?? 0) : fills(v) || (v.kind === 'text' && v.wrap) ? 1 : 0);
 
-  const arrange = (v: ViewNode, x: number, y: number, w: number): LaidOut => {
-    const h = intrinsic(v).h;
-    if (v.kind !== 'box') return { view: v, rect: { x, y, w, h }, children: [] };
+  const arrange = (v: ViewNode, x: number, y: number, w: number, fitHeight = 0): LaidOut => {
+    if (v.kind !== 'box') {
+      if (v.kind === 'text' && v.wrap) {
+        const lines = wrapLines(v.str, w, (line) => measure(line, v.size, v.weight));
+        return { view: v, rect: { x, y, w, h: lines.length * lineH(v.size) }, children: [], lines };
+      }
+      return { view: v, rect: { x, y, w, h: intrinsic(v).h }, children: [] };
+    }
     const p = v.style.padding ?? 0;
     const gap = v.style.gap ?? 0;
     const inner = w - 2 * p;
     const children: LaidOut[] = [];
     if ((v.style.axis ?? 'vertical') === 'vertical') {
       let cy = y + p;
+      const required = intrinsic(v).w;
       for (const c of v.children) {
         const ci = intrinsic(c);
-        if (ci.w > inner) overflow.push({ rect: { x, y, w, h }, required: ci.w + 2 * p, available: w });
         const cw = stretches(c) ? Math.max(inner, ci.w) : ci.w;
-        children.push(arrange(c, x + p, cy, cw));
-        cy += ci.h + gap;
+        const child = arrange(c, x + p, cy, cw);
+        children.push(child);
+        cy += child.rect.h + gap;
       }
+      const rect = { x, y, w, h: cy - y + p - (children.length ? gap : 0) };
+      if (fitHeight > rect.h) {
+        const total = v.children.reduce((sum, child) => sum + (child.kind === 'box' ? child.style.grow ?? 0 : 0), 0);
+        if (total > 0) {
+          const free = fitHeight - rect.h;
+          let offset = 0;
+          for (const child of children) {
+            shift(child, offset);
+            const grow = child.view.kind === 'box' ? child.view.style.grow ?? 0 : 0;
+            const extra = free * grow / total;
+            child.rect.h += extra;
+            offset += extra;
+          }
+          rect.h = fitHeight;
+        }
+      }
+      if (required > w) overflow.push({ rect, required, available: w });
+      return { view: v, rect, children };
     } else {
       const kids = v.children.map(intrinsic);
-      if (v.style.equal && kids.length) {
-        // 等幅: 使える幅を子の数で割る (固有幅の最大より狭くはしない)
-        const share = Math.max(Math.max(...kids.map((k) => k.w)), (inner - gap * (kids.length - 1)) / kids.length);
-        if (share * kids.length + gap * (kids.length - 1) > inner + 0.5) overflow.push({ rect: { x, y, w, h }, required: intrinsic(v).w, available: w });
-        let cx = x + p;
-        v.children.forEach((c, i) => {
-          children.push(arrange(c, cx, y + p + (h - 2 * p - kids[i].h) / 2, share));
-          cx += share + gap;
-        });
-        return { view: v, rect: { x, y, w, h }, children };
-      }
       const used = kids.reduce((s, k) => s + k.w, 0) + gap * Math.max(0, kids.length - 1);
       const free = inner - used;
-      if (free < 0) overflow.push({ rect: { x, y, w, h }, required: used + 2 * p, available: w });
       const grows = v.children.map(growOf);
       const total = grows.reduce((s, g) => s + g, 0);
+      const share = v.style.equal && kids.length
+        ? Math.max(Math.max(...kids.map(k => k.w)), (inner - gap * (kids.length - 1)) / kids.length)
+        : undefined;
       let cx = x + p;
       v.children.forEach((c, i) => {
         const extra = free > 0 && total > 0 ? (free * grows[i]) / total : 0;
-        const cw = kids[i].w + extra;
-        const cy = y + p + (h - 2 * p - kids[i].h) / 2;
-        children.push(arrange(c, cx, cy, cw));
+        const cw = share ?? kids[i].w + extra;
+        children.push(arrange(c, cx, y + p, cw));
         cx += cw + gap;
       });
+      const height = Math.max(0, ...children.map(child => child.rect.h));
+      for (const child of children) {
+        const dy = (height - child.rect.h) / 2;
+        if (dy) shift(child, dy);
+      }
+      const rect = { x, y, w, h: height + 2 * p };
+      const required = intrinsic(v).w;
+      if (required > w + (share === undefined ? 0 : 0.5)) overflow.push({ rect, required, available: w });
+      return { view: v, rect, children };
     }
-    return { view: v, rect: { x, y, w, h }, children };
+  };
+
+  const shift = (child: LaidOut, dy: number) => {
+    if (!dy) return;
+    child.rect.y += dy;
+    child.children.forEach(nested => shift(nested, dy));
   };
 
   // 根が箱でない (template が部品 1 つに展開した) ときも、幅が足りなければはみ出しとして報告する
   if (view.kind !== 'box' && intrinsic(view).w > width) overflow.push({ rect: { x: origin.x, y: origin.y, w: width, h: intrinsic(view).h }, required: intrinsic(view).w, available: width });
-  const root = arrange(view, origin.x, origin.y, width);
-  return { root, minWidth: intrinsic(view).w, height: intrinsic(view).h, overflow };
+  const root = arrange(view, origin.x, origin.y, width, minHeight);
+  return { root, minWidth: intrinsic(view).w, height: root.rect.h, overflow };
 }

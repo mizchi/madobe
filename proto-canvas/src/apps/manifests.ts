@@ -1,6 +1,8 @@
 // 同梱のアプリの manifest (インストール済みのアプリ)
 import type { AppManifest } from '../platform/types.ts';
 import { calendarManifest } from './calendar.ts';
+import { createChatManifest } from './chat.ts';
+import type { ChatProvider } from './chat-provider.ts';
 import { launcherManifest } from './launcher.ts';
 import { createNotesApp } from './notes.ts';
 import { createSettingsApp } from './settings.ts';
@@ -36,4 +38,7 @@ export const notesManifest: AppManifest = {
   create: (id, services) => createNotesApp({ id, services }),
 };
 
-export const builtinManifests: AppManifest[] = [launcherManifest, todoManifest, settingsManifest, notesManifest, calendarManifest];
+export const buildBuiltinManifests = (chatProvider?: ChatProvider): AppManifest[] =>
+  [launcherManifest, todoManifest, settingsManifest, notesManifest, calendarManifest, createChatManifest(chatProvider)];
+
+export const builtinManifests = buildBuiltinManifests();

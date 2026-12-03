@@ -14,6 +14,7 @@ www/gpu.wasm
 www/wgpu.js
 www/ghostty-vt.wasm
 www/packages/
+www/examples/
 www/vendor/
 www/platform/
 native/bin/

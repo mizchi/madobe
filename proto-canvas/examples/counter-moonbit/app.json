@@ -1,0 +1,9 @@
+{
+  "id": "counter-moonbit",
+  "title": "Counter (MoonBit)",
+  "description": "A counter app written in MoonBit",
+  "kind": "component",
+  "capabilities": [],
+  "multiInstance": false,
+  "component": "counter.wasm"
+}

@@ -149,7 +149,7 @@ function baseTemplate(node: SemanticNode): ViewTemplate {
     case 'heading':
       return { type: 'text', text: { bind: 'label' }, size: 18, weight: 700, color: 'text' };
     case 'paragraph':
-      return { type: 'text', text: { bind: 'label' }, size: 13, color: node.operation?.state === 'failed' ? 'danger' : 'muted' };
+      return { type: 'text', text: { bind: 'label' }, size: node.multiline ? 14 : 13, color: node.operation?.state === 'failed' ? 'danger' : node.multiline && !node.operation ? 'text' : 'muted' };
     case 'list':
       return { type: 'box', axis: 'vertical', gap: 4, children: [{ type: 'children' }] };
     case 'group':
@@ -188,6 +188,8 @@ function baseTemplate(node: SemanticNode): ViewTemplate {
     case 'img':
       return { type: 'text', text: { bind: 'label' }, size: 12, color: 'muted' };
     case 'log':
+      if (node.children?.length)
+        return { type: 'box', axis: 'vertical', gap: 14, padding: 12, background: 'bg', radius: 8, grow: 1, children: [{ type: 'children' }] };
       return { type: 'widget', kind: 'terminal' };
   }
 }

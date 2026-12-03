@@ -1371,8 +1371,16 @@ export class Shell {
       this.tileRects.set(app, tile);
       // スクロール: 中身が窓より高ければ、ホイールで動かせる
       const sp = this.scrollOf(app);
-      let lo = layout(view, content.w, this.measure, { x: content.x, y: content.y - sp.x });
+      const previousOffset = sp.x;
+      const layoutWidth = Math.min(content.w, w.app.contentWidth ?? content.w);
+      const layoutX = content.x + (content.w - layoutWidth) / 2;
+      const layoutAt = () => layout(view, layoutWidth, this.measure, { x: layoutX, y: content.y - sp.x }, content.h);
+      let lo = layoutAt();
       const max = Math.max(0, lo.height - content.h);
+      if (w.app.followScrollEnd && sp.target === (this.scrollMax.get(app) ?? 0) && sp.target !== max) {
+        sp.target = max;
+        sp.snap();
+      }
       this.scrollMax.set(app, max);
       if (sp.target > max) sp.target = max;
       if (this.revealFocus && i === this.focusedWin && w.tree.focus) {
@@ -1388,7 +1396,7 @@ export class Shell {
       }
       if (snap || !this.animations) sp.snap();
       animating ||= !sp.step(dt);
-      if (sp.x !== 0 || max > 0) lo = layout(view, content.w, this.measure, { x: content.x, y: content.y - sp.x });
+      if (sp.x !== previousOffset) lo = layoutAt();
       if (zoomed !== app) this.minWidths.set(app, lo.minWidth + 2 * border);
       // 窓が止まっていれば、端末の画面に使える桁と行を知らせる (アニメーション中・ドラッグ中は知らせない)
       if (settled && app !== dragging && w.app.onResize) gridFits(lo.root, content.h - lo.height, (node, cols, rows) => resizes.push({ w, node, cols, rows }));
