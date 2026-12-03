@@ -126,6 +126,7 @@
       #stage { position: relative; min-width: 0; }
       #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
       .linux-surface { position: absolute; border: 0; }
+      .wayland-session { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
       .desktop-text-area {
         position: absolute; resize: none; font: 14px/1.5 ui-monospace, monospace;
         background: var(--c-surface); color: var(--c-text); padding: 8px 10px;
@@ -190,6 +191,16 @@
       h2:first-child { margin-top: 0; }
       .app-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
       .app-grid button { text-align: start; background: var(--panel); overflow-wrap: anywhere; min-height: 34px; }
+      #window-search { width: 100%; }
+      #wayland-controls { margin-top: 10px; border-top: 1px solid var(--c-border); padding-top: 8px; overflow-wrap: anywhere; }
+      .process-list { max-height: 17rem; overflow: auto; }
+      .process-list table { width: 100%; border-collapse: collapse; text-align: start; font-size: 11px; }
+      .process-list td, .process-list th { border-bottom: 1px solid var(--c-border); padding: 3px; text-align: start; }
+      .process-list th { position: sticky; top: 0; background: var(--c-surface); }
+      .process-list td button { padding: 2px 4px; }
+      #process-monitor select { min-width: 0; }
+      #wayland-controls output { display: block; }
+      #wayland-controls .row:not(:has(button:not([hidden]))) { display: none; }
       .window-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 4px; align-items: center; padding: 5px 0; }
       .window-row + .window-row { border-top: 1px solid var(--c-border); }
       .window-row .row { grid-column: 1 / -1; margin: 0 0 2px; }

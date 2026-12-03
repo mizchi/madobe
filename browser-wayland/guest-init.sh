@@ -49,6 +49,36 @@ while [ ! -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do
 done
 case "$app" in
   foot)
+    # The relay keeps running while it has a managed session. Standalone
+    # terminals share this launcher while their original shell is open.
+    $bb mkfifo /run/madobe-launch
+    (
+      exec 3<>/run/madobe-launch
+      while IFS= read -r id <&3; do
+        case "$id" in madobe-terminal-*|madobe-editor-*) ;; *) continue ;; esac
+        case "$id" in *[!a-z0-9-]*) continue ;; esac
+        config="/run/$id.ini"
+        pathfile="/run/$id.path"
+        [ -f "$config" ] || continue
+        (
+          if [ -f "$pathfile" ]; then
+            path=$($bb cat "$pathfile")
+            set -- /bin/busybox vi "$path"
+            title="vi · ${path##*/}"
+          else
+            set -- /bin/sh -i
+            title="Linux shell"
+          fi
+          /foot --app-id="$id" --title="$title" --config="$config" --override="font=DejaVu Sans Mono:size=11,M PLUS 1 Code:size=11" \
+            --override=tweak.font-monospace-warn=no --override=workers=0 "$@" || :
+          $bb rm -f "$config" "$pathfile"
+        ) 3>&- &
+      done
+    ) &
+    if [ "${4:-}" = managed ]; then
+      wait "$relay"
+      exit
+    fi
     /foot --maximized --config=/dev/null --override="font=DejaVu Sans Mono:size=11,M PLUS 1 Code:size=11" \
       --override=tweak.font-monospace-warn=no --override=workers=0 /bin/sh -i
     ;;

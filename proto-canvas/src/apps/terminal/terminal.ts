@@ -1,3 +1,4 @@
+import { text as tr } from '../../locale.ts';
 // ターミナル: プラットフォームのアプリの例。
 // - 端末の状態機械は libghostty-vt (wasm)。アプリはバイト列を書き、画面を意味ツリーの log ノードとして出す
 // - 既定は小さな内蔵シェル (toy-shell.ts)。ホストが擬似端末の橋を用意していれば (?pty=)、terminal.pty 能力で本物のシェルにつなぐ
@@ -31,7 +32,7 @@ export function createTerminalApp(opts: TerminalOptions): App {
   let pty: PtyHandle | null = null;
   let draft = '';
   let focus: NodeId | null = 'input';
-  let status = 'libghostty-vt を読み込んでいる';
+  let status = tr('libghostty-vt を読み込んでいる', "Loading libghostty-vt");
   let stopped = false;
   let sent = new Set<NodeId>();
   const env: ToyShellEnv = { services: sv, actor: 'human', history: [] };
@@ -51,14 +52,14 @@ export function createTerminalApp(opts: TerminalOptions): App {
     const canPty = !!sv?.pty.available();
     const nodes: SemanticNode[] = [
       { id: 'root', role: 'x-window', label: appId === 'terminal' ? 'Terminal' : `Terminal (${appId})`, children: ['screen', 'entry', 'status'] },
-      { id: 'screen', role: 'log', label: '画面', value: snap?.text ?? '', screen: snap?.screen ?? empty(), actions: ['focus'] },
-      { id: 'entry', role: 'group', label: 'コマンド行', children: ['input', 'run', ...(pty ? ['ctrlc'] : canPty ? ['host'] : [])] },
+      { id: 'screen', role: 'log', label: tr('画面', "Terminal output"), value: snap?.text ?? '', screen: snap?.screen ?? empty(), actions: ['focus'] },
+      { id: 'entry', role: 'group', label: tr('コマンド行', "Command line"), children: ['input', 'run', ...(pty ? ['ctrlc'] : canPty ? ['host'] : [])] },
       // Enter (click) で実行。agent からの入力はシェルを動かすので、毎回承認が要る
-      { id: 'input', role: 'textbox', label: pty ? 'ホストのシェルへの入力' : 'コマンド', value: draft, sensitive: true, actions: ['focus', 'setValue', 'replaceSelectedText', 'click'] },
-      { id: 'run', role: 'button', label: '実行', actions: ['click', 'focus'] },
+      { id: 'input', role: 'textbox', label: pty ? tr('ホストのシェルへの入力', "Host shell input") : tr('コマンド', "Command"), value: draft, sensitive: true, actions: ['focus', 'setValue', 'replaceSelectedText', 'click'] },
+      { id: 'run', role: 'button', label: tr('実行', "Run"), actions: ['click', 'focus'] },
     ];
     if (pty) nodes.push({ id: 'ctrlc', role: 'button', label: 'Ctrl+C', actions: ['click', 'focus'] });
-    else if (canPty) nodes.push({ id: 'host', role: 'button', label: 'ホストのシェルにつなぐ', sensitive: true, actions: ['click', 'focus'] });
+    else if (canPty) nodes.push({ id: 'host', role: 'button', label: tr('ホストのシェルにつなぐ', "Connect to host shell"), sensitive: true, actions: ['click', 'focus'] });
     nodes.push({ id: 'status', role: 'paragraph', label: status });
     const ids = new Set(nodes.map((n) => n.id));
     const remove = [...sent].filter((id) => !ids.has(id));
@@ -75,15 +76,15 @@ export function createTerminalApp(opts: TerminalOptions): App {
     }, (why) => {
       pty = null;
       v.write(`\r\n\x1b[33m[ホストのシェルが終わった: ${why}]\x1b[0m\r\n${PROMPT}`);
-      status = '内蔵シェル';
+      status = tr('内蔵シェル', "Built-in shell");
       publish();
     });
     if (r.ok) {
       pty = r.value;
       draft = '';
       v.write('\x1b[2J\x1b[3J\x1b[H');
-      status = 'ホストのシェル (擬似端末) につないでいる';
-    } else status = r.reason === 'pending' ? 'ホストのシェルの許可を待っている' : `ホストのシェルにつなげない (${r.reason})`;
+      status = tr('ホストのシェル (擬似端末) につないでいる', "Connected to the host shell (PTY)");
+    } else status = r.reason === 'pending' ? tr('ホストのシェルの許可を待っている', "Waiting for host shell permission") : `ホストのシェルにつなげない (${r.reason})`;
   };
 
   const submit = (by: Actor) => {
@@ -111,7 +112,7 @@ export function createTerminalApp(opts: TerminalOptions): App {
       sv?.onGrant((cap, granted) => {
         if (cap !== 'terminal.pty') return;
         if (granted) connectPty();
-        else status = 'ホストのシェルは拒否された。内蔵シェルで続ける';
+        else status = tr('ホストのシェルは拒否された。内蔵シェルで続ける', "Host shell denied. Using the built-in shell.");
         publish();
       });
       opts.vt().then(
@@ -128,6 +129,7 @@ export function createTerminalApp(opts: TerminalOptions): App {
         },
       );
     },
+    onLocaleChange: () => publish(),
     onAction(req: ActionRequest) {
       if (req.action === 'focus') focus = req.target === 'screen' ? 'input' : req.target; // 画面を押したらコマンド行へ
       else if (req.target === 'input' && req.action === 'setValue') draft = req.data ?? '';

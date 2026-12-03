@@ -1,3 +1,4 @@
+import { text as tr } from '../locale.ts';
 import type { ActionRequest, NodeId, SemanticNode, TreeUpdate } from '../protocol.ts';
 import type { AppServices } from '../platform/types.ts';
 import type { App } from './app.ts';
@@ -44,13 +45,13 @@ export function createTodoApp(opts: { id?: string; items?: number; services?: Ap
     const left = items.filter((i) => !i.done).length;
     const nodes: SemanticNode[] = [
       { id: 'root', role: 'x-window', label: appId === 'todo' ? 'Todo' : appId, children: ['title', 'list', 'entry', 'status'] },
-      { id: 'title', role: 'heading', label: 'やること' },
-      { id: 'list', role: 'list', label: 'タスク', children: items.map((i) => i.id) },
+      { id: 'title', role: 'heading', label: tr('やること', "To do") },
+      { id: 'list', role: 'list', label: tr('タスク', "Tasks"), children: items.map((i) => i.id) },
       ...items.map((i): SemanticNode => ({ id: i.id, role: 'checkbox', label: i.text, checked: i.done, actions: ['click', 'focus'] })),
-      { id: 'entry', role: 'group', label: '追加', children: ['input', 'add'] },
-      { id: 'input', role: 'textbox', label: '新しいタスク', value: draft, actions: ['focus', 'setValue', 'replaceSelectedText'] },
-      { id: 'add', role: 'button', label: '追加', actions: ['click', 'focus'] },
-      { id: 'status', role: 'paragraph', label: `残り ${left} 件` },
+      { id: 'entry', role: 'group', label: tr('追加', "Add"), children: ['input', 'add'] },
+      { id: 'input', role: 'textbox', label: tr('新しいタスク', "New task"), value: draft, actions: ['focus', 'setValue', 'replaceSelectedText'] },
+      { id: 'add', role: 'button', label: tr('追加', "Add"), actions: ['click', 'focus'] },
+      { id: 'status', role: 'paragraph', label: tr(`残り ${left} 件`, `${left} remaining`) },
     ];
     const ids = new Set(nodes.map((n) => n.id));
     const remove = [...sent].filter((id) => !ids.has(id));
@@ -64,6 +65,7 @@ export function createTodoApp(opts: { id?: string; items?: number; services?: Ap
       emit = e;
       publish('root');
     },
+    onLocaleChange: () => publish(),
     onAction(req: ActionRequest) {
       if (req.action === 'focus') focus = req.target;
       else if (req.target === 'input') {

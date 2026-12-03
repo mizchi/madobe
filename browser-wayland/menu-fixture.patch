@@ -1,0 +1,43 @@
+diff --git a/test/fixture/files.zig b/test/fixture/files.zig
+index db77906..1b6a57e 100644
+--- a/test/fixture/files.zig
++++ b/test/fixture/files.zig
+@@ -60,2 +60,4 @@ const Ctx = struct {
+     main: Plane = undefined,
++    dialog: ?app_mod.Window = null,
++    dialog_plane: Plane = .{ .surface = 0 },
+     dir: []const u8 = "",
+@@ -111,2 +113,24 @@ const Ctx = struct {
+         if (!ctx.ready) return;
++        if (ctx.dialog) |*dialog| {
++            switch (dialog.handle(&ctx.app, ev)) {
++                .configure => {
++                    const b = ctx.dialog_plane.buffer(&ctx.app, 220, 130) orelse return;
++                    @memset(b.pixels, 0xff507090);
++                    ctx.dialog_plane.commit(&ctx.app, b);
++                    return;
++                },
++                .close => {
++                    c.destroy(dialog.toplevel, "xdg_toplevel");
++                    c.destroy(dialog.xdg_surface, "xdg_surface");
++                    c.destroy(dialog.surface, "wl_surface");
++                    ctx.dialog = null;
++                    return;
++                },
++                else => {},
++            }
++        }
++        if (ev.is("wl_keyboard", "key") and ev.uint(3) == 1 and ev.uint(2) == 30) {
++            ctx.win.setTitle(&ctx.app, if (ctx.dialog == null) "Parent got a" else "Dialog open");
++            return;
++        }
+         if (ev.is("wl_keyboard", "key") or ev.is("wl_keyboard", "enter") or ev.is("wl_keyboard", "leave")) return;
+@@ -327,2 +351,8 @@ const Ctx = struct {
+         ctx.closePopup();
++        if (ctx.dialog == null) {
++            const dialog = app_mod.Window.create(&ctx.app, "Test dialog", "org.gnome.Nautilus", 220, 130);
++            ctx.app.c.send(dialog.toplevel, "xdg_toplevel", "set_parent", &.{.{ .object = ctx.win.toplevel }});
++            ctx.dialog_plane = .{ .surface = dialog.surface };
++            ctx.dialog = dialog;
++        }
+     }

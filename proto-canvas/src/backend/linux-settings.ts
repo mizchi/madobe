@@ -5,7 +5,7 @@ export function mountLinuxSettings(form: HTMLFormElement, saveVolume: (name: str
   const params = new URLSearchParams(location.search);
   const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement;
   const select = (name: string) => form.elements.namedItem(name) as HTMLSelectElement;
-  const profile = select('engine'), network = select('network'), display = select('screen'), memory = select('ram');
+  const profile = select('engine'), network = select('network'), display = select('screen'), memory = select('ram'), keymap = select('keymap');
   const relay = field('servers'), disk = field('volume'), sound = field('audio'), share = field('files');
   const feedback = form.querySelector('output')!;
   const cpu = params.get('cpu') ?? (params.get('cpujit') === '1' ? 'hybrid' : 'kwemu');
@@ -18,6 +18,7 @@ export function mountLinuxSettings(form: HTMLFormElement, saveVolume: (name: str
   display.value = params.get('display') === 'fb' ? 'fb' : 'wayland';
   sound.checked = params.get('sound') === '1';
   share.checked = params.get('share') === '1';
+  keymap.value = ['us', 'dvorak'].includes(params.get('keymap') ?? '') ? params.get('keymap')! : 'browser';
 
   const tools = form.querySelector<HTMLFieldSetElement>('#volume-tools')!;
   tools.addEventListener('click', async event => {
@@ -100,6 +101,7 @@ export function mountLinuxSettings(form: HTMLFormElement, saveVolume: (name: str
     set('display', display.value === 'fb' ? 'fb' : '');
     set('sound', sound.checked ? '1' : '');
     set('share', !share.disabled && share.checked ? '1' : '');
+    set('keymap', keymap.value === 'browser' ? '' : keymap.value);
     history.replaceState(history.state, '', url);
     saveVolume(disk.value);
     feedback.textContent = text('保存しました。Linux の次回起動または再起動で適用します。', 'Saved. The settings apply the next time Linux starts.');

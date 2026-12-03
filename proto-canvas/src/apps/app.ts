@@ -6,6 +6,9 @@ export interface App {
   id: AppId;
   start(emit: (u: TreeUpdate) => void): void;
   onAction(req: ActionRequest): void | ActionOutcome | Promise<void | ActionOutcome>;
+  /** External windows may acknowledge a close asynchronously before the shell removes them. */
+  requestClose?(): boolean;
+  onLocaleChange?(): void;
   /** 窓を閉じるとき (後片付け) */
   stop?(): void;
   /**

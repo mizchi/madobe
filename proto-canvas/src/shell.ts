@@ -82,6 +82,21 @@ export interface Proposal {
 type NodeState = Pick<SemanticNode, 'role' | 'label' | 'value' | 'checked' | 'disabled' | 'sensitive'>;
 const nodeState = (n: SemanticNode): NodeState => ({ role: n.role, label: n.label, value: n.value, checked: n.checked, disabled: n.disabled, sensitive: n.sensitive });
 
+interface AuditChange {
+  target: NodeId;
+  before?: string;
+  after?: string;
+}
+
+function activityStates(tree: SemanticTree): Map<NodeId, string> {
+  const clip = (value: string) => value.length > 200 ? value.slice(0, 200) + '…' : value;
+  return new Map(tree.walk().map(n => {
+    const value = n.sensitive ? '[redacted]' : n.value;
+    return [n.id, [n.label, value ? clip(value) : undefined, n.checked === undefined ? undefined : String(n.checked)]
+      .filter(part => part !== undefined).join(' · ') || n.role];
+  }));
+}
+
 export interface AuditEntry {
   at: number;
   by: Actor;
@@ -93,6 +108,9 @@ export interface AuditEntry {
   result: 'ok' | 'denied' | 'running' | 'failed';
   outcome?: ActionOutcome;
   reason?: string;
+  windowTitle?: string;
+  changes?: AuditChange[];
+  layoutChange?: { before: LayoutState; after: LayoutState };
 }
 
 export interface WindowInfo {
@@ -175,6 +193,7 @@ const MAXIMIZE_EDGE = 12;
 export class Shell {
   readonly cache: TemplateCache;
   readonly audit: AuditEntry[] = [];
+  private lastArrangement?: { before: LayoutState; after: string; focus?: AppId };
   private completedAction = new WeakMap<AuditEntry, Promise<void>>();
   readonly proposals: Proposal[] = [];
   /**
@@ -313,6 +332,7 @@ export class Shell {
     };
     const w = this.wins.find((x) => x.app.id === req.app);
     if (!w) return deny('no such app');
+    if (req.by === 'agent') entry.windowTitle = this.titleOf(req.app);
     const node = w.tree.get(req.target);
     if (!node) return deny('no such node');
     if (node.disabled) return deny('disabled');
@@ -333,7 +353,16 @@ export class Shell {
     // 人のフォーカスは先に動かす: アプリ (Worker のコンポーネントなど) の返事を待つ間に打った文字も、その入力欄に届く。
     // アプリが返す木のフォーカスが正なので、アプリが別の場所へ回せば (ターミナルの画面 → コマンド行など) そちらが勝つ
     if (req.by === 'human' && req.action === 'focus') w.tree.focus = req.target;
+    const before = req.by === 'agent' && req.action !== 'focus' ? activityStates(w.tree) : undefined;
     const record = (outcome: ActionOutcome | void) => {
+      if (before) {
+        const after = activityStates(w.tree);
+        entry.changes = [];
+        for (const id of new Set([...before.keys(), ...after.keys()])) {
+          if (before.get(id) !== after.get(id)) entry.changes.push({ target: id, before: before.get(id), after: after.get(id) });
+          if (entry.changes.length === 12) break;
+        }
+      }
       entry.result = outcome?.ok === false ? 'failed' : 'ok';
       if (outcome) entry.outcome = outcome;
       if (outcome?.ok === false) entry.reason = outcome.message;
@@ -672,6 +701,10 @@ export class Shell {
   }
 
   // ---- 窓の追加と削除 (プラットフォームのアプリの起動と終了) ----
+  refreshLocale() {
+    for (const { app } of this.wins) app.onLocaleChange?.();
+  }
+
   /** 開いている窓 (表示中・タブの中・ドックの中のすべて) */
   windows(): { id: AppId; title: string }[] {
     return this.wins.map((w) => ({ id: w.app.id, title: this.titleOf(w.app.id) }));
@@ -726,8 +759,13 @@ export class Shell {
   }
 
   // ---- レイアウトの操作 (人のキー操作・ドラッグと、agent の提案の両方がここを通る) ----
-  private logLayout(by: Actor, what: string, app: AppId, result: 'ok' | 'denied', reason?: string, proposal?: string) {
-    this.audit.push({ at: Date.now(), by, app, target: what, action: 'layout', result, reason, proposal });
+  private logLayout(by: Actor, what: string, app: AppId, result: 'ok' | 'denied', reason?: string, proposal?: string, before?: LayoutState, title?: string) {
+    const entry: AuditEntry = { at: Date.now(), by, app, target: what, action: 'layout', result, reason, proposal };
+    if (by === 'agent') {
+      if (app !== '*') entry.windowTitle = title ?? this.titleOf(app);
+      if (before) entry.layoutChange = { before, after: this.state() };
+    }
+    this.audit.push(entry);
   }
 
   /** 状態に操作を当てた結果 (検証込み)。失敗なら理由の文字列 */
@@ -757,7 +795,7 @@ export class Shell {
         return { ...st, tiles: this.placeWindow(st.tiles, op.app, rest.length), minimized: rest, zoomed: null };
       }
       case 'equalize':
-        return { ...st, tiles: equalize(st.tiles), placements: undefined };
+        return { ...st, tiles: equalize(st.tiles), placements: undefined, zoomed: null };
       case 'launch': {
         if (!this.factory) return 'アプリを起動できない (窓の工場が無い)';
         if (!this.factory.has(op.app)) return `アプリ ${op.app} を開けない (インストールされていないか、1 つの窓だけのアプリですでに開いている)`;
@@ -788,6 +826,26 @@ export class Shell {
     return { tiles: this.tiles, minimized: [...this.minimized], zoomed: this.zoomed, ...(this.placements.length ? { placements: this.placements } : {}) };
   }
 
+  canUndoArrangement(): boolean {
+    const undo = this.lastArrangement;
+    return Boolean(undo && undo.after === JSON.stringify(this.state()));
+  }
+
+  undoArrangement(): void {
+    const undo = this.lastArrangement;
+    if (!undo || !this.canUndoArrangement()) return;
+    this.cancelPointerGesture();
+    this.lastArrangement = undefined;
+    this.tiles = undo.before.tiles;
+    this.minimized = undo.before.minimized;
+    this.zoomed = undo.before.zoomed;
+    if (undo.focus) this.focusApp(undo.focus);
+    this.placements = undo.before.placements ?? [];
+    this.logLayout('human', 'undo equalize', '*', 'ok');
+    this.onChange();
+    if (undo.focus) this.onWindowShown(undo.focus);
+  }
+
   /** 操作を当てる。成功なら ''、失敗なら理由 */
   applyLayout(op: LayoutOp, by: Actor, proposal?: string): string {
     const before = this.state();
@@ -799,7 +857,16 @@ export class Shell {
       this.onChange();
       return r;
     }
+    if (op.type === 'close' && this.wins.find(w => w.app.id === op.app)?.app.requestClose?.()) return '';
     if (this.placementDrag) this.cancelPointerGesture();
+    if (op.type === 'equalize') {
+      const after = JSON.stringify(r);
+      if (after !== JSON.stringify(before)) {
+        this.lastArrangement = { before, after, focus: this.wins[this.focusedWin]?.app.id };
+      }
+    } else {
+      this.lastArrangement = undefined;
+    }
     this.placements = r.placements ?? [];
     // 最小化: 窓はドックの札に縮みながら消える
     if (op.type === 'minimize') {
@@ -819,7 +886,7 @@ export class Shell {
       this.minimized = r.minimized;
       this.zoomed = r.zoomed;
       this.focusApp(id);
-      this.logLayout(by, `launch ${op.app} → ${id}`, id, 'ok', undefined, proposal);
+      this.logLayout(by, `launch ${op.app} → ${id}`, id, 'ok', undefined, proposal, before);
       this.onChange();
       return '';
     }
@@ -827,8 +894,9 @@ export class Shell {
       this.tiles = r.tiles;
       this.minimized = r.minimized;
       this.zoomed = r.zoomed;
+      const title = this.titleOf(op.app);
       this.removeWindow(op.app);
-      this.logLayout(by, what, op.app, 'ok', undefined, proposal);
+      this.logLayout(by, what, op.app, 'ok', undefined, proposal, before, title);
       this.onChange();
       return '';
     }
@@ -843,7 +911,7 @@ export class Shell {
     if (op.type === 'restore' || op.type === 'zoom' && op.app) this.focusApp((op as { app: AppId }).app);
     const focused = this.wins[this.focusedWin]?.app.id;
     if (focused && !leaves(this.tiles).includes(focused)) this.focusApp(leaves(this.tiles)[0]);
-    this.logLayout(by, what, app, 'ok', undefined, proposal);
+    this.logLayout(by, what, app, 'ok', undefined, proposal, before);
     this.onChange();
     return '';
   }

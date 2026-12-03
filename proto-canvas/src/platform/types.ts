@@ -109,6 +109,7 @@ export type Workspace = 'human' | 'agent';
 /** agent のワークスペースで溜まった変更 (1 つのキー) */
 export interface StorageChange {
   app: string;
+  window?: string;
   key: string;
   /** agent が重ねた層に書き始めた時点の本物の値 (無ければ undefined)。持ち込むときに本物がこれと違えば stale */
   before: string | undefined;

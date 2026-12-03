@@ -1,3 +1,6 @@
+import type { GuestUiFrame, GuestUiRequest } from './guest-ui.ts';
+import { desktopLocale, text } from '../locale.ts';
+import type { MonitorFrame } from './process-monitor.ts';
 import type { DocumentFiles } from '../apps/files.ts';
 import { clipSurface } from './surface-clip.ts';
 import type { OperationStatus, SemanticNode, TreeUpdate } from '../protocol.ts';
@@ -8,7 +11,7 @@ import type { Frame, Shell } from '../shell.ts';
 function launchUrl() {
   const guestURL = new URL('linux/?app=foot&tile', document.baseURI);
   const params = new URLSearchParams(location.search);
-  for (const name of ['runtime', 'jit', 'memory', 'agent', 'disk', 'boot', 'handoff', 'cpu', 'quantum', 'cpujit', 'profile', 'buffers', 'share', 'net', 'display', 'sound']) {
+  for (const name of ['runtime', 'jit', 'memory', 'agent', 'disk', 'boot', 'handoff', 'cpu', 'quantum', 'cpujit', 'profile', 'buffers', 'share', 'net', 'display', 'sound', 'keymap']) {
     const value = params.get(name);
     if (value !== null) guestURL.searchParams.set(name, value);
   }
@@ -17,7 +20,7 @@ function launchUrl() {
 }
 
 /** The iframe owns the guest Worker. Keep it mounted across layout changes, and remove it on close. */
-export function linuxTile(stage: HTMLElement, activeShell: () => Shell, focusShell: () => void) {
+export function linuxTile(stage: HTMLElement, activeShell: () => Shell, focusShell: () => void, requestUi: GuestUiRequest) {
   let compiled: { url: string; module: WebAssembly.Module } | undefined;
   let checkpoint: { key: string; bytes: Uint8Array } | undefined;
   // Keep immutable Wasm code in this desktop's realm. A closed iframe and its VM can be collected.
@@ -31,16 +34,30 @@ export function linuxTile(stage: HTMLElement, activeShell: () => Shell, focusShe
       compiled = { url, module: structuredClone(module) };
     },
   };
-  type GuestFrame = HTMLIFrameElement & { madobeDocumentFiles?: () => Promise<DocumentFiles> };
+  type GuestFrame = MonitorFrame & GuestUiFrame & {
+    madobeDocumentFiles?: () => Promise<DocumentFiles>;
+    madobeOutputScale?: number | null;
+    madobeSetScale?: (scale: number | null) => void;
+  };
+  let scale: number | null = null;
+  function setScale(next: number | null) {
+    scale = next;
+    for (const surface of surfaces.values()) {
+      surface.madobeOutputScale = next;
+      surface.madobeSetScale?.(next);
+    }
+  }
   const surfaces = new Map<string, GuestFrame>();
   const manifest: AppManifest = {
     id: 'linux', title: 'Linux ターミナル', kind: 'js', capabilities: [], multiInstance: false,
     description: 'ブラウザ内の Linux コンテナで Wayland 端末を起動する',
     create(id) {
       const surface: GuestFrame = document.createElement('iframe');
-      surface.title = 'Linux ターミナル';
+      surface.title = text('Linux ターミナル', 'Linux Terminal');
+      surface.lang = desktopLocale();
+      surface.madobeOutputScale = scale;
       surface.className = 'linux-surface';
-      Object.assign(surface, { madobeKernelCache: kernelCache, madobeLaunchUrl: launchUrl });
+      Object.assign(surface, { madobeKernelCache: kernelCache, madobeLaunchUrl: launchUrl, madobeUiRequest: requestUi });
       surface.src = launchUrl();
       let observer: MutationObserver | undefined;
       let emit: ((update: TreeUpdate) => void) | undefined;
@@ -55,17 +72,17 @@ export function linuxTile(stage: HTMLElement, activeShell: () => Shell, focusShe
         const state: OperationStatus['state'] = failed ? 'failed' : phase === 'running' && ready ? 'succeeded'
           : ['starting', 'saving', 'resuming', 'stopping'].includes(phase) || phase === 'running' ? 'running' : 'ready';
         const children: SemanticNode[] = [
-          { id: 'status', role: 'paragraph', label: status?.textContent?.trim() || 'Linux を起動中…', value: phase, operation: { state, code: failed ? 'guest_failed' : phase } },
+          { id: 'status', role: 'paragraph', label: status?.textContent?.trim() || text('Linux を起動中…', 'Starting Linux…'), value: phase, operation: { state, code: failed ? 'guest_failed' : phase } },
         ];
         if (status?.dataset.runtime) children.push({
-          id: 'runtime', role: 'paragraph', label: 'Linux の実行環境',
+          id: 'runtime', role: 'paragraph', label: text('Linux の実行環境', 'Linux runtime'),
           value: [status.dataset.runtime, status.dataset.cpu].filter(Boolean).join(' / '),
         });
         const title = ready && doc?.title;
-        if (title) children.push({ id: 'guest-title', role: 'paragraph', label: 'ゲストのウィンドウ名', value: title });
+        if (title) children.push({ id: 'guest-title', role: 'paragraph', label: text('ゲストのウィンドウ名', 'Guest window title'), value: title });
         // This is the VM startup log. The interactive PTY is owned by foot.
         const log = doc?.querySelector('#log')?.textContent?.slice(-4096);
-        if (log) children.push({ id: 'diagnostics', role: 'log', label: 'Linux の起動ログ', value: log });
+        if (log) children.push({ id: 'diagnostics', role: 'log', label: text('Linux の起動ログ', 'Linux boot log'), value: log });
         const ids = children.map(node => node.id);
         const nodes: SemanticNode[] = [{ id: 'root', role: 'x-window', label: surface.title, children: ids }, ...children];
         const json = JSON.stringify(nodes);
@@ -100,7 +117,7 @@ export function linuxTile(stage: HTMLElement, activeShell: () => Shell, focusShe
           e.preventDefault();
           e.stopImmediatePropagation();
           activeShell().input(key);
-          focusShell();
+          if (key.t !== 'key' || key.key !== 'Equalize') focusShell();
         }, { capture: true });
         // Pointer events stay in the child browsing context. Notify the shell when the user enters it.
         surface.contentDocument?.addEventListener('pointerdown', () => {
@@ -115,6 +132,7 @@ export function linuxTile(stage: HTMLElement, activeShell: () => Shell, focusShe
           surfaces.set(id, surface);
           publish();
         },
+        onLocaleChange() { surface.title = text('Linux ターミナル', 'Linux Terminal'); publish(); },
         onAction() {},
         stop() {
           emit = undefined;
@@ -148,26 +166,30 @@ export function linuxTile(stage: HTMLElement, activeShell: () => Shell, focusShe
   }
   async function documents(id: string): Promise<DocumentFiles> {
     const surface = surfaces.get(id);
-    if (!surface) throw new Error('Linux ターミナルを開いてください。');
+    if (!surface) throw new Error(text('Linux ターミナルを開いてください。', 'Open Linux Terminal.'));
     if (!surface.isConnected) {
       surface.hidden = true;
       stage.append(surface);
     }
     const until = performance.now() + 20000;
     for (;;) {
-      if (surfaces.get(id) !== surface) throw new Error('Linux ターミナルが閉じられました。');
+      if (surfaces.get(id) !== surface) throw new Error(text('Linux ターミナルが閉じられました。', 'Linux Terminal was closed.'));
       const status = surface.contentDocument?.querySelector<HTMLElement>('#status');
-      if (status?.dataset.error) throw new Error(status.textContent ?? 'Linux の起動に失敗しました。');
-      if (status?.dataset.phase === 'off' || status?.dataset.phase === 'suspended') throw new Error('Linux を起動または再開してください。');
+      if (status?.dataset.error) throw new Error(status.textContent ?? text('Linux の起動に失敗しました。', 'Could not start Linux.'));
+      if (status?.dataset.phase === 'off' || status?.dataset.phase === 'suspended') throw new Error(text('Linux を起動または再開してください。', 'Start or resume Linux.'));
       if (status?.dataset.ready && !surface.madobeDocumentFiles) {
-        throw new Error('「Linux の起動設定」で永続ディスク名と Wayland 端末を選び、Linux を再起動してください。');
+        throw new Error(text('「Linux の起動設定」で永続ディスク名と Wayland 端末を選び、Linux を再起動してください。', 'Select a persistent disk and Wayland terminal in Linux startup settings, then restart Linux.'));
       }
       if (status?.dataset.shell && status.dataset.phase === 'running' && surface.madobeDocumentFiles) {
         return surface.madobeDocumentFiles();
       }
-      if (performance.now() >= until) throw new Error('Linux の準備を待っています。「更新」でやり直せます。');
+      if (performance.now() >= until) throw new Error(text('Linux の準備を待っています。「更新」でやり直せます。', 'Linux is still starting. Select Refresh to retry.'));
       await new Promise(resolve => setTimeout(resolve, 80));
     }
   }
-  return { manifest, draw, focus, documents };
+  function monitor(id: string) {
+    const surface = surfaces.get(id);
+    return surface?.contentDocument?.querySelector('#status[data-phase="running"][data-ready]') ? surface.madobeProcessMonitor : undefined;
+  }
+  return { manifest, draw, focus, documents, monitor, setScale };
 }

@@ -48,6 +48,20 @@ npm run bench -- 'http://127.0.0.1:4173/desktop/?backend=odin-gpu&font=fonts/ipa
 RUNS=8 npm run bench -- "$BEFORE_URL" "$AFTER_URL"
 ```
 
+### 同じ Linux セッションで複数の窓を開く
+
+デスクトップの「アプリ」で「Wayland 端末」を押すたびに、同じ Linux セッションに端末が開く。端末から起動した Wayland アプリも Madobe のウィンドウ一覧に加わる。窓ごとに配置・入力・終了を操作でき、すべての窓を閉じたあとも「Wayland セッションを停止」を押すまで Linux は動き続ける。コンテキストメニューは隣のタイルに張り出しても操作できる。同じアプリがフォーカス中の窓から開いたダイアログを閉じると、元の窓に入力が戻る。
+
+テーマとアクセントカラーの変更は窓枠に反映される。新しく開く端末の前景・背景・ANSI 色は、その時点のライト／ダーク設定で決まる。[ブラウザでの通し試験](./wayland-windows-smoke.mjs)
+
+「設定」→「Linux の起動設定」から、次回起動時のキーボード配列を「ブラウザに従う」・「US」・「Dvorak」から選べる。「ブラウザに従う」ではブラウザが入力した文字・記号を用い、「Dvorak」では物理キーを Dvorak 配列として扱う。[入力の通し試験](./keyboard-layout-smoke.mjs)
+
+タブを閉じる前に「アプリ」→「休止して保存」を押す。保存完了後に同じブラウザでデスクトップを開くと、開いていた Wayland 窓とゲスト内のプロセスを復元する。「アプリ」の「Linux セッション」には保存日時・ディスク名・窓数が出る。「保存時の設定で再試行」は窓をすべて閉じた状態からも使える。「保存を残して新規起動」は一時ディスクを使い、保存済みセッションを保持する。この操作はゲスト側で画面を保持する標準の `session` モードで使える。保存先はそのブラウザの IndexedDB。
+
+Wayland 窓を選ぶと、「Linux からコピー」「Linux に貼り付け」でホストとテキストを受け渡せる。端末の文字は選択してからコピーする。「ウィンドウ」の検索には最小化した窓と非表示のタブも出る。自動整列は直後に取り消せる。
+
+「Linux の起動設定」の永続ディスク名を指定すると、Wayland セッションの `/data` にそのディスクをマウントする。同じ名前のディスクを同時に使える VM は1つ。保存後に別の VM が同じディスクを書き換えた場合は、復元を拒み、保存データを保持する。[復元の通し試験](./wayland-tab-restore-smoke.mjs)
+
 ## Linux の実行ホストを切り替える
 
 デスクトップの URL に `?runtime=odin` を付けて「Linux ターミナル」を開くと、Madobe のホストがゲストを起動する。`?runtime=unkernel` が従来の SDK で、省略時もこちらを使う。描画方式の `backend` とは独立して選べる。手元で Odin ホストを使う場合は、このディレクトリで Odin と LLVM の wasm-ld、ld.lld を PATH に入れて `npm run build:odin-runtime` と `npm run build:odin-guest` を実行する。[Odin ホストで試す](https://mizchi.github.io/madobe/?runtime=odin&backend=odin-gpu&font=fonts/ipaexg.ttf) · [unkernel SDK で試す](https://mizchi.github.io/madobe/?runtime=unkernel&backend=odin-gpu&font=fonts/ipaexg.ttf)
@@ -76,6 +90,34 @@ Odin ホストでは Linux の `sched_yield` を Worker のメッセージキュ
 ゲストの `spawn` と `exec` はユーザー名または UID を受け取る。Odin のサービスはゲストの `/etc/passwd` と `/etc/group` からホーム、シェル、補助グループを読み、子プロセスの UID・GID と PTY の所有者を設定する。4 構成の試験では UID 1654 のユーザーを作り、名前と数値による起動、補助グループ 1998、ホームと端末権限 0620 を照合した。[ゲストのアカウント処理](./odin-guest/account.odin)
 
 現在のホストとゲストを一緒に切り替え、CPU を kwemu に固定して 7 組交互に測定した。Chromium 153、同じローカル静的サイト、Odin/WebGPU での中央値。初回のクリックからシェルまでは上流 SDK + kwbox が 1,528 ms、Odin ホスト + Odin ゲストが 1,479 ms。Enter から最初の応答は 27 / 117 ms、2,000 行目の描画は 202 / 526 ms。開き直しのシェル準備は 1,042 / 1,053 ms だった。[全 28 起動の記録](./benchmarks/2026-12-02-hosts-current.json)
+
+### Linux ターミナルからデスクトップを操作する
+
+「設定」で「このタブの Linux にデスクトップの読み取り・操作を許可」をオンにする。「Wayland 端末」または「Linux ターミナル」から次のコマンドを使える。
+
+```sh
+madobe-ui windows
+madobe-ui tree todo
+madobe-ui click todo i1
+madobe-ui status p1
+madobe-ui --agent launch todo
+```
+
+応答は JSON。個人側の操作は「アクティビティ」に提案として出る。`status` には実行時に返った提案 ID を渡す。`--agent` では Agent の作業場を使い、通常の操作はその場で反映される。許可をオフにするとアクセスが止まり、承認待ちの提案も取り下げられる。対応コマンドは `madobe-ui --help` で確認できる。 [ゲストからの通し試験](./guest-ui-smoke.mjs)
+
+### Node.js と MoonBit を必要なときに読み込む
+
+ローカルの `browser-wayland` ディレクトリで `npm run prepare:tools` を一度実行する。ハッシュを固定した配布物から、初回実行時に取得するアーカイブを作る。Linux のメモリを 256 MiB に設定して起動し、端末から次を実行する。現在の Linux イメージを使うため、既存のセッションを復元した場合は Linux を再起動する。
+
+```sh
+node -p '6 * 7'
+moonc -v
+printf 'pub fn answer() -> Int { 6 * 7 }\n' > /tmp/answer.mbt
+moonc compile -target js -exported_functions answer -o /tmp/answer.mjs /tmp/answer.mbt
+node -e 'import("/tmp/answer.mjs").then(m => console.log(m.answer()))'
+```
+
+最初と最後のコマンドは `42` を表示する。Node.js は ARM64 Linux の実行ファイルで、MoonBit は公式の Wasm 版 `moonc` をその Node.js 上で実行する。`node` と `moonc` の初回実行で必要なアーカイブを読み込み、同じ VM の後続の実行で再利用する。 [アーカイブの生成](./prepare-tools.py) · [コンパイルの通し試験](./guest-tools-smoke.mjs) · [MoonBit の Wasm コンパイラ](https://www.moonbitlang.com/blog/moonbit-wasm-toolchain)
 
 ### AArch64 命令を Odin で実行する
 

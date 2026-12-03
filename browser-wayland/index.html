@@ -16,6 +16,10 @@
   .tile body { margin: 0; padding: 0; max-width: none; height: 100dvh; display: flex; flex-direction: column; font-size: 12px; }
   .tile header, .tile .diagnostics { display: none; }
   .tile #desktop { flex: 1; min-height: 0; border: 0; }
+  .managed, .managed #desktop { background: transparent; }
+  .managed #bar { display: none; }
+  .managed #desktop { overflow: visible; }
+  .wayland-tile { position: absolute; }
   .tile #bar { padding: 2px 6px; }
   #status { margin: 0; }
   details { padding: .2rem 0; }
@@ -34,24 +38,24 @@
   a { color: #a9dad5; }
 </style>
 <header><h1>Linux / Wayland 入力デモ</h1>
-<p id="wev-help">ゲストの wev ウィンドウをクリックして、キーを押してください。受け取った Wayland イベントが下に表示されます。</p>
-<p id="foot-help" hidden>端末をクリックすると、コンテナ内の BusyBox シェルでコマンドを実行できます。</p>
-<nav><a href="?app=foot">Linux ターミナル</a> · <a href="./">入力デモ</a> · <a href="/desktop/">デスクトップ</a></nav></header>
+<p id="wev-help" data-en="Click the guest wev window and press a key. Wayland events appear below.">ゲストの wev ウィンドウをクリックして、キーを押してください。受け取った Wayland イベントが下に表示されます。</p>
+<p id="foot-help" hidden data-en="Click the terminal to run commands in the guest BusyBox shell.">端末をクリックすると、コンテナ内の BusyBox シェルでコマンドを実行できます。</p>
+<nav><a href="?app=foot" data-en="Linux terminal">Linux ターミナル</a> · <a href="./" data-en="Input demo">入力デモ</a> · <a href="/desktop/" data-en="Desktop">デスクトップ</a></nav></header>
 <div id="bar"><p id="status" role="status">Linux を起動中…</p>
-<details id="shared-files" hidden><summary>共有フォルダー /shared</summary><div class="controls">
-<label>ゲストへコピー <input type="file" multiple></label>
-<form><label>/shared/<input name="path" placeholder="result.txt" required></label> <button>ファイルを保存</button></form>
+<details id="shared-files" hidden><summary data-en="Shared folder /shared">共有フォルダー /shared</summary><div class="controls">
+<label><span data-en="Copy into Linux">ゲストへコピー</span> <input type="file" multiple></label>
+<form><label>/shared/<input name="path" placeholder="result.txt" required></label> <button data-en="Download file">ファイルを保存</button></form>
 <output aria-live="polite"></output></div></details>
-<button id="play-tone" type="button" hidden>テスト音を再生</button> <output id="sound-status" aria-live="polite"></output>
+<button id="play-tone" type="button" hidden data-en="Play test tone">テスト音を再生</button> <output id="sound-status" aria-live="polite"></output>
 <button id="handoff" type="button" hidden></button>
-<details id="machine"><summary>システム操作</summary><div class="controls">
-<button type="button" id="inspect" disabled>稼働状況を更新</button>
-<button type="button" id="suspend" hidden>一時停止</button><button type="button" id="resume" hidden>再開</button>
-<button type="button" id="reboot" disabled>Linux を再起動</button><button type="button" id="poweroff" disabled>シャットダウン</button>
-<output aria-label="Linux の稼働状況"></output></div></details>
-<button id="restart" hidden>再起動</button><details><summary>起動時間</summary><ul id="timings"></ul></details></div>
-<div id="desktop" aria-label="ゲストの Wayland 画面"></div>
-<div class="diagnostics"><h2>ゲストの出力</h2>
+<details id="machine"><summary data-en="System controls">システム操作</summary><div class="controls">
+<button type="button" id="inspect" disabled data-en="Refresh system status">稼働状況を更新</button>
+<button type="button" id="suspend" hidden data-en="Suspend">一時停止</button><button type="button" id="resume" hidden data-en="Resume">再開</button>
+<button type="button" id="reboot" disabled data-en="Restart Linux">Linux を再起動</button><button type="button" id="poweroff" disabled data-en="Shut down">シャットダウン</button>
+<output aria-label="Linux の稼働状況" data-en-label="Linux system status"></output></div></details>
+<button id="restart" hidden data-en="Restart">再起動</button><details><summary data-en="Boot timings">起動時間</summary><ul id="timings"></ul></details></div>
+<div id="desktop" aria-label="ゲストの Wayland 画面" data-en-label="Guest Wayland display"></div>
+<div class="diagnostics"><h2 data-en="Guest output">ゲストの出力</h2>
 <pre id="log"></pre></div>
 <script type="module" src="demo.js"></script>
 </html>

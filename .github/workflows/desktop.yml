@@ -57,7 +57,6 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends clang-22 lld-22 llvm-22 cmake ninja-build flex bison bc m4 e2fsprogs patch meson pkg-config python3-yaml
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
-        if: steps.unkernel-dist.outputs.cache-hit != 'true'
         with:
           version: '0.16.0'
       - name: Build unkernel from the submodule
@@ -104,7 +103,10 @@ jobs:
           trap 'kill "$server"' EXIT
           curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:4182/site/ > /dev/null
           cd browser-wayland
-          export CHROMIUM="$(node --input-type=module -e 'import { chromium } from "playwright-core"; console.log(chromium.executablePath())')"
+          CHROMIUM="$(node --input-type=module -e 'import { chromium } from "playwright-core"; console.log(chromium.executablePath())')"
+          export CHROMIUM
+          export WLAND_MENU_FIXTURE="$RUNNER_TEMP/wayland-menu-fixture"
+          bash build-menu-fixture.sh "$WLAND_MENU_FIXTURE"
           node desktop-smoke.mjs 'http://127.0.0.1:4182/site/?backend=odin-gpu&font=fonts/ipaexg.ttf'
           node desktop-smoke.mjs 'http://127.0.0.1:4182/site/?backend=odin-gpu&font=fonts/ipaexg.ttf&runtime=odin'
           node smoke.mjs 'http://127.0.0.1:4182/site/linux/?runtime=odin'
@@ -113,6 +115,14 @@ jobs:
           node cpu-smoke.mjs 'http://127.0.0.1:4182/site/linux/'
           node cpu-sqlite-smoke.mjs 'http://127.0.0.1:4182/site/linux/'
           node window-placement-smoke.mjs 'http://127.0.0.1:4182/site/'
+          node wayland-windows-smoke.mjs 'http://127.0.0.1:4182/site/'
+          node keyboard-layout-smoke.mjs 'http://127.0.0.1:4182/site/linux/'
+          WLAND_TEST_DPR=1.25 node wayland-menu-smoke.mjs 'http://127.0.0.1:4182/site/'
+          node wayland-tab-restore-smoke.mjs 'http://127.0.0.1:4182/site/'
+          node window-controls-smoke.mjs 'http://127.0.0.1:4182/site/'
+          node guest-ui-smoke.mjs 'http://127.0.0.1:4182/site/'
+          node desktop-integration-smoke.mjs 'http://127.0.0.1:4182/site/'
+          node wayland-clipboard-smoke.mjs 'http://127.0.0.1:4182/site/'
           node files-smoke.mjs 'http://127.0.0.1:4182/site/'
           node files-smoke.mjs 'http://127.0.0.1:4182/site/?cpu=odin'
           node ../proto-canvas/e2e/files-mcp.ts 'http://127.0.0.1:4182/site/'

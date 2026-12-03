@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import subprocess
 import tarfile
+import tempfile
 from urllib.request import urlopen
 
 from boot_image import newc, split_kernel, write_boot_revisions
@@ -82,11 +83,24 @@ def japanese_font():
     }
 
 
+def desktop_commands():
+    with tempfile.TemporaryDirectory() as directory:
+        output = Path(directory) / "madobe-ui"
+        subprocess.run([os.environ.get("ZIG", "zig"), "cc", "-target", "aarch64-linux-musl",
+                        "-static", "-Os", "-s", "-o", output, "madobe-ui.c"], check=True)
+        return {
+            "bin/madobe-ui": output.read_bytes(),
+            "bin/node": Path("guest-node.sh").read_bytes(),
+            "bin/moonc": Path("guest-moonc.sh").read_bytes(),
+        }
+
+
 def foot_files():
     files = {}
     for pkg in json.loads(Path("foot-packages.json").read_text()):
         files.update(package_files(pkg["path"], pkg["sha256"], pkg["files"]))
     files.update(japanese_font())
+    files.update(desktop_commands())
     # This build uses HarfBuzz's Unicode data and the guest's FreeType and Graphite2.
     shaper = Path("harfbuzz/libharfbuzz.so.0.gz").read_bytes()
     if hashlib.sha256(shaper).hexdigest() != "b9f49dc5d9fe8effd90ce2ad23bb6c55ee0f2d29516dcd901d0e36068cc94a6f":

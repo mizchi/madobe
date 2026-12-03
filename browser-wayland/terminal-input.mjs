@@ -3,7 +3,7 @@
 const shifted = {
   '"': "Quote", ">": "Period", "<": "Comma", "$": "Digit4", "%": "Digit5",
   "(": "Digit9", ")": "Digit0", ":": "Semicolon", "&": "Digit7", "!": "Digit1",
-  "|": "Backslash", "+": "Equal", "_": "Minus", "?": "Slash", "*": "Digit8",
+  "{": "BracketLeft", "}": "BracketRight", "|": "Backslash", "+": "Equal", "_": "Minus", "?": "Slash", "*": "Digit8",
 };
 
 export async function typeShellCommand(page, command) {

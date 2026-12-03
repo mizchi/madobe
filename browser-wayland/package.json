@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "prepare:guest": "python3 prepare.py",
+    "prepare:tools": "python3 prepare-tools.py",
     "build:odin-runtime": "node build-runtime.mjs",
     "start": "python3 serve.py",
     "smoke": "node smoke.mjs",

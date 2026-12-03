@@ -1,3 +1,4 @@
+import { text as tr, desktopLocale } from '../locale.ts';
 // カレンダー: プラットフォームのアプリの例。月の表は ARIA の table / row / columnheader / cell で出す。
 // - 日のセルは click で選ぶ (selected)。予定のある日は「•」が付く
 // - 予定はアプリの保存領域 (storage)。今日の予定があれば、開いたときに通知する (notifications)
@@ -29,7 +30,7 @@ export function createCalendarApp(opts: { id?: string; services?: AppServices; n
   let selected = today.getDate();
   let events: Record<string, string[]> = {};
   let draft = '';
-  let status = '';
+  let status: [string, string] | undefined;
   let focus: NodeId | null = null;
   let sent = new Set<NodeId>();
   let emit: (u: TreeUpdate) => void = () => {};
@@ -50,17 +51,21 @@ export function createCalendarApp(opts: { id?: string; services?: AppServices; n
     const grid = monthGrid(year, month);
     const isToday = (d: number) => d === today.getDate() && month === today.getMonth() && year === today.getFullYear();
     const list = events[selKey()] ?? [];
-    const wd = WEEK[new Date(year, month, selected).getDay()];
+    const weekday = new Date(year, month, selected).getDay();
+    const wd = WEEK[weekday];
+    const monthLabel = new Intl.DateTimeFormat(desktopLocale(), { year: 'numeric', month: 'long' }).format(new Date(year, month, 1));
+    const dateLabel = new Intl.DateTimeFormat(desktopLocale(), { month: 'short', day: 'numeric', weekday: 'short' }).format(new Date(year, month, selected));
+    const count = Object.values(events).reduce((sum, day) => sum + day.length, 0);
     const nodes: SemanticNode[] = [
       { id: 'root', role: 'x-window', label: appId === 'calendar' ? 'Calendar' : `Calendar (${appId})`, children: ['title', 'nav', 'grid', 'dayTitle', 'events', 'entry', 'status'] },
-      { id: 'title', role: 'heading', label: `${year}年${month + 1}月` },
-      { id: 'nav', role: 'group', label: '月の移動', children: ['prev', 'today', 'next'] },
-      { id: 'prev', role: 'button', label: '前の月', actions: ['click', 'focus'] },
-      { id: 'today', role: 'button', label: '今日', actions: ['click', 'focus'] },
-      { id: 'next', role: 'button', label: '次の月', actions: ['click', 'focus'] },
-      { id: 'grid', role: 'table', label: `${year}年${month + 1}月`, children: ['head', ...grid.map((_, w) => `w${w}`)] },
+      { id: 'title', role: 'heading', label: monthLabel },
+      { id: 'nav', role: 'group', label: tr('月の移動', "Month navigation"), children: ['prev', 'today', 'next'] },
+      { id: 'prev', role: 'button', label: tr('前の月', "Previous month"), actions: ['click', 'focus'] },
+      { id: 'today', role: 'button', label: tr('今日', "Today"), actions: ['click', 'focus'] },
+      { id: 'next', role: 'button', label: tr('次の月', "Next month"), actions: ['click', 'focus'] },
+      { id: 'grid', role: 'table', label: monthLabel, children: ['head', ...grid.map((_, w) => `w${w}`)] },
       { id: 'head', role: 'row', children: WEEK.map((_, i) => `h${i}`) },
-      ...WEEK.map((d, i): SemanticNode => ({ id: `h${i}`, role: 'columnheader', label: d })),
+      ...WEEK.map((d, i): SemanticNode => ({ id: `h${i}`, role: 'columnheader', label: tr(d, ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][i]) })),
     ];
     grid.forEach((week, w) => {
       nodes.push({ id: `w${w}`, role: 'row', children: week.map((_, i) => `c${w}-${i}`) });
@@ -75,23 +80,23 @@ export function createCalendarApp(opts: { id?: string; services?: AppServices; n
       });
     });
     nodes.push(
-      { id: 'dayTitle', role: 'heading', label: `${month + 1}月${selected}日 (${wd})${isToday(selected) ? ' 今日' : ''} の予定` },
-      { id: 'events', role: 'list', label: '予定', children: list.length ? list.map((_, i) => `e${i}`) : ['none'] },
+      { id: 'dayTitle', role: 'heading', label: tr(`${month + 1}月${selected}日 (${wd})${isToday(selected) ? ' 今日' : ''} の予定`, isToday(selected) ? `Today · ${dateLabel}` : dateLabel) },
+      { id: 'events', role: 'list', label: tr('予定', "Events"), children: list.length ? list.map((_, i) => `e${i}`) : ['none'] },
     );
-    if (!list.length) nodes.push({ id: 'none', role: 'paragraph', label: '予定はない' });
+    if (!list.length) nodes.push({ id: 'none', role: 'paragraph', label: tr('予定はない', "No events") });
     list.forEach((t, i) => {
       nodes.push(
         { id: `e${i}`, role: 'listitem', label: t, children: [`e${i}t`, `e${i}x`] },
         { id: `e${i}t`, role: 'paragraph', label: t },
-        { id: `e${i}x`, role: 'button', label: '削除', sensitive: true, actions: ['click', 'focus'] },
+        { id: `e${i}x`, role: 'button', label: tr('削除', "Delete"), sensitive: true, actions: ['click', 'focus'] },
       );
     });
     nodes.push(
-      { id: 'entry', role: 'group', label: '予定を追加', children: ['input', 'add'] },
+      { id: 'entry', role: 'group', label: tr('予定を追加', "Add event"), children: ['input', 'add'] },
       // Enter (click) でも追加できる
-      { id: 'input', role: 'textbox', label: '新しい予定', value: draft, actions: ['focus', 'setValue', 'replaceSelectedText', 'click'] },
-      { id: 'add', role: 'button', label: '追加', actions: ['click', 'focus'] },
-      { id: 'status', role: 'paragraph', label: status || `${Object.values(events).reduce((s, l) => s + l.length, 0)} 件の予定` },
+      { id: 'input', role: 'textbox', label: tr('新しい予定', "New event"), value: draft, actions: ['focus', 'setValue', 'replaceSelectedText', 'click'] },
+      { id: 'add', role: 'button', label: tr('追加', "Add"), actions: ['click', 'focus'] },
+      { id: 'status', role: 'paragraph', label: status ? tr(...status) : tr(`${count} 件の予定`, `${count} events`) },
     );
     const ids = new Set(nodes.map((n) => n.id));
     const remove = [...sent].filter((id) => !ids.has(id));
@@ -112,8 +117,9 @@ export function createCalendarApp(opts: { id?: string; services?: AppServices; n
       emit = e;
       publish('root');
       const t = events[dateKey(today.getFullYear(), today.getMonth(), today.getDate())] ?? [];
-      if (sv && t.length) sv.notify('Calendar', `今日の予定 ${t.length} 件: ${t.join(' / ')}`);
+      if (sv && t.length) sv.notify('Calendar', tr(`今日の予定 ${t.length} 件: ${t.join(' / ')}`, `Today’s events (${t.length}): ${t.join(' / ')}`));
     },
+    onLocaleChange: () => publish(),
     onAction(req: ActionRequest) {
       const t = req.target;
       if (req.action === 'focus') focus = t;
@@ -124,7 +130,8 @@ export function createCalendarApp(opts: { id?: string; services?: AppServices; n
         if (text) {
           (events[selKey()] ??= []).push(text);
           save();
-          status = `${month + 1}月${selected}日に「${text}」を追加した${req.by === 'agent' ? ' (agent)' : ''}`;
+          status = [`${month + 1}月${selected}日に「${text}」を追加した${req.by === 'agent' ? ' (agent)' : ''}`,
+            `Added “${text}” on ${selKey()}${req.by === 'agent' ? ' (agent)' : ''}`];
         }
         draft = '';
       } else if (t === 'prev') move(-1);
@@ -144,7 +151,7 @@ export function createCalendarApp(opts: { id?: string; services?: AppServices; n
         const [gone] = list.splice(i, 1);
         if (!list.length) delete events[selKey()];
         save();
-        status = `「${gone}」を削除した`;
+        status = [`「${gone}」を削除した`, `Deleted “${gone}”`];
       }
       publish();
     },

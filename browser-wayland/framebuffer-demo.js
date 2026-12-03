@@ -1,3 +1,5 @@
+import { setLabel, setText, text as tr } from "./guest-locale.js";
+
 // The guest process mmaps /dev/fb0. A message on its PTY after each redraw
 // lets the browser request a fresh frame without polling idle guest memory.
 export async function runFramebuffer({
@@ -15,7 +17,7 @@ export async function runFramebuffer({
     button = document.querySelector("#handoff");
   const canvas = document.createElement("canvas");
   canvas.tabIndex = 0;
-  canvas.setAttribute("aria-label", "Linux フレームバッファ。矢印で移動、スペースで色を変更");
+  setLabel(canvas, "Linux フレームバッファ。矢印で移動、スペースで色を変更", "Linux framebuffer. Move with arrows, change color with Space.");
   canvas.style.cssText =
     "display:block;width:100%;height:100%;object-fit:contain;image-rendering:pixelated;touch-action:none";
   desktop.replaceChildren(canvas);
@@ -76,8 +78,8 @@ export async function runFramebuffer({
       status.dataset.ready = "true";
       status.dataset.display = "fb";
       status.dataset.runtime = runtime;
-      status.textContent =
-        runtime + " · /dev/fb0 · " + frame.width + " × " + frame.height + "　矢印で移動、スペースで色を変更";
+      const prefix = runtime + " · /dev/fb0 · " + frame.width + " × " + frame.height;
+      setText(status, prefix + "　矢印で移動、スペースで色を変更", prefix + " · Move with arrows, change color with Space");
       ready.resolve();
     }
     const draw = async () => {
@@ -106,7 +108,7 @@ export async function runFramebuffer({
         if (!signal.aborted && !switching) {
           button.hidden = false;
           button.disabled = false;
-          button.textContent = target + " へ引き継ぐ";
+          setText(button, target + " へ引き継ぐ", "Transfer to " + target);
         }
       });
       button.onclick = () => {
@@ -118,7 +120,7 @@ export async function runFramebuffer({
             id = process.sessionId;
           const saved = await source.snapshot({
             commit(state) {
-              if (!state.ttys?.some((t) => t.id === id)) throw new Error("端末を保存できませんでした");
+              if (!state.ttys?.some((t) => t.id === id)) throw new Error(tr("端末を保存できませんでした", "Could not save the terminal"));
             },
           });
           return { provider, target, saved, id };

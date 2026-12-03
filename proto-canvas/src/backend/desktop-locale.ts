@@ -1,7 +1,5 @@
-export type DesktopLocale = 'ja' | 'en';
-
-let locale: DesktopLocale = 'ja';
-export const text = (ja: string, en: string) => locale === 'en' ? en : ja;
+import { desktopLocale, selectDesktopLocale, text } from '../locale.ts';
+export { text } from '../locale.ts';
 
 const labels = {
   navigation: ['デスクトップの操作', 'Desktop navigation'],
@@ -26,6 +24,7 @@ const labels = {
   teal: ['ティール', 'Teal'],
   language: ['表示言語', 'Language'],
   input: ['入力', 'Text input'],
+  guestUiAccess: ['このタブの Linux にデスクトップの読み取り・操作を許可', 'Allow Linux in this tab to read and control the desktop'],
   linuxSettings: ['Linux の起動設定', 'Linux startup settings'],
   engine: ['実行環境', 'Runtime'],
   automatic: ['自動', 'Automatic'],
@@ -34,9 +33,24 @@ const labels = {
   memory: ['メモリ', 'Memory'],
   display: ['画面', 'Display'],
   wayland: ['Wayland 端末', 'Wayland terminal'],
+  stopWayland: ['Wayland セッションを停止', 'Stop Wayland session'],
+  saveWayland: ['休止して保存', 'Suspend and save'],
+  waylandScale: ['Wayland の描画倍率', 'Wayland render scale'],
+  browserScale: ['ディスプレイに合わせる', 'Match display'],
+  processMonitor: ['Linux プロセス', 'Linux processes'],
+  processName: ['コマンド', 'Command'],
+  processAction: ['操作', 'Action'],
+  refreshProcesses: ['更新', 'Refresh'],
+  linuxSession: ['Linux セッション', 'Linux session'],
+  retryWayland: ['保存時の設定で再試行', 'Restore with saved settings'],
+  freshWayland: ['保存を残して新規起動', 'Start fresh and keep saved session'],
+  copyWayland: ['Linux からコピー', 'Copy from Linux'],
+  pasteWayland: ['Linux に貼り付け', 'Paste into Linux'],
   framebuffer: ['フレームバッファ', 'Framebuffer'],
   network: ['ネットワーク', 'Network'],
   offline: ['外部接続なし', 'No external access'],
+  keymap: ['キーボード配列', 'Keyboard layout'],
+  browserKeymap: ['ブラウザに従う', 'Follow browser'],
   fetch: ['登録先への HTTP', 'HTTP to configured hosts'],
   wisp: ['Wisp 中継', 'Wisp relay'],
   relay: ['中継 URL', 'Relay URLs'],
@@ -51,10 +65,14 @@ const labels = {
   audio: ['Linux の音声', 'Linux audio'],
   saveStartup: ['次回の起動設定を保存', 'Save startup settings'],
   arrange: ['自動整列', 'Arrange windows'],
+  undoArrange: ['整列を取り消す', 'Undo arrangement'],
+  searchWindows: ['ウィンドウを検索', 'Search windows'],
+  noMatchingWindows: ['一致するウィンドウがありません', 'No matching windows'],
   live: ['ライブプレビュー', 'Live preview'],
   package: ['アプリパッケージ', 'App packages'],
   packageUrl: ['パッケージ (app.json) の URL', 'Package (app.json) URL'],
   install: ['インストール', 'Install'],
+  agentWork: ['Agent の最近の操作', 'Recent agent actions'],
   proposals: ['Agent の提案', 'Agent proposals'],
   autoApprove: ['sensitive でない提案は自動承認', 'Auto-approve non-sensitive proposals'],
   propose: ['Agent として提案する', 'Propose as agent'],
@@ -75,8 +93,8 @@ const labels = {
 } as const;
 
 export function setDesktopLocale(next: string) {
-  locale = next === 'en' ? 'en' : 'ja';
-  document.documentElement.lang = locale;
+  selectDesktopLocale(next);
+  document.documentElement.lang = desktopLocale();
   document.title = text('Madobe（窓辺）', 'Madobe');
   for (const [selector, attribute] of [
     ['data-text', null], ['data-label', 'aria-label'], ['data-placeholder', 'placeholder'],

@@ -1,3 +1,4 @@
+import { text as tr } from '../locale.ts';
 import type { AppServices } from '../platform/types.ts';
 import type { ActionRequest, NodeId, SemanticNode, TreeUpdate } from '../protocol.ts';
 import type { App } from './app.ts';
@@ -24,7 +25,7 @@ export function createNotesApp(opts: { id?: string; services?: AppServices } = {
     });
     sv.onGrant((cap, granted) => {
       if (cap === 'clipboard.read') {
-        status = granted ? 'クリップボードの読み取りが許可された。もう一度「貼り付け」を押す' : 'クリップボードの読み取りは拒否された';
+        status = granted ? tr('クリップボードの読み取りが許可された。もう一度「貼り付け」を押す', "Clipboard access granted. Select Paste again.") : tr('クリップボードの読み取りは拒否された', "Clipboard access denied.");
         publish();
       }
     });
@@ -34,18 +35,18 @@ export function createNotesApp(opts: { id?: string; services?: AppServices } = {
   const publish = (root?: string) => {
     const nodes: SemanticNode[] = [
       { id: 'root', role: 'x-window', label: appId === 'notes' ? 'Notes' : `Notes (${appId})`, children: ['title', ...notes.map((_, i) => `n${i}`), 'entry', ...(sv ? ['clip', 'status'] : [])] },
-      { id: 'title', role: 'heading', label: 'メモ' },
+      { id: 'title', role: 'heading', label: tr('メモ', "Note") },
       ...notes.map((t, i): SemanticNode => ({ id: `n${i}`, role: 'paragraph', label: t })),
-      { id: 'entry', role: 'group', label: 'メモを追加', children: ['input', 'save'] },
-      { id: 'input', role: 'textbox', label: 'メモ', value: draft, actions: ['focus', 'setValue', 'replaceSelectedText'] },
-      { id: 'save', role: 'button', label: '保存', actions: ['click', 'focus'] },
+      { id: 'entry', role: 'group', label: tr('メモを追加', "Add note"), children: ['input', 'save'] },
+      { id: 'input', role: 'textbox', label: tr('メモ', "Note"), value: draft, actions: ['focus', 'setValue', 'replaceSelectedText'] },
+      { id: 'save', role: 'button', label: tr('保存', "Save"), actions: ['click', 'focus'] },
     ];
     if (sv)
       nodes.push(
-        { id: 'clip', role: 'group', label: 'クリップボード', children: ['copy', 'paste'] },
-        { id: 'copy', role: 'button', label: '最後のメモをコピー', actions: ['click', 'focus'] },
-        { id: 'paste', role: 'button', label: '貼り付け', actions: ['click', 'focus'] },
-        { id: 'status', role: 'paragraph', label: status || `${notes.length} 件のメモ` },
+        { id: 'clip', role: 'group', label: tr('クリップボード', "Clipboard"), children: ['copy', 'paste'] },
+        { id: 'copy', role: 'button', label: tr('最後のメモをコピー', "Copy latest note"), actions: ['click', 'focus'] },
+        { id: 'paste', role: 'button', label: tr('貼り付け', "Paste"), actions: ['click', 'focus'] },
+        { id: 'status', role: 'paragraph', label: status || tr(`${notes.length} 件のメモ`, `${notes.length} notes`) },
       );
     const ids = new Set(nodes.map((n) => n.id));
     const remove = [...sent].filter((id) => !ids.has(id));
@@ -59,6 +60,7 @@ export function createNotesApp(opts: { id?: string; services?: AppServices } = {
       emit = e;
       publish('root');
     },
+    onLocaleChange: () => publish(),
     onAction(req: ActionRequest) {
       if (req.action === 'focus') focus = req.target;
       else if (req.target === 'input' && req.action === 'setValue') draft = req.data ?? '';
@@ -69,13 +71,13 @@ export function createNotesApp(opts: { id?: string; services?: AppServices } = {
         save();
       } else if (req.target === 'copy' && sv) {
         const r = sv.clipboard.write(notes.at(-1) ?? '');
-        status = r.ok ? 'コピーした' : `コピーできない (${r.reason})`;
+        status = r.ok ? tr('コピーした', "Copied.") : tr(`コピーできない (${r.reason})`, `Copy failed (${r.reason})`);
       } else if (req.target === 'paste' && sv) {
         const r = sv.clipboard.read();
         if (r.ok) {
           draft += r.value;
-          status = '貼り付けた';
-        } else status = r.reason === 'pending' ? 'クリップボードの読み取りの許可を待っている' : `貼り付けられない (${r.reason})`;
+          status = tr('貼り付けた', "Pasted.");
+        } else status = r.reason === 'pending' ? tr('クリップボードの読み取りの許可を待っている', "Waiting for clipboard access.") : tr(`貼り付けられない (${r.reason})`, `Paste failed (${r.reason})`);
       }
       publish();
     },

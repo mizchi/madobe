@@ -1,3 +1,4 @@
+import { guestUiBridge } from './backend/guest-ui.ts';
 import { documentApps } from './apps/files.ts';
 import { textAreas } from './backend/text-areas.ts';
 import { builtinManifests, todoManifest } from './apps/manifests.ts';
@@ -7,8 +8,11 @@ import { createTodoApp } from './apps/todo.ts';
 import { createAriaMirror } from './backend/aria.ts';
 import { mountLinuxSettings } from './backend/linux-settings.ts';
 import { linuxTile } from './backend/linux-tile.ts';
+import { mountProcessMonitor } from './backend/process-monitor.ts';
+import { waylandSession } from './backend/wayland-session.ts';
 import { createCanvasBackend } from './backend/canvas.ts';
 import { controlCenter, navigation } from './backend/control-center.ts';
+import { desktopLocale, selectDesktopLocale, appTitle } from './locale.ts';
 import { setDesktopLocale, text } from './backend/desktop-locale.ts';
 import type { CacheEntry, Storage } from './cache.ts';
 import type { ViewTemplate } from './catalog.ts';
@@ -21,7 +25,8 @@ import { memoryKeyValue, mergeDecisionLabel } from './platform/services.ts';
 import type { KeyValue } from './platform/services.ts';
 import type { AppManifest } from './platform/types.ts';
 import { isLayoutStep } from './shell.ts';
-import type { Shell, Step } from './shell.ts';
+import type { AuditEntry, Shell, Step } from './shell.ts';
+import { leaves } from './tiling.ts';
 
 const KEY = 'ai-native-desktop.templates.v1';
 const storage: Storage = {
@@ -211,12 +216,21 @@ if (linuxAvailable && !perf && !params.has('disk') && params.get('session') !== 
     history.replaceState(history.state, '', url);
   }
 }
-const linux = linuxAvailable ? linuxTile(document.getElementById('stage')!, () => shell, backend.focusInput) : null;
+selectDesktopLocale(!perf ? localKeyValue.get('platform.locale') ?? 'ja' : 'ja');
+const requestGuestUi = (args: string[]) => guestUi.request(args);
+const linux = linuxAvailable ? linuxTile(document.getElementById('stage')!, () => shell, backend.focusInput, requestGuestUi) : null;
+const wayland = linux ? waylandSession(document.getElementById('stage')!, () => platform.shell, backend.focusInput, schedule, requestGuestUi) : null;
 const editors = textAreas(document.getElementById('stage')!, () => shell, backend.focusInput);
-const browserApps: AppManifest[] = linux ? [terminal, linux.manifest, ...documentApps({
+const filePicker = document.createElement('input');
+filePicker.type = 'file';
+filePicker.multiple = filePicker.hidden = true;
+document.body.append(filePicker);
+const fileApps = linux && wayland ? documentApps({
   async connect() {
     // A persisted editor can request its file while createPlatform is still restoring the windows.
     await Promise.resolve();
+    const managed = await wayland.documents();
+    if (managed) return managed;
     const human = platform.shell;
     let linuxId = human.windows().find(w => platform.registry.appOf(w.id) === 'linux')?.id;
     if (!linuxId) {
@@ -233,10 +247,18 @@ const browserApps: AppManifest[] = linux ? [terminal, linux.manifest, ...documen
       human.showWindow(focused);
       linuxId = human.windows().find(w => platform.registry.appOf(w.id) === 'linux')?.id;
     }
-    if (!linuxId) throw new Error('Linux ターミナルを起動できませんでした。');
-    const fs = await linux.documents(linuxId);
+    if (!linuxId) throw new Error(text('Linux ターミナルを起動できませんでした。', 'Could not start Linux Terminal.'));
+    const activeId = linuxId;
+    const fs = await linux.documents(activeId);
     if (!perf && new URL(location.href).searchParams.get('disk') === fs.disk) localKeyValue.set(DOCUMENT_DISK_KEY, fs.disk);
-    return fs;
+    return {
+      ...fs,
+      async openInLinux(path) {
+        await fs.openInLinux(path);
+        const error = human.showWindow(activeId);
+        if (error) throw new Error(error);
+      },
+    };
   },
   openEditor() {
     const human = platform.shell;
@@ -246,10 +268,29 @@ const browserApps: AppManifest[] = linux ? [terminal, linux.manifest, ...documen
   arrange(editorId) {
     const human = platform.shell;
     const terminal = human.windows().find(w => platform.registry.appOf(w.id) === 'linux');
-    if (!terminal) return 'Linux ターミナルを開いてください。';
+    if (!terminal) return text('Linux ターミナルを開いてください。', 'Open Linux Terminal.');
     return human.arrangePair(terminal.id, editorId);
   },
-})] : [terminal];
+  chooseFiles(id) {
+    filePicker.dataset.window = id;
+    filePicker.click();
+  },
+  download(name, data) {
+    const link = document.createElement('a');
+    const url = URL.createObjectURL(data);
+    link.href = url;
+    link.download = name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  },
+}) : undefined;
+const browserApps: AppManifest[] = linux && wayland && fileApps
+  ? [terminal, linux.manifest, wayland.manifest, ...fileApps.manifests] : [terminal];
+filePicker.addEventListener('change', () => {
+  const id = filePicker.dataset.window;
+  if (id && filePicker.files) fileApps?.importFiles(id, Array.from(filePicker.files));
+  filePicker.value = '';
+});
 const takenIds = new Set([...builtinManifests.map((m) => m.id), ...browserApps.map(m => m.id)]);
 // 起動の見張り: コンポーネントは UI スレッドで同期に動くので、止まらないコンポーネントは画面ごと固める (期限では止められない)。
 // 読み込み中のパッケージを記録し、起動が終わったら消す。前回の起動が終わらなかったら、そのパッケージを隔離して読み込まない。
@@ -309,12 +350,13 @@ platform.services.onChange = schedule;
 platform.agentShell.onChange = schedule;
 // ワークスペース: Alt+1 で人の、Alt+2 で agent のワークスペースを見る (どちらの窓も動き続ける)
 let workspace: 1 | 2 = 1;
+const guestUi = guestUiBridge(platform, () => workspace === 2 ? 'agent' : 'personal');
 function switchWorkspace(n: number) {
   shell.pointerCancel();
   workspace = n === 2 ? 2 : 1;
   shell = workspace === 1 ? platform.shell : platform.agentShell;
   Object.assign(window, { shell });
-  aria.announce(workspace === 1 ? '人のワークスペース' : 'agent のワークスペース');
+  aria.announce(workspace === 1 ? text('人のワークスペース', 'Personal workspace') : text('agent のワークスペース', 'Agent workspace'));
   schedule();
 }
 for (const sh of [platform.shell, platform.agentShell]) {
@@ -323,6 +365,7 @@ for (const sh of [platform.shell, platform.agentShell]) {
     requestAnimationFrame(() => {
       if (shell !== sh || shell.focusedWindow !== id) return;
       if (linux && platform.registry.appOf(id) === 'linux') linux.focus(id);
+      else if (wayland && platform.registry.appOf(id) === 'wayland') wayland.focus(id);
       else editors.focus(id);
     });
   };
@@ -348,36 +391,47 @@ let seenIntents = 0;
 /** AI の提案と、拒否された操作を読み上げる (承認の判断を音声でもできるように) */
 function announce() {
   const sn = seen.get(shell) ?? seen.set(shell, { proposals: 0, audit: 0 }).get(shell)!;
-  for (const p of shell.proposals.slice(sn.proposals)) aria.announce(`AI の提案 ${p.id}: ${p.intent}。${p.sensitive ? '承認が必要です。' : ''}`);
+  for (const p of shell.proposals.slice(sn.proposals)) aria.announce(text(
+    `AI の提案 ${p.id}: ${p.intent}。${p.sensitive ? '承認が必要です。' : ''}`,
+    `AI proposal ${p.id}: ${p.intent}.${p.sensitive ? ' Approval required.' : ''}`,
+  ));
   sn.proposals = shell.proposals.length;
   const denied = shell.audit.slice(sn.audit).filter((a) => a.result === 'denied');
-  if (denied.length) aria.announce(`拒否: ${denied.at(-1)!.reason ?? ''}`);
+  const rejected = denied.at(-1);
+  if (rejected) aria.announce(text('拒否', 'Denied') + ' · ' + (rejected.reason ?? ''));
   sn.audit = shell.audit.length;
   const sv = platform.services;
-  for (const p of sv.prompts.slice(seenPrompts)) aria.announce(`${p.appTitle} が ${capLabel(p.capability)} の許可を求めています`);
-  for (const i of sv.intents.slice(seenIntents)) aria.announce(`${i.fromTitle} が ${i.toTitle} に頼んでいます: ${i.summary}`);
+  for (const p of sv.prompts.slice(seenPrompts)) aria.announce(text(
+    `${p.appTitle} が ${capLabel(p.capability)} の許可を求めています`,
+    `${p.appTitle} requests ${capLabel(p.capability)} permission`,
+  ));
+  for (const i of sv.intents.slice(seenIntents)) aria.announce(text(
+    `${i.fromTitle} が ${i.toTitle} に頼んでいます: ${i.summary}`, `${i.fromTitle} asks ${i.toTitle}: ${i.summary}`,
+  ));
   seenIntents = sv.intents.length;
   seenPrompts = sv.prompts.length;
   const last = sv.notifications.at(-1);
   if (last && last.id > seenNotes) {
-    aria.announce(`通知 ${last.title}: ${last.body ?? ''}`);
+    aria.announce(`${text('通知', 'Notification')} ${last.title}: ${last.body ?? ''}`);
     seenNotes = last.id;
   }
 }
-const CAP_LABEL: Record<string, string> = {
-  storage: '保存領域',
-  'clipboard.read': 'クリップボードの読み取り',
-  'clipboard.write': 'クリップボードへの書き込み',
-  notifications: '通知',
-  'apps.launch': 'アプリの起動',
-  'terminal.pty': 'ホストのシェル (擬似端末)',
+const CAP_LABEL: Record<string, [string, string]> = {
+  storage: ['保存領域', 'storage'],
+  'clipboard.read': ['クリップボードの読み取り', 'clipboard read'],
+  'clipboard.write': ['クリップボードへの書き込み', 'clipboard write'],
+  notifications: ['通知', 'notifications'],
+  'apps.launch': ['アプリの起動', 'app launch'],
+  'terminal.pty': ['ホストのシェル (擬似端末)', 'host shell (PTY)'],
 };
 /** 能力の名前。ほかのアプリのデータ (data:<topic>) は、提供するアプリと中身を示す */
 function capLabel(cap: string): string {
-  if (!cap.startsWith('data:')) return CAP_LABEL[cap] ?? cap;
+  if (!cap.startsWith('data:')) return text(...(CAP_LABEL[cap] ?? [cap, cap]));
   const topic = cap.slice('data:'.length);
-  const m = platform.registry.list({ includeSystem: true }).find((x) => x.provides?.[topic]);
-  return m ? `${m.title} の「${m.provides![topic].description}」の読み取り` : `${topic} の読み取り`;
+  const m = platform.registry.list({ includeSystem: true }).find(x => x.provides?.[topic]);
+  return m
+    ? text(`${m.title} の「${m.provides![topic].description}」の読み取り`, `read “${m.provides![topic].description}” from ${appTitle(m.id, m.title)}`)
+    : text(`${topic} の読み取り`, `read ${topic}`);
 }
 
 // ---- agent API: MCP の tool にそのまま写せる形で window に出す ----
@@ -456,6 +510,128 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const header = $('desktop-header');
 header.innerHTML = navigation;
 panel.innerHTML = controlCenter(Boolean(linux), params.get('layout') === 'tile');
+const guestUiAccess = $<HTMLInputElement>('guest-ui-access');
+if (guestUiAccess) {
+  guestUiAccess.checked = false;
+  guestUiAccess.onchange = () => guestUi.enable(guestUiAccess.checked);
+}
+const windowSearch = $<HTMLInputElement>('window-search');
+const openWindows = $('openWins');
+const normalizeSearch = (value: string) => value.normalize('NFKC').toLocaleLowerCase().trim();
+function filterWindows() {
+  const query = normalizeSearch(windowSearch.value);
+  for (const row of openWindows.querySelectorAll<HTMLElement>('[data-window-search]')) {
+    row.hidden = !normalizeSearch(row.dataset.windowSearch ?? '').includes(query);
+  }
+  $('window-search-empty').hidden = !query || Boolean(openWindows.querySelector('.window-row:not([hidden])'));
+}
+windowSearch.addEventListener('input', filterWindows);
+function navigateWindowSearch(event: KeyboardEvent) {
+  if (event.isComposing) return;
+  const matches = [...openWindows.querySelectorAll<HTMLButtonElement>('.window-row:not([hidden]) [data-show-win]')];
+  const index = matches.indexOf(event.target as HTMLButtonElement);
+  if (!matches.length || index < 0 && event.target !== windowSearch) return;
+  if (event.key === 'Enter' && event.target === windowSearch) {
+    event.preventDefault();
+    matches[0].click();
+  } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault();
+    const next = event.key === 'ArrowDown' ? index + 1 : index < 0 ? matches.length - 1 : index - 1;
+    (matches[next] ?? windowSearch).focus();
+  }
+}
+windowSearch.addEventListener('keydown', navigateWindowSearch);
+openWindows.addEventListener('keydown', navigateWindowSearch);
+const syncProcessMonitor = linux && wayland && mountProcessMonitor($<HTMLDetailsElement>('process-monitor'), () => {
+  if (workspace !== 1) return [];
+  const managed = wayland.monitor();
+  const legacy = platform.shell.windows().find(w => platform.registry.appOf(w.id) === 'linux');
+  const standalone = legacy && linux.monitor(legacy.id);
+  return [
+    ...(managed ? [{ id: 'wayland', title: text('Wayland セッション', 'Wayland session'), monitor: managed }] : []),
+    ...(standalone ? [{ id: 'linux', title: text('Linux ターミナル', 'Linux terminal'), monitor: standalone }] : []),
+  ];
+});
+if (wayland) {
+  const quality = $<HTMLSelectElement>('wayland-scale');
+  const storedScale = localKeyValue.get('platform.wayland.scale');
+  if (storedScale && [...quality.options].some(option => option.value === storedScale)) quality.value = storedScale;
+  const applyScale = () => {
+    const value = quality.value === 'auto' ? null : Number(quality.value);
+    wayland.setScale(value);
+    linux?.setScale(value);
+  };
+  quality.addEventListener('change', () => {
+    if (!perf) localKeyValue.set('platform.wayland.scale', quality.value);
+    applyScale();
+  });
+  applyScale();
+  const stop = $<HTMLButtonElement>('stop-wayland');
+  const save = $<HTMLButtonElement>('save-wayland');
+  const fresh = $<HTMLButtonElement>('fresh-wayland');
+  const copy = $<HTMLButtonElement>('copy-wayland');
+  const paste = $<HTMLButtonElement>('paste-wayland');
+  async function clipboard(action: 'copy' | 'paste') {
+    if (!wayland || workspace !== 1 || copy.disabled) return;
+    const result = $('wayland-result');
+    result.textContent = '';
+    copy.disabled = paste.disabled = true;
+    try {
+      const ok = await wayland[action]();
+      result.textContent = action === 'copy'
+        ? ok ? text('コピーしました。', 'Copied.') : text('対象の Linux 窓でテキストを選んでコピーしてください。', 'Select and copy some text in the Linux window first.')
+        : ok ? text('貼り付けました。', 'Pasted.') : text('貼り付けるテキストと対象の Linux 窓を確認してください。', 'Check the text to paste and the target Linux window.');
+    } catch (error) {
+      result.textContent = String(error);
+    } finally {
+      copy.disabled = paste.disabled = false;
+    }
+  }
+  copy.onclick = () => void clipboard('copy');
+  paste.onclick = () => void clipboard('paste');
+  $('resume-wayland').addEventListener('click', () => {
+    $('wayland-result').textContent = '';
+    wayland.resume();
+  });
+  fresh.addEventListener('click', async () => {
+    const result = $('wayland-result');
+    result.textContent = '';
+    fresh.disabled = true;
+    try {
+      await wayland.startTemporary();
+    } catch (error) {
+      result.textContent = String(error);
+    } finally {
+      fresh.disabled = false;
+    }
+  });
+  save.addEventListener('click', async () => {
+    const result = $('wayland-result');
+    result.textContent = '';
+    save.disabled = stop.disabled = true;
+    try {
+      platform.saveSession();
+      await wayland.save();
+      result.textContent = text('保存しました。タブを閉じられます。', 'Saved. You can close this tab.');
+    } catch (error) {
+      result.textContent = String(error);
+    } finally {
+      save.disabled = stop.disabled = false;
+    }
+  });
+  stop.addEventListener('click', async () => {
+    const result = $('wayland-result');
+    result.textContent = '';
+    stop.disabled = true;
+    try {
+      await wayland.shutdown();
+    } catch (error) {
+      result.textContent = String(error);
+    } finally {
+      stop.disabled = false;
+    }
+  });
+}
 
 const fullscreen = $<HTMLButtonElement>('fullscreen');
 fullscreen.hidden = !document.fullscreenEnabled;
@@ -491,9 +667,16 @@ $('close-center').onclick = () => {
 };
 
 const localeSelect = $<HTMLSelectElement>('locale');
-localeSelect.value = !perf && localKeyValue.get('platform.locale') === 'en' ? 'en' : 'ja';
+localeSelect.value = desktopLocale();
 function applyLocale() {
   setDesktopLocale(localeSelect.value);
+  platform.shell.refreshLocale();
+  platform.agentShell.refreshLocale();
+  platform.agentShell.badge = text('agent のワークスペース', 'Agent workspace');
+  for (const frame of document.querySelectorAll<HTMLIFrameElement & { madobeSetLocale?: (language: string) => void }>('iframe.linux-surface, iframe.wayland-session')) {
+    frame.lang = desktopLocale();
+    frame.madobeSetLocale?.(desktopLocale());
+  }
   updateFullscreen();
 }
 applyLocale();
@@ -535,8 +718,9 @@ $('propose').addEventListener('click', () => {
 $('proposals').addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest('button');
   if (!b?.dataset.id) return;
-  if (b.dataset.op === 'approve') shell.approve(b.dataset.id);
-  else shell.reject(b.dataset.id);
+  const target = b.dataset.workspace === '2' ? platform.agentShell : platform.shell;
+  if (b.dataset.op === 'approve') target.approve(b.dataset.id);
+  else target.reject(b.dataset.id);
   backend.focusInput();
 });
 
@@ -581,6 +765,10 @@ panel.addEventListener('click', (e) => {
   // 開く・閉じるは、今見ているワークスペースで
   else if (d.launch) shell.applyLayout({ type: 'launch', app: d.launch }, 'human');
   else if (d.showWin) shell.showWindow(d.showWin);
+  else if (d.agentWindow) {
+    switchWorkspace(2);
+    shell.showWindow(d.agentWindow);
+  }
   else if (d.minWin) shell.minimizeApp(d.minWin);
   else if (d.zoomWin) {
     shell.showWindow(d.zoomWin);
@@ -588,6 +776,7 @@ panel.addEventListener('click', (e) => {
   }
   else if (d.closeWin) shell.applyLayout({ type: 'close', app: d.closeWin }, 'human');
   else if (d.arrange) shell.applyLayout({ type: 'equalize' }, 'human');
+  else if (d.undoArrange) shell.undoArrangement();
   // 持ち込みに答える (人だけ)
   else if (d.merge) platform.services.answerMerge(d.merge, d.ok === '1', 'human');
   // アプリどうしの書き込みの依頼に答える (人だけ)
@@ -661,7 +850,51 @@ const proposalStatus = {
   pending: '承認待ち', approved: '承認済み', running: '実行中', rejected: '却下',
   done: '完了', failed: '失敗', stale: '期限切れ',
 } as const;
-const englishAppTitles: Record<string, string> = { linux: 'Linux Terminal', files: 'Files', editor: 'Text Editor', launcher: 'Launcher', 'agent-desk': 'Agent workspace' };
+const reviewWorkspaces = [platform.shell, platform.agentShell] as const;
+
+function updatePanelText(id: string, value: string) {
+  const container = $(id);
+  if (container.textContent !== value) container.textContent = value;
+}
+
+function updatePanelHtml(id: string, html: string) {
+  const container = $(id);
+  if (container.dataset.html === html) return;
+  container.innerHTML = html;
+  container.dataset.html = html;
+}
+
+function shortValue(value: string | undefined) {
+  return escapeHtml(value === undefined ? text('(なし)', '(none)') : value.length > 60 ? value.slice(0, 60) + '…' : value);
+}
+
+function beforeAfter(before: string | undefined, after: string | undefined, summary = text('全文', 'Full text')) {
+  const empty = text('(なし)', '(none)');
+  return `<details><summary>${summary}</summary><div class="muted">${text('前', 'Before')}</div><pre>${escapeHtml(before ?? empty)}</pre>
+    <div class="muted">${text('後', 'After')}</div><pre>${escapeHtml(after ?? empty)}</pre></details>`;
+}
+
+function activityResult(entry: AuditEntry) {
+  const labels: Record<AuditEntry['result'], [string, string]> = {
+    ok: ['実行済み', 'Completed'], denied: ['実行不可', 'Denied'], running: ['実行中', 'Running'], failed: ['失敗', 'Failed'],
+  };
+  const title = entry.windowTitle && entry.windowTitle !== entry.app ? entry.windowTitle :
+    platform.registry.manifest(platform.registry.appOf(entry.app) ?? entry.app)?.title;
+  const windowTitle = title ? `${title} (${entry.app})` : entry.app;
+  const subject = entry.app === '*' ? text('ウィンドウ配置', 'Window layout') : windowTitle;
+  const action = entry.action === 'layout' ? entry.target : `${entry.action} ${entry.target}`;
+  const detail = entry.outcome?.message ?? entry.reason ?? entry.outcome?.path ?? entry.outcome?.code;
+  const changed = entry.changes?.map(c => `<li>${escapeHtml(c.target)} · ${shortValue(c.before)} → ${shortValue(c.after)}
+    ${[c.before, c.after].some(value => value !== undefined && (value.length > 60 || value.includes('\n'))) ? beforeAfter(c.before, c.after) : ''}</li>`).join('');
+  const layout = entry.layoutChange;
+  return `<div><strong>${escapeHtml(subject)}</strong> · ${escapeHtml(action)}
+    <span class="tag">${text(...labels[entry.result])}</span></div>
+    ${detail ? `<div class="${entry.result === 'failed' || entry.result === 'denied' ? 'err' : 'muted'}">${escapeHtml(detail)}</div>` : ''}
+    ${changed ? `<ul>${changed}</ul>` : ''}
+    ${layout && JSON.stringify(layout.before) !== JSON.stringify(layout.after)
+      ? beforeAfter(JSON.stringify(layout.before, null, 2), JSON.stringify(layout.after, null, 2), text('配置の変更前後', 'Arrangement before and after')) : ''}`;
+}
+
 function renderPanel(frame: ReturnType<Shell['frame']>) {
   const sv = platform.services;
   const decision = sv.lastMergeDecision;
@@ -676,7 +909,7 @@ function renderPanel(frame: ReturnType<Shell['frame']>) {
     ...sv.merges.filter(m => m.status === 'pending').map(m => 'merge:' + m.id),
     ...sv.intents.filter(i => i.status === 'pending').map(i => 'intent:' + i.id),
     ...sv.prompts.filter(p => p.status === 'pending').map(p => 'permission:' + p.id),
-    ...shell.proposals.filter(p => p.status === 'pending').map(p => 'proposal:' + workspace + ':' + p.id),
+    ...reviewWorkspaces.flatMap((sh, i) => sh.proposals.filter(p => p.status === 'pending').map(p => `proposal:${i}:${p.id}`)),
     ...sv.notifications.slice(-3).map(n => 'notice:' + n.id),
   ];
   const badge = $('attention-count');
@@ -685,25 +918,33 @@ function renderPanel(frame: ReturnType<Shell['frame']>) {
   const newlyPending = attention.some(id => !previousAttention.has(id));
   previousAttention = new Set(attention);
   if (newlyPending) $<HTMLDetailsElement>('center-activity').open = true;
-  const shortV = (v: string | undefined) => escapeHtml(v === undefined ? text('(なし)', '(none)') : v.length > 60 ? `${v.slice(0, 60)}…` : v);
-  const mergesHtml = sv.merges
-    .filter((m) => m.status === 'pending')
-    .map(
-      (m) => `<div class="card sensitive" role="alertdialog" aria-label="${text('持ち込みの提案', 'Merge proposal')}"><div><b>${text('持ち込みの提案', 'Merge proposal')} ${m.id}</b> (${m.by === 'agent' ? 'agent' : text('人', 'human')}): ${escapeHtml(m.intent)}</div>
-        <ol>${m.changes
-          .map(
-            (c) => `<li>${escapeHtml(c.app)} / ${escapeHtml(c.key)}: ${shortV(c.before)} → ${shortV(c.after)}
-              <details><summary>${text('全文', 'Full text')}</summary><div class="muted">${text('前', 'Before')}</div><pre>${escapeHtml(c.before ?? text('(なし)', '(none)'))}</pre><div class="muted">${text('後', 'After')}</div><pre>${escapeHtml(c.after)}</pre></details></li>`,
-          )
-          .join('')}</ol>
-        <div class="row"><button class="primary" data-merge="${m.id}" data-ok="1">${text('人のワークスペースに書く', 'Apply to personal workspace')}</button><button data-merge="${m.id}" data-ok="0">${text('却下', 'Reject')}</button></div></div>`,
-    )
-    .join('');
-  // 変わったときだけ書き換える (開いた「全文」やフォーカスを、ほかの更新で閉じない)
-  if ($('merges').dataset.html !== mergesHtml) {
-    $('merges').innerHTML = mergesHtml;
-    $('merges').dataset.html = mergesHtml;
-  }
+  const agentWindows = platform.agentShell.windows().map(w => {
+    const app = platform.registry.appOf(w.id);
+    const title = w.title === w.id && app ? platform.registry.manifest(app)?.title ?? w.title : w.title;
+    return { ...w, title };
+  });
+  const agentWindowTitles = new Map(agentWindows.map(w => [w.id, w.title]));
+  const pending = sv.merges.filter(m => m.status === 'pending');
+  const resolved = sv.merges.filter(m => m.status !== 'pending').slice(-4).reverse();
+  const mergeStatus: Record<typeof pending[number]['status'], [string, string]> = { pending: ['承認待ち', 'Pending'], applied: ['反映済み', 'Applied'], rejected: ['却下', 'Rejected'], stale: ['競合', 'Conflicted'] };
+  updatePanelHtml('merges', [...pending, ...resolved].map(m => {
+    const changes = m.changes.map(c => {
+      const title = c.window && agentWindowTitles.get(c.window);
+      const source = title && title !== c.window ? `${title} (${c.window})` : c.window ?? platform.registry.manifest(c.app)?.title ?? c.app;
+      return `<li><strong>${escapeHtml(source)}</strong> · ${escapeHtml(c.app)} / ${escapeHtml(c.key)}
+        <div>${shortValue(c.before)} → ${shortValue(c.after)}</div>${beforeAfter(c.before, c.after)}</li>`;
+    }).join('');
+    return `<div class="card ${m.status === 'pending' ? 'sensitive' : ''}" data-merge-state="${m.status}"
+      ${m.status === 'pending' ? `role="alertdialog" aria-label="${text('持ち込みの提案', 'Merge proposal')}"` : ''}>
+      <div><b>${text('持ち込みの提案', 'Merge proposal')} ${m.id}</b> <span class="tag">${text(...mergeStatus[m.status])}</span></div>
+      <div>${escapeHtml(m.intent)}</div><ol>${changes}</ol>
+      ${m.status === 'pending' ? `<div class="row"><button class="primary" data-merge="${m.id}" data-ok="1">${text('人のワークスペースに書く', 'Apply to personal workspace')}</button>
+      <button data-merge="${m.id}" data-ok="0">${text('却下', 'Reject')}</button></div>` : ''}</div>`;
+  }).join(''));
+  updatePanelHtml('agent-windows', agentWindows.map(w => `<button data-agent-window="${escapeHtml(w.id)}">${escapeHtml(w.title)}</button>`).join(''));
+  const recent = platform.agentShell.audit.filter(a => a.by === 'agent' && !a.proposal).slice(-6).reverse();
+  updatePanelHtml('agent-work', recent.map(a => `<div class="card">${activityResult(a)}</div>`).join('') ||
+    `<div class="muted">${text('Agent の操作はまだありません', 'No agent actions yet')}</div>`);
   // 説明 (summary) は受ける側のアプリが作ったもの。頼む側は説明を偽れない
   const intentsHtml = sv.intents
     .filter((i) => i.status === 'pending')
@@ -737,18 +978,49 @@ function renderPanel(frame: ReturnType<Shell['frame']>) {
     .join('');
   const installed = platform.registry.list().filter(app => workspace === 1 || !app.humanOnly);
   const html = installed.map(m => {
-    const title = text(m.title, englishAppTitles[m.id] ?? m.title);
+    const title = appTitle(m.id, m.title);
     const label = text(`${m.title} を開く`, `Open ${title}`);
     return `<button data-launch="${m.id}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}" ${platform.registry.has(m.id) ? '' : 'disabled'}>${escapeHtml(title)}</button>`;
   }).join('');
   if ($('installed').innerHTML !== html) $('installed').innerHTML = html;
+  if (wayland) {
+    const status = wayland.status();
+    const states: Record<typeof status, [string, string]> = {
+      idle: ['停止中', 'Stopped'], starting: ['起動中', 'Starting'], running: ['実行中', 'Running'],
+      stopping: ['停止処理中', 'Stopping'], saving: ['保存中', 'Saving'], parked: ['休止中', 'Suspended'],
+      failed: ['起動に失敗', 'Startup failed'], temporary: ['一時セッションで実行中', 'Running a temporary session'],
+    };
+    const saved = wayland.checkpoint();
+    $('wayland-controls').hidden = workspace !== 1;
+    updatePanelText('wayland-state', text(...states[status]));
+    $('wayland-state').dataset.state = status;
+    if (saved) {
+      const date = saved.savedAt === null ? text('日時不明', 'Date unavailable') :
+        new Intl.DateTimeFormat(localeSelect.value, { dateStyle: 'medium', timeStyle: 'short' }).format(saved.savedAt);
+      const disk = saved.diskName ?? text('一時ディスク', 'Temporary disk');
+      updatePanelText('wayland-checkpoint', text(
+        `保存済み · ${date} · ${disk} · ${saved.windowCount} 窓`,
+        `Saved · ${date} · ${disk} · ${saved.windowCount} windows`,
+      ));
+    } else {
+      updatePanelText('wayland-checkpoint', text('保存済みセッションなし', 'No saved session'));
+    }
+    $('stop-wayland').hidden = ['idle', 'stopping', 'saving'].includes(status);
+    $('resume-wayland').hidden = $('fresh-wayland').hidden = !saved || !wayland.recoverable();
+    $('save-wayland').hidden = !wayland.canSave();
+    $('wayland-clipboard').hidden = !wayland.canClipboard();
+    updatePanelText('wayland-notice', wayland.notice());
+    if (syncProcessMonitor) syncProcessMonitor();
+  }
   const wins = shell.windows();
+  $<HTMLButtonElement>('undo-arrange').disabled = !shell.canUndoArrangement();
+  const activeTabs = new Set(leaves(shell.tiles));
   const visibleCount = wins.length - shell.minimized.length;
   const winsHtml = wins.map(w => {
     const id = escapeHtml(w.id), title = escapeHtml(w.title);
     const minimized = shell.minimized.includes(w.id);
-    const status = minimized ? text('最小化中', 'Minimized') : shell.zoomed === w.id ? text('最大化中', 'Maximized') : '';
-    return `<div class="window-row" role="group" aria-label="${title} (${id})">
+    const status = minimized ? text('最小化中', 'Minimized') : shell.zoomed === w.id ? text('最大化中', 'Maximized') : !activeTabs.has(w.id) ? text('非表示のタブ', 'Inactive tab') : '';
+    return `<div class="window-row" role="group" aria-label="${title} (${id})" data-window-search="${title} ${id}">
       <button class="window-title" data-show-win="${id}" aria-pressed="${w.id === shell.focusedWindow}">${title}</button>
       ${status ? `<span class="muted">${status}</span>` : ''}
       <div class="row"><button data-zoom-win="${id}">${shell.zoomed === w.id ? text('元の大きさ', 'Restore size') : text('最大化', 'Maximize')}</button>
@@ -758,6 +1030,7 @@ function renderPanel(frame: ReturnType<Shell['frame']>) {
   if ($('openWins').dataset.html !== winsHtml) {
     $('openWins').innerHTML = winsHtml;
     $('openWins').dataset.html = winsHtml;
+    filterWindows();
   }
   const treeSel = $<HTMLSelectElement>('treeApp');
   const opts = wins.map((w) => `<option>${escapeHtml(w.id)}</option>`).join('');
@@ -767,35 +1040,29 @@ function renderPanel(frame: ReturnType<Shell['frame']>) {
     treeSel.dataset.opts = opts;
     treeSel.value = wins.some((w) => w.id === prev) ? prev : wins[0].id;
   }
-  const proposalHistory = shell.proposals.filter(p => ['done', 'failed', 'stale', 'rejected'].includes(p.status));
-  const openProposals = shell.proposals.filter(p => ['pending', 'approved', 'running'].includes(p.status));
-  const proposalHtml =
-    [...proposalHistory.slice(-4), ...openProposals]
-      .sort((a, b) => shell.proposals.indexOf(b) - shell.proposals.indexOf(a))
-      .map(
-        (p) => `<div class="card ${p.sensitive ? 'sensitive' : ''}">
-          <div><b>${p.id}</b> ${escapeHtml(p.intent)} <span class="tag">${text(proposalStatus[p.status], p.status)}</span>${p.sensitive ? ' <span class="tag">sensitive</span>' : ''}</div>
-          <ol>${p.steps
-            .map((s) =>
-              isLayoutStep(s)
-                ? `<li>layout: ${escapeHtml(JSON.stringify(s.op))}</li>`
-                : // app・target はアプリが決めた id (信用しない)。承認の面にアプリの HTML を混ぜない
-                  `<li>${escapeHtml(`${s.app}/${s.target} ${s.action}`)}${s.data !== undefined ? ` "${escapeHtml(s.data)}"` : ''}</li>`,
-            )
-            .join('')}</ol>
-          ${shell.audit.filter(a => a.proposal === p.id && (a.outcome || a.reason)).map(a => {
-            const detail = a.outcome?.message ?? a.reason ?? a.outcome?.path ?? '';
-            return detail ? `<div class="${a.result === 'failed' || a.result === 'denied' ? 'err' : 'muted'}">${escapeHtml(detail)}</div>` : '';
-          }).join('')}
-          ${p.status === 'pending' ? `<div class="row"><button class="primary" data-op="approve" data-id="${p.id}">${text('承認して実行', 'Approve and run')}</button><button data-op="reject" data-id="${p.id}">${text('却下', 'Reject')}</button></div>` : ''}
-        </div>`,
-      )
-      .join('') || `<div class="muted">${text('提案はまだありません', 'No proposals yet')}</div>`;
-
-  if ($('proposals').dataset.html !== proposalHtml) {
-    $('proposals').innerHTML = proposalHtml;
-    $('proposals').dataset.html = proposalHtml;
-  }
+  const proposalHtml = reviewWorkspaces.flatMap((sh, i) => {
+    const proposalHistory = sh.proposals.filter(p => ['done', 'failed', 'stale', 'rejected'].includes(p.status)).slice(-4);
+    const openProposals = sh.proposals.filter(p => ['pending', 'approved', 'running'].includes(p.status)).reverse();
+    const titles = new Map(sh.windows().map(w => [w.id, w.title]));
+    return [...openProposals, ...proposalHistory.reverse()].map(p => {
+      const review = p.steps.map(s => {
+        const id = isLayoutStep(s) ? 'app' in s.op ? s.op.app : null : s.app;
+        const title = id && (titles.get(id) ?? platform.registry.manifest(id)?.title);
+        const target = isLayoutStep(s) ? JSON.stringify(s.op) : `${s.app}/${s.target} ${s.action}`;
+        const data = !isLayoutStep(s) && s.data !== undefined ? ` "${escapeHtml(s.data)}"` : '';
+        return `<li>${title ? `<strong>${escapeHtml(title)}</strong> · ` : ''}${escapeHtml(target)}${data}</li>`;
+      }).join('');
+      const results = sh.audit.filter(a => a.proposal === p.id);
+      return `<div class="card ${p.sensitive ? 'sensitive' : ''}">
+        <div><b>${p.id}</b> ${escapeHtml(p.intent)} <span class="tag">${text(proposalStatus[p.status], p.status)}</span>
+        <span class="muted">${i === 0 ? text('人のワークスペース', 'Personal workspace') : text('Agent のワークスペース', 'Agent workspace')}</span></div>
+        <ol>${review}</ol>
+        ${results.length ? `<ul>${results.map(a => `<li>${activityResult(a)}</li>`).join('')}</ul>` : ''}
+        ${p.status === 'pending' ? `<div class="row"><button class="primary" data-op="approve" data-workspace="${i + 1}" data-id="${p.id}">${text('承認して実行', 'Approve and run')}</button>
+        <button data-op="reject" data-workspace="${i + 1}" data-id="${p.id}">${text('却下', 'Reject')}</button></div>` : ''}</div>`;
+    });
+  }).join('') || `<div class="muted">${text('提案はまだありません', 'No proposals yet')}</div>`;
+  updatePanelHtml('proposals', proposalHtml);
 
   fillSigs();
   $('cache').innerHTML = shell.cache
@@ -817,6 +1084,32 @@ function renderPanel(frame: ReturnType<Shell['frame']>) {
     .join('\n');
 }
 
+let dropFrame: ReturnType<Shell['frame']> | undefined;
+if (fileApps) {
+  const stage = document.getElementById('stage')!;
+  const fileTarget = (event: DragEvent) => {
+    if (workspace !== 1 || !dropFrame) return;
+    const bounds = stage.getBoundingClientRect();
+    const x = event.clientX - bounds.x, y = event.clientY - bounds.y;
+    const contains = (r: { x: number; y: number; w: number; h: number }) =>
+      x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+    if (dropFrame.overlays.some(contains)) return;
+    const target = dropFrame.windows.findLast(window => contains(window.tile));
+    if (target && platform.registry.appOf(target.app) === 'files') return target.app;
+  };
+  stage.addEventListener('dragover', event => {
+    if (!event.dataTransfer?.types.includes('Files')) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = fileTarget(event) ? 'copy' : 'none';
+  });
+  stage.addEventListener('drop', event => {
+    if (!event.dataTransfer?.types.includes('Files')) return;
+    event.preventDefault();
+    const target = fileTarget(event);
+    if (target) fileApps.importFiles(target, Array.from(event.dataTransfer.files));
+  });
+}
+
 function render() {
   dirty = false;
   const { w, h } = backend.size();
@@ -829,6 +1122,8 @@ function render() {
   const t2 = performance.now();
   Object.assign(window, { lastFrame: { windows: frame.windows, animating: frame.animating, cursor: frame.cursor, shellMs: t1 - t0, drawMs: t2 - t1, ops: frame.ops.length } });
   linux?.draw(frame, shell);
+  dropFrame = frame;
+  wayland?.draw(frame, shell);
   editors.draw(frame, shell);
   backend.ime(frame.ime);
   backend.setCursor(frame.cursor);

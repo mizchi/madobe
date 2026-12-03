@@ -1,3 +1,4 @@
+import { text } from '../locale.ts';
 // web-canvas backend の a11y: 意味ツリーを ARIA 付きの見えない DOM (ミラー) に写す。
 // <canvas> はスクリーンリーダーから見えないので、意味ツリー (正) からこの DOM を作る。
 // 各要素は Canvas 上の widget の位置に重ねる (VoiceOver のカーソルの枠が合うように)。
@@ -107,7 +108,7 @@ export function createAriaMirror(container: HTMLElement, activate: (app: AppId, 
           })
           .join('') +
         (model.minimized.length
-          ? `<nav aria-label="ドック">${model.minimized.map((m) => `<div role="button" tabindex="-1" data-app="${esc(m.app)}" data-restore="1"${pos(m.rect)}>${esc(m.title)} を元に戻す</div>`).join('')}</nav>`
+          ? `<nav aria-label="${text('ドック', 'Dock')}">${model.minimized.map((m) => `<div role="button" tabindex="-1" data-app="${esc(m.app)}" data-restore="1"${pos(m.rect)}>${esc(text(`${m.title} を元に戻す`, `Restore ${m.title}`))}</div>`).join('')}</nav>`
           : '');
       // 変わったときだけ差し替える (読み上げ位置を不用意に失わないため)
       if (html !== last) {

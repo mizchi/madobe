@@ -33,6 +33,7 @@ const guestSettings = `
       </fieldset>
       <label class="check"><input type="checkbox" name="files"><span data-text="sharedFiles"></span></label>
       <label class="check"><input type="checkbox" name="audio"><span data-text="audio"></span></label>
+      <label><span data-text="keymap"></span><select name="keymap"><option value="browser" data-text="browserKeymap"></option><option value="us">US</option><option value="dvorak">Dvorak</option></select></label>
       <button class="primary" data-text="saveStartup"></button><output role="status"></output>
     </form>
   </details>
@@ -44,14 +45,44 @@ export function controlCenter(hasLinux: boolean, tiled: boolean): string {
 
     <details id="center-apps" class="center-section" open>
       <summary data-text="apps"></summary>
-      <div class="section-body"><div id="installed" class="app-grid"></div></div>
+      <div class="section-body"><div id="installed" class="app-grid"></div>
+        ${hasLinux ? `<section id="wayland-controls" aria-labelledby="wayland-heading">
+          <h2 id="wayland-heading" data-text="linuxSession"></h2>
+          <output id="wayland-state" role="status"></output>
+          <div id="wayland-checkpoint" class="muted"></div>
+          <div class="row">
+            <button type="button" id="save-wayland" data-text="saveWayland" hidden></button>
+            <button type="button" id="resume-wayland" data-text="retryWayland" hidden></button>
+            <button type="button" id="fresh-wayland" data-text="freshWayland" hidden></button>
+            <button type="button" id="stop-wayland" data-text="stopWayland" hidden></button>
+          </div>
+          <div id="wayland-clipboard" class="row" hidden>
+            <button type="button" id="copy-wayland" data-text="copyWayland"></button>
+            <button type="button" id="paste-wayland" data-text="pasteWayland"></button>
+          </div>
+          <output id="wayland-notice" role="status"></output>
+          <output id="wayland-result" role="status"></output>
+          <details id="process-monitor" class="guest-settings">
+            <summary data-text="processMonitor"></summary>
+            <div class="row"><select data-label="linuxSession"></select><button type="button" data-refresh-processes data-text="refreshProcesses"></button></div>
+            <output role="status"></output>
+            <div class="process-list"><table>
+              <thead><tr><th scope="col">PID</th><th scope="col" data-text="processName"></th><th scope="col">CPU</th><th scope="col" data-text="memory"></th><th scope="col" data-text="processAction"></th></tr></thead>
+              <tbody></tbody>
+            </table></div>
+          </details>
+        </section>` : ''}
+      </div>
     </details>
 
     <details id="center-windows" class="center-section" open>
       <summary data-text="windows"></summary>
       <div class="section-body">
+        <input type="search" id="window-search" data-label="searchWindows" data-placeholder="searchWindows" aria-controls="openWins">
         <div id="openWins"></div>
+        <output id="window-search-empty" class="muted" role="status" data-text="noMatchingWindows" hidden></output>
         <div class="row"><button id="arrange-windows" data-arrange="1" data-text="arrange" aria-keyshortcuts="Alt+E"></button>
+        <button id="undo-arrange" data-undo-arrange="1" data-text="undoArrange" disabled></button>
         ${tiled ? '<label class="check"><input type="checkbox" id="live"><span data-text="live"></span></label>' : ''}</div>
       </div>
     </details>
@@ -61,6 +92,7 @@ export function controlCenter(hasLinux: boolean, tiled: boolean): string {
       <div class="section-body">
         <div id="merge-result" role="status"></div><div id="merges"></div><div id="intents"></div><div id="prompts"></div><div id="notices"></div>
         <h2 data-text="proposals"></h2><div id="proposals"></div>
+        <h2 data-text="agentWork"></h2><div id="agent-windows" class="row"></div><div id="agent-work"></div>
       </div>
     </details>
 
@@ -72,7 +104,8 @@ export function controlCenter(hasLinux: boolean, tiled: boolean): string {
         <label><span data-text="accent"></span><select id="accent"><option value="blue" data-text="blue"></option><option value="plum" data-text="plum"></option><option value="teal" data-text="teal"></option></select></label>
         <label><span data-text="language"></span><select id="locale"><option value="ja">日本語</option><option value="en">English</option></select></label>
         <button id="fullscreen" hidden></button>
-        ${hasLinux ? guestSettings : ''}
+        ${hasLinux ? '<label><span data-text="waylandScale"></span><select id="wayland-scale"><option value="auto" data-text="browserScale"></option><option value="1">100%</option><option value="1.25">125%</option><option value="1.5">150%</option><option value="2">200%</option></select></label>' : ''}
+        ${hasLinux ? '<label class="check"><input type="checkbox" id="guest-ui-access"><span data-text="guestUiAccess"></span></label>' + guestSettings : ''}
       </div>
     </details>
 

@@ -64,9 +64,7 @@ export class ServiceHost {
   readonly intents: IntentRequest[] = [];
   private intentDone = new Map<string, (r: ServiceResult<unknown>) => void>();
   /** agent のワークスペースの書き込み (kv のキー → 値)。人が持ち込むまで本物には書かない */
-  private overlay = new Map<string, string>();
-  /** 重ねた層のキーを最初に書いた時点の本物の値 (stale の判定の基準。agent はこの値を元に作業した) */
-  private overlayBase = new Map<string, string | undefined>();
+  private overlay = new Map<string, Pick<StorageChange, 'before' | 'after' | 'window'>>();
   /** agent のワークスペースの窓の storage.onChange (重ねた層を捨てたときに読み直させる) */
   private agentStorageListeners = new Map<string, ((key: string) => void)[]>();
   private storageListeners = new Map<string, ((key: string) => void)[]>();
@@ -291,13 +289,14 @@ export class ServiceHost {
         get: (key) => {
           const r = this.check(app, window, 'storage', `get ${key} (agent のワークスペース)`);
           if (!r.ok) return r as ServiceResult<string | undefined>;
-          return { ok: true, value: this.overlay.has(k(key)) ? this.overlay.get(k(key)) : this.kv.get(k(key)) };
+          return { ok: true, value: this.overlay.get(k(key))?.after ?? this.kv.get(k(key)) };
         },
         set: (key, value) => {
           const r = this.check(app, window, 'storage', `set ${key} (agent のワークスペース)`);
           if (!r.ok) return r as ServiceResult<void>;
-          if (!this.overlay.has(k(key))) this.overlayBase.set(k(key), this.kv.get(k(key)));
-          this.overlay.set(k(key), value);
+          const entry = this.overlay.get(k(key));
+          const before = entry ? entry.before : this.kv.get(k(key));
+          this.overlay.set(k(key), { before, after: value, window });
           this.onOverlayChange();
           this.onChange();
           return { ok: true, value: undefined };
@@ -307,7 +306,7 @@ export class ServiceHost {
           if (!r.ok) return r as ServiceResult<[string, string][]>;
           const m = new Map(this.storageEntries(app));
           const prefix = `app.${app}.`;
-          for (const [key, v] of this.overlay) if (key.startsWith(prefix)) m.set(key.slice(prefix.length), v);
+          for (const [key, v] of this.overlay) if (key.startsWith(prefix)) m.set(key.slice(prefix.length), v.after);
           return { ok: true, value: [...m] };
         },
         // 重ねた層を捨てたときだけ知らせる (持ち込みでは、agent の窓の中身と本物が同じになるので知らせない)
@@ -322,13 +321,11 @@ export class ServiceHost {
   /** agent のワークスペースで溜まった変更 (本物と違うものだけ) */
   pendingChanges(): StorageChange[] {
     const out: StorageChange[] = [];
-    for (const [key, after] of this.overlay) {
+    for (const [key, entry] of this.overlay) {
       const m = key.match(/^app\.([^.]+)\.(.+)$/);
-      if (!m) continue;
-      const now = this.kv.get(key);
-      if (now === after) continue;
-      // before は agent が書き始めた時点の本物の値。そのあとに人が変えていれば、持ち込みの承認で stale になる
-      out.push({ app: m[1], key: m[2], before: this.overlayBase.has(key) ? this.overlayBase.get(key) : now, after });
+      if (!m || this.kv.get(key) === entry.after) continue;
+      // Compare against the original value at the first write, even if the personal workspace changed later.
+      out.push({ app: m[1], key: m[2], ...entry });
     }
     return out;
   }
@@ -365,10 +362,9 @@ export class ServiceHost {
       const key = `app.${c.app}.${c.key}`;
       this.kv.set(key, c.after);
       // 提案のあとに agent がさらに書いていれば、その分は残す (次の持ち込みで出す)。基準は今書いた値になる
-      if (this.overlay.get(key) === c.after) {
-        this.overlay.delete(key);
-        this.overlayBase.delete(key);
-      } else this.overlayBase.set(key, c.after);
+      const entry = this.overlay.get(key);
+      if (entry?.after === c.after) this.overlay.delete(key);
+      else if (entry) entry.before = c.after;
       this.audit.push({ at: Date.now(), app: c.app, window: '(持ち込み)', capability: 'storage', op: `merge ${c.key} (${m.id})`, result: 'ok' });
     }
     this.finishMerge(m, 'applied');
@@ -390,7 +386,6 @@ export class ServiceHost {
     // 待っている持ち込みは、捨てた層から作ったもの。承認で捨てた値を書かないように却下にする
     for (const m of this.merges) if (m.status === 'pending') this.finishMerge(m, 'rejected');
     this.overlay.clear();
-    this.overlayBase.clear();
     // agent の窓は、捨てた変更を手元に持ったまま。読み直させないと、次の保存で層に戻ってしまう
     for (const key of dropped) {
       const m = key.match(/^app\.([^.]+)\.(.+)$/);

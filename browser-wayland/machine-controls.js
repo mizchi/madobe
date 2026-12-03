@@ -1,5 +1,6 @@
+import { setText, text as tr } from "./guest-locale.js";
 // Bind the controls to the current Worker. A resume or handoff replaces it.
-export function machineControls({ signal, status, stopPage, restart }) {
+export function machineControls({ signal, status, stopPage, restart, beforeStop }) {
   const menu = document.querySelector("#machine");
   const diagnostics = menu.querySelector("output");
   const suspend = document.querySelector("#suspend");
@@ -39,9 +40,14 @@ export function machineControls({ signal, status, stopPage, restart }) {
     try {
       const result = await pending;
       if (result.exitCode !== 0) throw new Error(result.stderr);
-      if (vm === source) diagnostics.textContent = [status.dataset.runtime + " / " + status.dataset.cpu, result.stdout].join("\n");
+      if (vm === source) {
+        const heading = status.dataset.runtime + " / " + status.dataset.cpu;
+        const english = result.stdout.replace(/^稼働時間 (.*) 秒$/m, "Uptime $1 s").replace(/^メモリ /m, "Memory ")
+          .replace(/^プロセス$/m, "Processes").replace(/^ファイルシステム$/m, "Filesystems").replace(/^ネットワーク$/m, "Network");
+        setText(diagnostics, heading + "\n" + result.stdout, heading + "\n" + english);
+      }
     } catch (error) {
-      if (vm === source) diagnostics.textContent = "取得できませんでした　" + error.message;
+      if (vm === source) setText(diagnostics, "取得できませんでした　" + error.message, "Could not read system status. " + error.message);
     } finally {
       if (read === pending) read = undefined;
       if (vm === source && status.dataset.phase === "running") refresh.disabled = false;
@@ -58,9 +64,10 @@ export function machineControls({ signal, status, stopPage, restart }) {
     handoff.disabled = true;
     let timer, exit;
     try {
+      await beforeStop?.();
       // The PTY may disappear before poweroff can return its exit status.
       const failure = new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error("Linux の停止がタイムアウトしました")), 15000);
+        timer = setTimeout(() => reject(new Error(tr("Linux の停止がタイムアウトしました", "Linux shutdown timed out"))), 15000);
         source.exec("sh", ["-ec", "sync; exec poweroff -f"]).then(result => {
           if (result.exitCode) reject(new Error(result.stderr));
         }, () => {});
@@ -69,7 +76,7 @@ export function machineControls({ signal, status, stopPage, restart }) {
       if (exit.kind !== "halt" || exit.code !== 0) throw new Error(exit.reason);
       stopPage();
       state("off");
-      status.textContent = "Linux をシャットダウンしました。";
+      setText(status, "Linux をシャットダウンしました。", "Linux shut down.");
       document.querySelector("#restart").hidden = false;
       if (rebootAfter) restart();
     } catch (error) {
@@ -77,7 +84,7 @@ export function machineControls({ signal, status, stopPage, restart }) {
         diagnostics.textContent = error.message;
         if (exit) {
           stopPage();
-          status.textContent = "Linux が停止しました　" + error.message;
+          setText(status, "Linux が停止しました　" + error.message, "Linux stopped. " + error.message);
           status.dataset.error = "true";
           document.querySelector("#restart").hidden = false;
         } else {
@@ -108,18 +115,19 @@ export function machineControls({ signal, status, stopPage, restart }) {
   }
   return {
     attach, state,
+    shutdown: () => power(false),
     waitForInspection: () => read?.catch(() => {}),
     get powering() { return powering; },
     waitForResume() {
       vm = onSuspend = undefined;
       state("suspended");
-      status.textContent = "Linux を一時停止しました。このタブで再開できます。";
+      setText(status, "Linux を一時停止しました。このタブで再開できます。", "Linux suspended. Resume it in this tab.");
       menu.open = true;
       return new Promise(resolve => {
         resume.onclick = () => {
           resume.onclick = null;
           state("resuming");
-          status.textContent = "Linux を復元しています…";
+          setText(status, "Linux を復元しています…", "Restoring Linux…");
           resolve();
         };
       });
