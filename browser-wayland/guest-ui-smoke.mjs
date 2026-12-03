@@ -31,6 +31,14 @@ try {
   await access.check();
   await run("madobe-ui windows | grep -q todo");
   await run("madobe-ui tree todo | grep -q i1");
+  await run("madobe-ui --help | grep -q notifications");
+  await page.evaluate(() => {
+    window.platform.services.setGrant("todo", "notifications", "granted");
+    const svc = window.platform.services.servicesFor("todo", "todo");
+    svc.notify("guest-note-first", "guest-body-first");
+    svc.notify("guest-note-latest", "guest-body-latest");
+  });
+  await run("madobe-ui notifications > /tmp/madobe-notices.json && grep -q guest-body-first /tmp/madobe-notices.json && grep -q guest-body-latest /tmp/madobe-notices.json");
   const initial = await page.evaluate(() => window.agent.getTree("todo")[0].nodes.find(n => n.id === "i1").checked);
   await run("madobe-ui click todo i1 | grep -q pending");
   assert.equal(await page.evaluate(() => window.agent.getTree("todo")[0].nodes.find(n => n.id === "i1").checked), initial);
@@ -54,7 +62,8 @@ try {
   await page.locator('[data-center="activity"]').click();
   assert.equal(await page.locator("#proposals .card").filter({ hasText: "Linux · click settings/telemetry" }).locator('[data-op="approve"]').count(), 0);
   await run("madobe-ui windows | grep -q Control");
-  console.log("ok   guest semantic inspection, gated personal actions, agent workspace action, and access revocation");
+  await run("madobe-ui notifications | grep -q Control");
+  console.log("ok   guest semantic inspection, grouped notifications, gated personal actions, agent workspace action, and access revocation");
 } finally {
   await browser.close();
 }

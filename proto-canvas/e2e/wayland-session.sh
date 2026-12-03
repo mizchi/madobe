@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 # Start a private display with a software output, without connecting to the user's desktop.
 set -euo pipefail
+if [[ ${1:-} == --xwayland ]]; then
+  xwayland=1
+  shift
+else
+  xwayland=0
+fi
 runtime=$(mktemp -d)
 export XDG_RUNTIME_DIR="$runtime" XDG_SESSION_TYPE=wayland SDL_VIDEO_DRIVER=wayland
 export XDG_CONFIG_HOME="$runtime/config" XDG_CACHE_HOME="$runtime/cache" XDG_DATA_HOME="$runtime/data"
@@ -24,10 +30,17 @@ Name=mozc
 0=Test
 PROFILE
 cat > "$runtime/sway.conf" <<'CONF'
-xwayland disable
 output * mode 1440x900
 default_border none
 CONF
+if ((xwayland)); then
+  cat >> "$runtime/sway.conf" <<'CONF'
+xwayland force
+exec /bin/sh -c 'printenv DISPLAY > "$XDG_RUNTIME_DIR/xwayland-display"'
+CONF
+else
+  echo 'xwayland disable' >> "$runtime/sway.conf"
+fi
 sway -c "$runtime/sway.conf" >"$runtime/sway.log" 2>&1 &
 compositor=$!
 ime=
@@ -46,11 +59,18 @@ for ((i = 0; i < 120; i++)); do
   for socket in "$runtime"/wayland-*; do
     if [[ -S "$socket" ]]; then
       export WAYLAND_DISPLAY="${socket##*/}"
-      fcitx5 -D --disable all --enable wayland,waylandim,dbus,keyboard,mozc >"$runtime/fcitx.log" 2>&1 &
-      ime=$!
-      if ! gdbus wait --session --timeout 10 org.fcitx.Fcitx5; then
-        cat "$runtime/fcitx.log" >&2
-        exit 1
+      if ((xwayland)); then
+        [[ -s "$runtime/xwayland-display" ]] || break
+        DISPLAY="$(<"$runtime/xwayland-display")"
+        export DISPLAY SDL_VIDEO_DRIVER=x11
+        xdpyinfo >/dev/null 2>&1 || break
+      else
+        fcitx5 -D --disable all --enable wayland,waylandim,dbus,keyboard,mozc >"$runtime/fcitx.log" 2>&1 &
+        ime=$!
+        if ! gdbus wait --session --timeout 10 org.fcitx.Fcitx5; then
+          cat "$runtime/fcitx.log" >&2
+          exit 1
+        fi
       fi
       "$@"
       exit

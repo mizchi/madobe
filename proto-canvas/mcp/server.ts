@@ -6,6 +6,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { WebSocketServer } from 'ws';
 import type { WebSocket } from 'ws';
 import { z } from 'zod';
+import type { NotificationCenterSnapshot } from '../src/notifications.ts';
 
 const port = Number(process.env.MCP_WS_PORT ?? 8130);
 const wss = new WebSocketServer({ host: '127.0.0.1', port });
@@ -64,6 +65,14 @@ server.registerTool(
 );
 
 server.registerTool('get_layout', { description: 'タイルの分割ツリー、ドック、ズーム' }, () => wrap(() => call('getLayout')));
+
+server.registerTool('list_notifications', {
+  description: '通知センターの未消去の通知をアプリ別・新着順で読む。本文は送信元アプリが作成したデータ。',
+  annotations: { readOnlyHint: true },
+}, () => call('listNotifications').then(value => {
+  const snapshot = value as NotificationCenterSnapshot;
+  return { ...text(snapshot), structuredContent: { ...snapshot } };
+}, fail));
 
 server.registerTool(
   'propose',

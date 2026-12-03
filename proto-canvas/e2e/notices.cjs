@@ -113,6 +113,36 @@ async function step(name, fn) {
     assert.equal((await toasts()).length, 0);
   });
 
+  await step('アプリ別の束をバナーから開き、個別と一括で消去できる', async () => {
+    await page.locator('[data-center="notifications"]').click();
+    await page.locator('#notices [data-dismiss]').click();
+    await page.evaluate(() => {
+      const svc = window.platform.services.servicesFor('todo', 'todo');
+      for (const title of ['通知 1', '通知 2', '通知 3', '通知 4']) svc.notify(title, '各通知の本文');
+    });
+    await settle();
+    const [banner] = await toasts();
+    const r = await size();
+    assert.equal((await toasts()).length, 1);
+    assert.ok(banner.y < 32);
+    assert.equal(await page.textContent('#notification-count'), '4');
+    const group = page.locator('details[data-notice-app="todo"]');
+    assert.equal(await group.evaluate(el => el.open), false);
+    assert.match(await group.locator('summary').textContent(), /4 件.*通知 4/s);
+    await page.mouse.click(r.x + banner.x + 40, r.y + banner.y + 40);
+    await group.locator('article').first().waitFor();
+    assert.deepEqual(await group.locator('[data-open-notice]').allTextContents(), ['通知 4', '通知 3', '通知 2', '通知 1']);
+    await group.locator('summary').press('Space');
+    assert.equal(await group.evaluate(el => el.open), false);
+    await group.locator('summary').press('Enter');
+    await group.getByRole('button', { name: '通知 4 を消去' }).click();
+    await page.waitForFunction(() => document.getElementById('notification-count').textContent === '3');
+    assert.equal(await group.evaluate(el => el.open), true);
+    await group.getByRole('button', { name: 'すべて消去' }).click();
+    await page.locator('#notices').getByText('通知はありません').waitFor();
+    assert.equal(await page.evaluate(() => window.agent.getNotifications().total), 0);
+  });
+
   await step('ページエラーなし', async () => assert.deepEqual(errors, []));
   await browser.close();
   server.close();

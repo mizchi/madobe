@@ -3,12 +3,18 @@ export { text } from '../locale.ts';
 
 const labels = {
   navigation: ['デスクトップの操作', 'Desktop navigation'],
+  navigationPosition: ['ナビの位置', 'Navigation position'],
+  navigationTop: ['上部', 'Top'],
+  navigationLeft: ['左', 'Left'],
+  navigationRight: ['右', 'Right'],
+  navigationBottom: ['下部', 'Bottom'],
   workspace: ['ワークスペース', 'Workspace'],
   personal: ['個人', 'Personal'],
   agent: ['Agent', 'Agent'],
   apps: ['アプリ', 'Apps'],
   windows: ['ウィンドウ', 'Windows'],
   activity: ['アクティビティ', 'Activity'],
+  notifications: ['通知', 'Notifications'],
   settings: ['設定', 'Settings'],
   center: ['コントロールセンター', 'Control center'],
   closeCenter: ['コントロールセンターを閉じる', 'Close control center'],
@@ -97,7 +103,7 @@ export function setDesktopLocale(next: string) {
   document.documentElement.lang = desktopLocale();
   document.title = text('Madobe（窓辺）', 'Madobe');
   for (const [selector, attribute] of [
-    ['data-text', null], ['data-label', 'aria-label'], ['data-placeholder', 'placeholder'],
+    ['data-text', null], ['data-label', 'aria-label'], ['data-placeholder', 'placeholder'], ['data-title', 'title'],
   ] as const) {
     for (const element of document.querySelectorAll<HTMLElement>(`[${selector}]`)) {
       const label = labels[element.getAttribute(selector) as keyof typeof labels];

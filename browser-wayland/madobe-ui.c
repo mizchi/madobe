@@ -36,7 +36,7 @@ static int receive_all(int fd, void *data, size_t count) {
 int main(int argc, char **argv) {
   if (argc < 2 || (argc == 2 && (strcmp(argv[1], "--help") == 0 || strcmp(argv[1], "-h") == 0))) {
     puts("madobe-ui [--personal|--agent] COMMAND\n"
-         "  windows | apps | layout | tree WINDOW\n"
+         "  windows | apps | layout | notifications | tree WINDOW\n"
          "  click WINDOW NODE | set WINDOW NODE TEXT\n"
          "  launch APP | minimize WINDOW | restore WINDOW | maximize WINDOW\n"
          "  unmaximize | arrange | close WINDOW | status ID\n"

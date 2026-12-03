@@ -150,6 +150,32 @@ async function fieldValue(win: Awaited<ReturnType<typeof startHost>>, app: strin
   return tree[0].nodes.find(n => n.id === 'input')?.value;
 }
 
+if (process.argv.includes('--xwayland-window')) {
+  const exec = promisify(execFile);
+  await step('Sway の XWayland で配布版の窓を描画し、キーボード入力を受け取る', async () => {
+    const win = await startHost(['--fresh'], path.join(tmp, 'xwayland.json'), true);
+    try {
+      assert.equal(win.ready.driver, 'x11');
+      assert.match(String(win.ready.adapter), /Vulkan/);
+      const { stdout: windowId } = await exec('xdotool', ['search', '--sync', '--onlyvisible', '--name', '^AI-native desktop$'], { timeout: 5000 });
+      const { stdout: properties } = await exec('xprop', ['-id', windowId.trim(), 'WM_CLASS']);
+      assert.match(properties, /WM_CLASS.*"renderer"/);
+
+      await win.clickRect((await win.rects())['notes/input']);
+      await waitForState(win, state => state.ime === 'ime-enable', 'Notes にフォーカス');
+      await exec('wtype', ['-s', '450', '-d', '40', 'madobe-xwayland'], { timeout: 5000 });
+      await waitForState(win, state => state.texts.includes('madobe-xwayland'), 'XWayland のキー入力が描画される');
+      assert.equal(await fieldValue(win, 'notes'), 'madobe-xwayland');
+      const file = path.join(tmp, 'xwayland.png');
+      await win.capture(file);
+      assert.ok(statSync(file).size > 20000);
+    } finally {
+      await win.stop();
+    }
+  });
+  process.exit(failures ? 1 : 0);
+}
+
 if (process.argv.includes('--wayland-window')) {
   const exec = promisify(execFile);
   for (const backend of ['azookey', 'system']) await step(`Wayland のキー入力から ${backend} で「日本語」を確定する`, async () => {

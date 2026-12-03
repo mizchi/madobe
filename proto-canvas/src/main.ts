@@ -17,6 +17,7 @@ import { setDesktopLocale, text } from './backend/desktop-locale.ts';
 import type { CacheEntry, Storage } from './cache.ts';
 import type { ViewTemplate } from './catalog.ts';
 import type { ActionName, Measure } from './protocol.ts';
+import type { DesktopNotification, NotificationCenterSnapshot } from './notifications.ts';
 import { layout } from './layout.ts';
 import { LOWER_FONT, lower } from './lower.ts';
 import { connectMcp } from './mcp-link.ts';
@@ -412,7 +413,9 @@ function announce() {
   seenPrompts = sv.prompts.length;
   const last = sv.notifications.at(-1);
   if (last && last.id > seenNotes) {
-    aria.announce(`${text('通知', 'Notification')} ${last.title}: ${last.body ?? ''}`);
+    const count = sv.notifications.filter(n => n.id > seenNotes).length;
+    const label = count > 1 ? text(`新着通知 ${count} 件`, `${count} new notifications`) : text('通知', 'Notification');
+    aria.announce(`${label} ${last.title}: ${last.body ?? ''}`);
     seenNotes = last.id;
   }
 }
@@ -439,6 +442,7 @@ function capLabel(cap: string): string {
 const agent = {
   getTree: (app?: string) => platform.shell.getTree(app),
   getLayout: () => platform.shell.getLayout(),
+  getNotifications: () => platform.shell.getNotifications(),
   propose: (intent: string, steps: Step[]) => platform.shell.propose(intent, steps),
   proposals: () => platform.shell.proposals,
   workspace: {
@@ -647,6 +651,24 @@ function showCenter(show: boolean) {
   document.body.classList.toggle('center-hidden', !show);
   centerToggle.setAttribute('aria-expanded', String(show));
 }
+function openCenterSection(name: string) {
+  showCenter(true);
+  const section = $<HTMLDetailsElement>('center-' + name);
+  for (const entry of panel.querySelectorAll<HTMLDetailsElement>('.center-section')) entry.open = entry === section;
+  section.querySelector('summary')?.focus({ preventScroll: true });
+  section.scrollIntoView({ block: 'start' });
+}
+for (const sh of [platform.shell, platform.agentShell]) {
+  sh.onOpenNoticeGroup = app => requestAnimationFrame(() => {
+    renderNotifications(platform.shell.getNotifications());
+    openCenterSection('notifications');
+    const group = panel.querySelector<HTMLDetailsElement>(`details[data-notice-app="${CSS.escape(app)}"]`);
+    if (group) {
+      group.open = true;
+      group.querySelector('summary')?.focus();
+    }
+  });
+}
 header.addEventListener('click', (event) => {
   const button = (event.target as Element).closest('button');
   if (!button) return;
@@ -654,11 +676,7 @@ header.addEventListener('click', (event) => {
     switchWorkspace(Number(button.dataset.ws));
     backend.focusInput();
   } else if (button.dataset.center) {
-    showCenter(true);
-    const section = $<HTMLDetailsElement>('center-' + button.dataset.center);
-    for (const entry of panel.querySelectorAll<HTMLDetailsElement>('.center-section')) entry.open = entry === section;
-    section.querySelector('summary')?.focus({ preventScroll: true });
-    section.scrollIntoView({ block: 'start' });
+    openCenterSection(button.dataset.center);
   } else if (button === centerToggle) showCenter(panel.hidden);
 });
 $('close-center').onclick = () => {
@@ -762,6 +780,15 @@ panel.addEventListener('click', (e) => {
   const d = b.dataset;
   if (d.grant) platform.services.answer(d.grant, d.allow === '1', 'human');
   else if (d.dismiss) platform.services.dismiss(Number(d.dismiss));
+  else if (d.dismissNoticeGroup) platform.services.dismissNotificationGroup(d.dismissNoticeGroup);
+  else if (d.openNotice) {
+    const notice = platform.services.notifications.find(n => n.id === Number(d.openNotice));
+    if (notice && platform.shell.windows().some(w => w.id === notice.window)) {
+      if (workspace !== 1) switchWorkspace(1);
+      platform.shell.showWindow(notice.window);
+      platform.services.dismiss(notice.id);
+    }
+  }
   // 開く・閉じるは、今見ているワークスペースで
   else if (d.launch) shell.applyLayout({ type: 'launch', app: d.launch }, 'human');
   else if (d.showWin) shell.showWindow(d.showWin);
@@ -841,8 +868,67 @@ accent.addEventListener('change', () => {
   schedule();
 });
 
+const NAVIGATION_POSITION_KEY = 'platform.navigation.position';
+const navigationPosition = $<HTMLSelectElement>('navigation-position');
+navigationPosition.value = (perf ? null : localKeyValue.get(NAVIGATION_POSITION_KEY)) ?? 'top';
+navigationPosition.value ||= 'top';
+function applyNavigationPosition() {
+  document.body.dataset.navigationPosition = navigationPosition.value;
+}
+applyNavigationPosition();
+navigationPosition.addEventListener('change', () => {
+  applyNavigationPosition();
+  if (!perf) localKeyValue.set(NAVIGATION_POSITION_KEY, navigationPosition.value);
+});
+
 function escapeHtml(s: string) {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+}
+
+let renderedNotices = '';
+function renderNotifications(snapshot: NotificationCenterSnapshot) {
+  const { groups, total } = snapshot;
+  const openWindows = new Set(platform.shell.windows().map(w => w.id));
+  const signature = JSON.stringify([desktopLocale(), snapshot, [...openWindows]]);
+  if (signature === renderedNotices) return;
+  renderedNotices = signature;
+  const root = $('notices');
+  const badge = $('notification-count');
+  badge.hidden = total === 0;
+  badge.textContent = total ? (total > 99 ? '99+' : String(total)) : '';
+  const expanded = new Set([...root.querySelectorAll<HTMLDetailsElement>('details[open]')].map(group => group.dataset.noticeApp));
+  const focused = root.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
+  const focusedGroup = focused?.closest<HTMLElement>('[data-notice-app]')?.dataset.noticeApp;
+  const clock = new Intl.DateTimeFormat(desktopLocale(), { hour: 'numeric', minute: '2-digit' });
+  const time = (at: number) => `<time datetime="${new Date(at).toISOString()}" class="muted">${clock.format(at)}</time>`;
+  const item = (n: DesktopNotification) => {
+    const title = escapeHtml(n.title);
+    return `<article class="notification-entry">
+      ${openWindows.has(n.window) ? `<button id="notice-open-${n.id}" class="notification-open" data-open-notice="${n.id}">${title}</button>` : `<strong>${title}</strong>`}
+      ${n.body ? `<p>${escapeHtml(n.body)}</p>` : ''}
+      ${time(n.at)} <button id="notice-dismiss-${n.id}" data-dismiss="${n.id}" aria-label="${escapeHtml(text(`${n.title} を消去`, `Clear ${n.title}`))}">${text('消去', 'Clear')}</button>
+    </article>`;
+  };
+  root.innerHTML = groups.map(({ app, source, count, notifications }) => {
+    const id = escapeHtml(app);
+    const name = escapeHtml(appTitle(app, source));
+    const latest = notifications[0];
+    if (count === 1) return `<section class="notification-card" data-notice-app="${id}"><strong>${name}</strong>${item(latest)}</section>`;
+    return `<details class="notification-card notification-stack" data-notice-app="${id}"${expanded.has(app) ? ' open' : ''}>
+      <summary>
+        <strong>${name}</strong> <span class="muted">${text(`${count} 件`, `${count} notifications`)}</span>
+        <span class="notification-preview">${escapeHtml(latest.title)}</span>
+      </summary>
+      <div class="notification-stack-items"><button data-dismiss-notice-group="${id}">${text('すべて消去', 'Clear all')}</button>
+        ${notifications.map(item).join('')}
+      </div>
+    </details>`;
+  }).join('') || `<p class="muted">${text('通知はありません', 'No notifications')}</p>`;
+  if (focused) {
+    const group = focusedGroup && root.querySelector(`[data-notice-app="${CSS.escape(focusedGroup)}"]`);
+    (document.getElementById(focused.id) || (group && group.querySelector<HTMLElement>('summary, button')) ||
+      $('center-notifications').querySelector('summary'))?.focus({ preventScroll: true });
+  }
 }
 
 let previousAttention = new Set<string>();
@@ -910,7 +996,6 @@ function renderPanel(frame: ReturnType<Shell['frame']>) {
     ...sv.intents.filter(i => i.status === 'pending').map(i => 'intent:' + i.id),
     ...sv.prompts.filter(p => p.status === 'pending').map(p => 'permission:' + p.id),
     ...reviewWorkspaces.flatMap((sh, i) => sh.proposals.filter(p => p.status === 'pending').map(p => `proposal:${i}:${p.id}`)),
-    ...sv.notifications.slice(-3).map(n => 'notice:' + n.id),
   ];
   const badge = $('attention-count');
   badge.hidden = attention.length === 0;
@@ -971,11 +1056,7 @@ function renderPanel(frame: ReturnType<Shell['frame']>) {
         <div class="row"><button class="primary" data-grant="${p.id}" data-allow="1">${text('許可', 'Allow')}</button><button data-grant="${p.id}" data-allow="0">${text('拒否', 'Deny')}</button></div></div>`,
     )
     .join('');
-  $('notices').innerHTML = sv.notifications
-    .slice(-3)
-    .reverse()
-    .map((n) => `<div class="card"><span class="tag">${text('通知', 'Notification')}</span> <b>${escapeHtml(n.title)}</b> ${escapeHtml(n.body ?? '')} <span class="muted">(${escapeHtml(n.window)})</span> <button data-dismiss="${n.id}">${text('閉じる', 'Close')}</button></div>`)
-    .join('');
+  renderNotifications(platform.shell.getNotifications());
   const installed = platform.registry.list().filter(app => workspace === 1 || !app.humanOnly);
   const html = installed.map(m => {
     const title = appTitle(m.id, m.title);

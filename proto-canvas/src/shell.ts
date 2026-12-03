@@ -10,13 +10,16 @@ import { M, layout } from './layout.ts';
 import type { LaidOut, Overflow } from './layout.ts';
 import type { ActionName, ActionOutcome, ActionRequest, Actor, AppId, DrawOp, ImeFromHost, ImeToHost, Measure, NodeId, Rect, SemanticNode, TreeUpdate } from './protocol.ts';
 import { AnimatedRect, PREVIEW_SPRING, Spring, TILE_SPRING } from './anim.ts';
+import { text } from './locale.ts';
+import { groupNotifications } from './notifications.ts';
+import type { DesktopNotification, NotificationCenterSnapshot } from './notifications.ts';
 import { paint } from './render.ts';
 import type { HitRegion } from './render.ts';
 import { signature } from './signature.ts';
 import { SemanticTree } from './tree.ts';
 import { activateTab, addToLargest, allApps, applyDrop, computeRects, describeDrop, equalize, groupOf, hitDrop, leaf, leaves, neighbor, removeApp, setRatio } from './tiling.ts';
 import type { Divider, Drop, Edge, TileNode } from './tiling.ts';
-import { fitWindow, resizeEdge, resizeWindow, RESIZE_BORDER } from './window-placement.ts';
+import { fitWindow, resizeEdge, resizeWindow, vacantWindowSlot, RESIZE_BORDER } from './window-placement.ts';
 import type { ResizeEdge, WindowPlacement } from './window-placement.ts';
 
 /** アプリへの操作 */
@@ -138,16 +141,6 @@ export interface Frame {
   wakeAt?: number;
 }
 
-/** 画面に出す通知。出どころ (source) はプラットフォームが manifest から付ける (アプリは自分の名前を偽れない) */
-export interface ShellNotice {
-  id: number;
-  source: string;
-  title: string;
-  body?: string;
-  /** 通知を出した窓 (押すとその窓へフォーカスする) */
-  window?: AppId;
-}
-
 /** 通知を画面に出しておく時間 (ms)。過ぎてもパネルの一覧には残る */
 export const NOTICE_MS = 6000;
 const NOTICE_FADE_IN = 150;
@@ -177,7 +170,7 @@ interface PlacementDrag {
   y: number;
   edge?: ResizeEdge;
   fromMaximized: boolean;
-  snapToTop: boolean;
+  snap: { kind: 'maximize' } | { kind: 'space'; rect: Rect } | null;
   active: boolean;
 }
 
@@ -204,9 +197,10 @@ export class Shell {
   /** 画面の右下に出す札 (agent のワークスペースなど) */
   badge: string | null = null;
   /** 通知 (プラットフォームが差し込む)。窓より上の、アプリが描けない層に出す */
-  notices: () => ShellNotice[] = () => [];
+  notices: () => DesktopNotification[] = () => [];
   /** 人が通知を閉じたとき */
   onDismissNotice: (id: number) => void = () => {};
+  onOpenNoticeGroup?: (app: string) => void;
   /** 通知を初めて描いた時刻 (2 つのワークスペースで同じ Map を共有し、切り替えで出し直さない) */
   noticeSeen = new Map<number, number>();
   /** Alt+1 / Alt+2 (ワークスペースの切り替え。プラットフォームが差し込む) */
@@ -236,7 +230,7 @@ export class Shell {
   private wins: Win[] = [];
   private titleButtons: { app: AppId; op: LayoutOp; rect: Rect }[] = [];
   private pressedTitleButton: { app: AppId; op: LayoutOp; rect: Rect } | null = null;
-  private noticeRects: { id: number; rect: Rect; close: Rect; window?: AppId }[] = [];
+  private noticeRects: { id: number; rect: Rect; close: Rect; window: AppId; group?: string }[] = [];
   /** launch の提案のプレビューで使う、まだ無い窓の名前 */
   private pendingTitles = new Map<AppId, string>();
   private focusedWin = 0;
@@ -384,8 +378,12 @@ export class Shell {
     // 通知は窓より上にあるので先に見る。× で閉じる。本文を押すと、出した窓へフォーカスして閉じる
     const note = this.noticeRects.find((n) => inside(n.rect, x, y));
     if (note) {
-      if (!inside(note.close, x, y) && note.window && this.wins.some((w) => w.app.id === note.window)) {
-        this.showWindow(note.window);
+      if (!inside(note.close, x, y)) {
+        if (note.group && this.onOpenNoticeGroup) {
+          this.onOpenNoticeGroup(note.group);
+          return;
+        }
+        if (this.wins.some((w) => w.app.id === note.window)) this.showWindow(note.window);
       }
       this.onDismissNotice(note.id);
       this.onChange();
@@ -471,11 +469,26 @@ export class Shell {
       const dx = x - moving.x, dy = y - moving.y;
       moving.active ||= Math.hypot(dx, dy) > 4;
       if (moving.active) {
-        moving.snapToTop = !moving.edge && y <= MAXIMIZE_EDGE && x >= 0 && x < this.size.w;
         const area = this.areaFor(this.minimized.length);
+        const minimum = { w: Math.max(120, this.minWidths.get(moving.app) ?? 0), h: TITLE_H + MIN_CONTENT_H + RESIZE_BORDER };
+        const neighbors = this.windowStack.filter(w => w.app !== moving.app && w.content).map(w => w.tile);
         moving.rect = moving.edge
-          ? resizeWindow(moving.from, area, moving.edge, dx, dy, Math.max(120, this.minWidths.get(moving.app) ?? 0), TITLE_H + MIN_CONTENT_H + RESIZE_BORDER)
+          ? resizeWindow(moving.from, area, moving.edge, dx, dy, minimum, neighbors, GAP)
           : fitWindow({ ...moving.from, x: moving.from.x + dx, y: moving.from.y + dy }, area);
+        moving.snap = null;
+        if (!moving.edge && y <= MAXIMIZE_EDGE && x >= 0 && x < this.size.w) {
+          moving.snap = { kind: 'maximize' };
+        } else if (!moving.edge && !moving.fromMaximized) {
+          const placed = this.placements.find(p => p.app === moving.app);
+          if (placed) {
+            const occupied = neighbors.map(rect => grow(rect, GAP));
+            const slot = vacantWindowSlot(area, occupied, { x, y }, minimum);
+            const from = fitWindow(placed.rect, area);
+            if (slot && (slot.x !== from.x || slot.y !== from.y || slot.w !== from.w || slot.h !== from.h)) {
+              moving.snap = { kind: 'space', rect: slot };
+            }
+          }
+        }
       }
       this.onChange();
       return;
@@ -525,13 +538,14 @@ export class Shell {
     const moving = this.placementDrag;
     if (moving) {
       this.placementDrag = null;
-      if (moving.snapToTop && this.zoomed !== moving.app) {
-        this.applyLayout({ type: 'zoom', app: moving.app }, 'human');
+      if (moving.snap?.kind === 'maximize') {
+        if (this.zoomed !== moving.app) this.applyLayout({ type: 'zoom', app: moving.app }, 'human');
+        else this.onChange();
         return;
       }
-      if (moving.active && !moving.snapToTop) {
+      if (moving.active) {
         this.placements = this.currentPlacements().filter(p => p.app !== moving.app);
-        this.placements.push({ app: moving.app, rect: moving.rect });
+        this.placements.push({ app: moving.app, rect: moving.snap?.rect ?? moving.rect });
         this.zoomed = null;
         this.logLayout('human', moving.edge ? 'resize window' : 'move window', moving.app, 'ok');
       }
@@ -604,7 +618,7 @@ export class Shell {
       from.y = w.tile.y;
     }
     this.focusApp(w.app);
-    this.placementDrag = { app: w.app, from, rect: from, x, y, edge, fromMaximized, snapToTop: false, active: false };
+    this.placementDrag = { app: w.app, from, rect: from, x, y, edge, fromMaximized, snap: null, active: false };
     this.onChange();
   }
 
@@ -1153,6 +1167,11 @@ export class Shell {
     return structuredClone(this.state());
   }
 
+  getNotifications(): NotificationCenterSnapshot {
+    const notices = this.notices();
+    return { total: notices.length, groups: groupNotifications(notices) };
+  }
+
   propose(intent: string, steps: Step[]): { ok: true; proposal: Proposal } | { ok: false; errors: string[] } {
     const errors: string[] = [];
     let sensitive = false;
@@ -1302,6 +1321,10 @@ export class Shell {
     const shownTree = live ? g!.next! : this.tiles;
     const { tiles: targets, dividers } = computeRects(shownTree, this.area, GAP);
     const placementDrag = this.placementDrag?.active ? this.placementDrag : null;
+    if (resized && placementDrag) {
+      placementDrag.rect = fitWindow(placementDrag.rect, this.area);
+      if (placementDrag.snap?.kind === 'space') placementDrag.snap = null;
+    }
     const zoomed = placementDrag?.fromMaximized ? null : this.zoomed;
     const manual = !live && (this.placements.length > 0 || placementDrag);
     const placements = placementDrag ? this.currentPlacements() : this.placements;
@@ -1616,8 +1639,15 @@ export class Shell {
       ops.push(['text', { x: width - bw, y: height - 22, str: this.badge, size: 12, weight: 600, color: 'accentText' }]);
     }
 
-    if (placementDrag?.snapToTop) {
-      ops.push(['rect', { ...this.area, radius: 10, stroke: 'accent', dash: true, lineWidth: 2 }]);
+    const placementSnap = placementDrag?.snap;
+    if (placementSnap) {
+      const rect = placementSnap.kind === 'maximize' ? this.area : placementSnap.rect;
+      if (placementSnap.kind === 'space') {
+        ops.push(['layer', { alpha: 0.22 }]);
+        ops.push(['rect', { ...rect, radius: 10, fill: 'accent' }]);
+        ops.push(['pop']);
+      }
+      ops.push(['rect', { ...rect, radius: 10, stroke: 'accent', dash: true, lineWidth: 2 }]);
     }
 
     // 通知 (いちばん上の層。アプリの描画は窓の中に切られているので、ここには届かない)
@@ -1635,45 +1665,53 @@ export class Shell {
     return { ops, ime, windows, textAreas, overlays: this.noticeRects.map(n => n.rect), animating, cursor, wakeAt: nt.wakeAt };
   }
 
-  /** 右下 (ドックと札の上) に、新しいものを下にして積む */
+  /** 右上に新着順でアプリごとのバナーを並べる。確認前の通知は一覧に残る。 */
   private drawNotices(ops: DrawOp[], width: number, now: number): { animating: boolean; wakeAt?: number } {
     const all = this.notices();
     this.noticeRects = [];
     const ids = new Set(all.map((n) => n.id));
     for (const id of this.noticeSeen.keys()) if (!ids.has(id)) this.noticeSeen.delete(id);
-    const shown: { n: ShellNotice; age: number }[] = [];
+    const shown: DesktopNotification[] = [];
     for (const n of all) {
       if (!this.noticeSeen.has(n.id)) this.noticeSeen.set(n.id, now);
       const age = now - this.noticeSeen.get(n.id)!;
-      if (age < NOTICE_MS) shown.push({ n, age });
+      if (age < NOTICE_MS) shown.push(n);
     }
     let animating = false;
     let wakeAt: number | undefined;
     const w = Math.min(NOTICE_W, width - 24);
     if (w < 120) return { animating };
     const x = width - w - 12;
-    let bottom = this.area.y + this.area.h - 12 - (this.badge ? 34 : 0);
-    for (const { n, age } of shown.slice(-NOTICE_MAX).reverse()) {
+    let top = this.area.y + 4;
+    for (const { app, count, notifications } of groupNotifications(shown).slice(0, NOTICE_MAX)) {
+      const n = notifications[0];
+      const age = now - this.noticeSeen.get(n.id)!;
       const h = n.body ? 72 : 52;
-      const y = bottom - h;
-      if (y < 4) break;
-      bottom = y - 8;
+      const y = top;
+      if (y + h > this.area.y + this.area.h) break;
+      top = y + h + 8;
       const alpha = Math.min(1, age / NOTICE_FADE_IN, (NOTICE_MS - age) / NOTICE_FADE_OUT);
       if (age < NOTICE_FADE_IN || NOTICE_MS - age < NOTICE_FADE_OUT) animating = true;
       else wakeAt = Math.min(wakeAt ?? Infinity, now + (NOTICE_MS - NOTICE_FADE_OUT - age));
+      if (count > 1) {
+        const oldest = notifications.at(-1)!;
+        wakeAt = Math.min(wakeAt ?? Infinity, this.noticeSeen.get(oldest.id)! + NOTICE_MS);
+      }
       const rect = { x, y, w, h };
       const close = { x: x + w - 28, y: y + 6, w: 22, h: 22 };
       ops.push(['layer', { alpha: Math.max(0, alpha) }]);
       ops.push(['rect', { ...rect, radius: 10, fill: 'surface', stroke: 'accent', lineWidth: 1.5 }]);
       const tw = w - 24 - 26;
-      ops.push(['text', { x: x + 12, y: y + 16, str: this.fitText(`${n.source} からの通知`, tw, 12, 600), size: 12, weight: 600, color: 'muted' }]);
+      const source = text(`${n.source} からの通知`, `Notification from ${n.source}`);
+      const extra = count > 1 ? ` +${count - 1}` : '';
+      ops.push(['text', { x: x + 12, y: y + 16, str: this.fitText(source, tw - this.measure(extra, 12, 600), 12, 600) + extra, size: 12, weight: 600, color: 'muted' }]);
       ops.push(['text', { x: x + 12, y: y + 36, str: this.fitText(n.title, tw, 14, 600), size: 14, weight: 600, color: 'text' }]);
       if (n.body) ops.push(['text', { x: x + 12, y: y + 56, str: this.fitText(n.body, w - 24, 13, 400), size: 13, weight: 400, color: 'text' }]);
       const hot = inside(close, this.hover.x, this.hover.y);
       if (hot) ops.push(['rect', { ...close, radius: 6, fill: 'bg' }]);
       ops.push(['text', { x: close.x + 6, y: close.y + 11, str: '×', size: 15, weight: 600, color: hot ? 'text' : 'muted' }]);
       ops.push(['pop']);
-      this.noticeRects.push({ id: n.id, rect, close, window: n.window });
+      this.noticeRects.push({ id: n.id, rect, close, window: n.window, group: count > 1 ? app : undefined });
     }
     return { animating, wakeAt };
   }

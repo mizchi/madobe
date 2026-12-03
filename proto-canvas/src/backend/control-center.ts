@@ -1,16 +1,22 @@
+import { desktopIcon } from './desktop-icons.ts';
+
+const iconLabel = (name: 'personal' | 'agent' | 'apps' | 'windows' | 'activity' | 'notifications' | 'settings' | 'developer') =>
+  `${desktopIcon(name)}<span data-text="${name}"></span>`;
+
 // Keep the forms mounted while their sections collapse so drafts and settings survive navigation.
 export const navigation = `
-  <div class="brand"><span class="brand-icon" aria-hidden="true"></span>Madobe</div>
+  <div class="brand"><span class="brand-icon">${desktopIcon('brand')}</span><span class="brand-name">Madobe</span></div>
   <div class="workspaces" role="group" data-label="workspace">
-    <button data-ws="1" id="ws1" data-text="personal" aria-keyshortcuts="Alt+1"></button>
-    <button data-ws="2" id="ws2" data-text="agent" aria-keyshortcuts="Alt+2"></button>
+    <button data-ws="1" id="ws1" data-title="personal" aria-keyshortcuts="Alt+1">${iconLabel('personal')}</button>
+    <button data-ws="2" id="ws2" data-title="agent" aria-keyshortcuts="Alt+2">${iconLabel('agent')}</button>
   </div>
   <nav class="global-navigation" data-label="navigation">
-    <button data-center="apps" data-text="apps" aria-controls="center-apps"></button>
-    <button data-center="windows" data-text="windows" aria-controls="center-windows"></button>
-    <button data-center="activity" aria-controls="center-activity"><span data-text="activity"></span><span id="attention-count" hidden></span></button>
-    <button data-center="settings" data-text="settings" aria-controls="center-settings"></button>
-    <button id="center-toggle" aria-controls="panel" aria-expanded="true" data-label="center"><span class="panel-icon" aria-hidden="true"></span></button>
+    <button data-center="apps" data-title="apps" aria-controls="center-apps">${iconLabel('apps')}</button>
+    <button data-center="windows" data-title="windows" aria-controls="center-windows">${iconLabel('windows')}</button>
+    <button data-center="activity" data-title="activity" aria-controls="center-activity">${iconLabel('activity')}<span id="attention-count" hidden></span></button>
+    <button data-center="notifications" data-title="notifications" aria-controls="center-notifications">${iconLabel('notifications')}<span id="notification-count" hidden></span></button>
+    <button data-center="settings" data-title="settings" aria-controls="center-settings">${iconLabel('settings')}</button>
+    <button id="center-toggle" aria-controls="panel" aria-expanded="true" data-label="center" data-title="center">${desktopIcon('panel')}</button>
   </nav>
 `;
 
@@ -41,10 +47,10 @@ const guestSettings = `
 
 export function controlCenter(hasLinux: boolean, tiled: boolean): string {
   return `
-    <div class="center-header"><h1 data-text="center"></h1><button type="button" id="close-center" data-label="closeCenter">×</button></div>
+    <div class="center-header"><h1 data-text="center"></h1><button type="button" id="close-center" data-label="closeCenter">${desktopIcon('close')}</button></div>
 
     <details id="center-apps" class="center-section" open>
-      <summary data-text="apps"></summary>
+      <summary>${iconLabel('apps')}</summary>
       <div class="section-body"><div id="installed" class="app-grid"></div>
         ${hasLinux ? `<section id="wayland-controls" aria-labelledby="wayland-heading">
           <h2 id="wayland-heading" data-text="linuxSession"></h2>
@@ -76,7 +82,7 @@ export function controlCenter(hasLinux: boolean, tiled: boolean): string {
     </details>
 
     <details id="center-windows" class="center-section" open>
-      <summary data-text="windows"></summary>
+      <summary>${iconLabel('windows')}</summary>
       <div class="section-body">
         <input type="search" id="window-search" data-label="searchWindows" data-placeholder="searchWindows" aria-controls="openWins">
         <div id="openWins"></div>
@@ -88,21 +94,32 @@ export function controlCenter(hasLinux: boolean, tiled: boolean): string {
     </details>
 
     <details id="center-activity" class="center-section">
-      <summary data-text="activity"></summary>
+      <summary>${iconLabel('activity')}</summary>
       <div class="section-body">
-        <div id="merge-result" role="status"></div><div id="merges"></div><div id="intents"></div><div id="prompts"></div><div id="notices"></div>
+        <div id="merge-result" role="status"></div><div id="merges"></div><div id="intents"></div><div id="prompts"></div>
         <h2 data-text="proposals"></h2><div id="proposals"></div>
         <h2 data-text="agentWork"></h2><div id="agent-windows" class="row"></div><div id="agent-work"></div>
       </div>
     </details>
 
+    <details id="center-notifications" class="center-section">
+      <summary>${iconLabel('notifications')}</summary>
+      <div id="notices" class="section-body"></div>
+    </details>
+
     <details id="center-settings" class="center-section">
-      <summary data-text="settings"></summary>
+      <summary>${iconLabel('settings')}</summary>
       <div class="section-body settings">
         <h2 data-text="appearance"></h2>
         <label><span data-text="theme"></span><select id="theme"><option value="system" data-text="system"></option><option value="light" data-text="light"></option><option value="dark" data-text="dark"></option></select></label>
         <label><span data-text="accent"></span><select id="accent"><option value="blue" data-text="blue"></option><option value="plum" data-text="plum"></option><option value="teal" data-text="teal"></option></select></label>
         <label><span data-text="language"></span><select id="locale"><option value="ja">日本語</option><option value="en">English</option></select></label>
+        <label><span data-text="navigationPosition"></span><select id="navigation-position">
+          <option value="top" data-text="navigationTop"></option>
+          <option value="left" data-text="navigationLeft"></option>
+          <option value="right" data-text="navigationRight"></option>
+          <option value="bottom" data-text="navigationBottom"></option>
+        </select></label>
         <button id="fullscreen" hidden></button>
         ${hasLinux ? '<label><span data-text="waylandScale"></span><select id="wayland-scale"><option value="auto" data-text="browserScale"></option><option value="1">100%</option><option value="1.25">125%</option><option value="1.5">150%</option><option value="2">200%</option></select></label>' : ''}
         ${hasLinux ? '<label class="check"><input type="checkbox" id="guest-ui-access"><span data-text="guestUiAccess"></span></label>' + guestSettings : ''}
@@ -110,7 +127,7 @@ export function controlCenter(hasLinux: boolean, tiled: boolean): string {
     </details>
 
     <details id="center-developer" class="center-section">
-      <summary data-text="developer"></summary>
+      <summary>${iconLabel('developer')}</summary>
       <div class="section-body">
         <h2 data-text="package"></h2>
         <div class="row"><input id="pkgUrl" value="packages/todo-rs/app.json" size="23" spellcheck="false" data-label="packageUrl"><button id="pkgInstall" data-text="install"></button></div>

@@ -97,6 +97,7 @@ Odin ホストでは Linux の `sched_yield` を Worker のメッセージキュ
 
 ```sh
 madobe-ui windows
+madobe-ui notifications
 madobe-ui tree todo
 madobe-ui click todo i1
 madobe-ui status p1
@@ -104,6 +105,8 @@ madobe-ui --agent launch todo
 ```
 
 応答は JSON。個人側の操作は「アクティビティ」に提案として出る。`status` には実行時に返った提案 ID を渡す。`--agent` では Agent の作業場を使い、通常の操作はその場で反映される。許可をオフにするとアクセスが止まり、承認待ちの提案も取り下げられる。対応コマンドは `madobe-ui --help` で確認できる。 [ゲストからの通し試験](./guest-ui-smoke.mjs)
+
+`madobe-ui notifications` は通知センターを読み取り、通知をアプリ別・新着順の JSON で返す。束が折りたたまれていても個別の本文を取得できる。
 
 ### Node.js と MoonBit を必要なときに読み込む
 

@@ -107,8 +107,56 @@ try {
     return !window.shell.getLayout().placements && !window.lastFrame.animating
       && (rect.x !== overlap.x || rect.y !== overlap.y);
   }, overlap);
+
+  const slot = await windowRect("notes");
+  const neighbor = await windowRect("linux");
+  await drag(slot.x + 20, slot.y + 15, neighbor.x - slot.x + 80, neighbor.y - slot.y + 65);
+  const floating = await windowRect("notes");
+  await drag(floating.x + floating.w - 2, floating.y + floating.h - 2, -120, -100);
+  const small = await windowRect("notes");
+  const sample = { x: slot.x + 16, y: slot.y + 16 };
+  const samplePixel = ({ x, y, background }) => {
+    const screen = document.querySelector("#screen");
+    const sx = Math.floor(x * screen.width / screen.clientWidth);
+    const sy = Math.floor(y * screen.height / screen.clientHeight);
+    const color = Array.from(screen.getContext("2d").getImageData(sx, sy, 1, 1).data).join(",");
+    return background === undefined ? color : color !== background;
+  };
+  const background = await page.evaluate(samplePixel, sample);
+  await page.mouse.move(canvas.x + small.x + 20, canvas.y + small.y + 15);
+  await page.mouse.down();
+  await page.mouse.move(canvas.x + slot.x + slot.w / 2, canvas.y + slot.y + slot.h / 2, { steps: 8 });
+  await page.waitForFunction(samplePixel, { ...sample, background });
+  assert.equal((await windowRect("notes")).w, small.w, "the window keeps its size until drop");
+  await page.mouse.up();
+  await page.waitForFunction(({ x, y, w, h }) => {
+    const rect = window.lastFrame.windows.find(window => window.app === "notes").tile;
+    return !window.lastFrame.animating && rect.x === x && rect.y === y && rect.w === w && rect.h === h;
+  }, slot);
+  assert.deepEqual(await windowRect("linux"), neighbor, "snapping must leave the guest rectangle in place");
+  await page.reload();
+  await guest.locator("#status[data-shell]").waitFor();
+  await settle();
+  assert.deepEqual(await windowRect("notes"), slot, "the snapped bounds must survive reload");
+
+  await drag(slot.x + 2, slot.y + 2, 85, 72);
+  const inset = await windowRect("notes");
+  assert.ok(inset.x > slot.x && inset.y > slot.y, "the top-left corner can resize away from its neighbors");
+  await page.mouse.move(canvas.x + inset.x + 2, canvas.y + inset.y + 2);
+  await page.mouse.down();
+  await page.mouse.move(canvas.x + slot.x + 7, canvas.y + slot.y + 7, { steps: 8 });
+  await page.waitForFunction(({ x, y }) => {
+    const rect = window.lastFrame.windows.find(w => w.app === "notes").tile;
+    return rect.x === x && rect.y === y;
+  }, slot);
+  assert.deepEqual(await windowRect("notes"), slot, "while resizing, both edges snap with their original gaps");
+  await page.mouse.up();
+  await settle();
+  assert.deepEqual(await windowRect("notes"), slot);
+  assert.deepEqual(await windowRect("linux"), neighbor);
+
   assert.deepEqual(errors, []);
-  console.log({ before, after, resize: [resized.w, resized.h], restoredPlacement: true, topSnap: true });
+  console.log({ before, after, resize: [resized.w, resized.h], restoredPlacement: true, topSnap: true, vacantSlot: slot, resizeSnap: true });
 } finally {
   await browser.close();
 }

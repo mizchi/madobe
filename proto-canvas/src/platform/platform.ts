@@ -147,7 +147,7 @@ export function createPlatform(cfg: PlatformConfig): Platform {
   const noticeSeen = new Map<number, number>();
   for (const s of [sh, ash]) {
     s.notices = () =>
-      services.notifications.map((n) => ({ id: n.id, source: registry.manifest(n.app)?.title ?? n.app, title: n.title, body: n.body, window: n.window }));
+      services.notifications.map(n => ({ ...n, source: registry.manifest(n.app)?.title ?? n.app }));
     s.noticeSeen = noticeSeen;
     s.onDismissNotice = (id) => services.dismiss(id);
   }

@@ -57,7 +57,7 @@ await page.waitForFunction(() => (window as unknown as { mcpStatus?: string }).m
 
 await step('tool の一覧: 読む・提案する・待つだけ。承認の tool は無い', async () => {
   const names = (await client.listTools()).tools.map((t) => t.name).sort();
-  assert.deepEqual(names, ['get_layout', 'get_tree', 'list_apps', 'list_installed', 'propose', 'propose_merge', 'wait_merge', 'wait_proposal', 'workspace_act', 'workspace_get_tree', 'workspace_launch']);
+  assert.deepEqual(names, ['get_layout', 'get_tree', 'list_apps', 'list_installed', 'list_notifications', 'propose', 'propose_merge', 'wait_merge', 'wait_proposal', 'workspace_act', 'workspace_get_tree', 'workspace_launch']);
 });
 
 await step('get_tree / get_layout / list_apps で画面の状態が読める', async () => {
@@ -67,6 +67,24 @@ await step('get_tree / get_layout / list_apps で画面の状態が読める', a
   assert.equal((layout.value as { tiles: { kind: string } }).tiles.kind, 'split');
   const apps = await call('list_apps');
   assert.equal((apps.value as { shown: unknown[] }).shown.length, 3);
+});
+
+await step('list_notifications は束の全件を構造化データで返す', async () => {
+  await page.evaluate(() => {
+    const { platform } = window as unknown as { platform: import('../src/platform/platform.ts').Platform };
+    platform.services.setGrant('todo', 'notifications', 'granted');
+    const svc = platform.services.servicesFor('todo', 'todo');
+    for (const title of ['first', 'second', 'third', 'fourth']) svc.notify(title, '通知の本文');
+  });
+  const result = await client.callTool({ name: 'list_notifications' });
+  assert.equal(result.isError, undefined);
+  const snapshot = result.structuredContent as unknown as import('../src/notifications.ts').NotificationCenterSnapshot;
+  assert.equal(snapshot.total, 4);
+  const [group] = snapshot.groups;
+  assert.deepEqual([group.app, group.source, group.count], ['todo', 'Todo', 4]);
+  assert.deepEqual(group.notifications.map(n => n.title), ['fourth', 'third', 'second', 'first']);
+  assert.ok(group.notifications.every(n => n.window === 'todo' && n.body === '通知の本文' && Number.isFinite(n.at)));
+  assert.deepEqual((await call('list_notifications')).value, snapshot, '読んでも消去されない');
 });
 
 await step('propose → 人が画面で承認 → wait_proposal が done を返し、状態が変わる', async () => {

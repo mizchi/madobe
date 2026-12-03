@@ -458,6 +458,13 @@ export class ServiceHost {
     if (i >= 0) this.notifications.splice(i, 1);
     this.onChange();
   }
+
+  dismissNotificationGroup(app: string): void {
+    for (let i = this.notifications.length - 1; i >= 0; i--) {
+      if (this.notifications[i].app === app) this.notifications.splice(i, 1);
+    }
+    this.onChange();
+  }
 }
 
 /** Storage (テンプレートのキャッシュ用) と同じ場所を KeyValue としても使う */

@@ -60,6 +60,9 @@ export function guestUiBridge(platform: Platform, visibleWorkspace: () => Worksp
       case 'layout':
         arity(0);
         return shell.getLayout();
+      case 'notifications':
+        arity(0);
+        return shell.getNotifications();
       case 'apps':
         arity(0);
         return platform.registry.list().filter(m => workspace === 'personal' || !m.humanOnly).map(m => ({ id: m.id, title: m.title }));

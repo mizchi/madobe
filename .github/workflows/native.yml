@@ -88,8 +88,8 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends fonts-ipaexfont-gothic xvfb xauth xdotool imagemagick mesa-vulkan-drivers libvulkan-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxkbcommon-dev libxss-dev libxtst-dev ninja-build patchelf ibus-mozc ibus x11-utils libibus-1.0-dev libwayland-dev wayland-protocols libegl-dev libdecor-0-dev sway wtype fcitx5 fcitx5-mozc
           bash .github/scripts/install-odin.sh
-          sudo apt-get install -y --no-install-recommends at-spi2-core python3-pyatspi dbus-x11
-          echo "VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)" >> "$GITHUB_ENV"
+          sudo apt-get install -y --no-install-recommends at-spi2-core python3-pyatspi dbus-x11 xwayland
+          echo "VK_ICD_FILENAMES=$(find /usr/share/vulkan/icd.d -maxdepth 1 -name 'lvp_icd*.json' -print -quit)" >> "$GITHUB_ENV"
       - name: Build SDL3 and the Odin native libraries
         run: bash .github/scripts/install-renderer-libs.sh
       - name: Build the renderer and a self-contained converter
@@ -118,6 +118,7 @@ jobs:
           pnpm e2e:native-window --azookey
           pnpm e2e:native-window --mozc
           dbus-run-session -- bash e2e/wayland-session.sh pnpm e2e:native --wayland-window
+          dbus-run-session -- bash e2e/wayland-session.sh --xwayland pnpm e2e:native --xwayland-window
       - name: Measure input latency with the packaged converter
         working-directory: proto-canvas
         run: node native/ime/bench.ts "$RUNNER_TEMP/配布物/madobe/app/native/ime/.build/release/madobe-ime" > "$RUNNER_TEMP/ime-linux-x86_64.json"

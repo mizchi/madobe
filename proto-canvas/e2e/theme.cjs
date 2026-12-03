@@ -96,6 +96,15 @@ async function step(name, fn) {
     assert.equal(await page.locator('html').getAttribute('lang'), 'en');
     assert.equal(await page.locator('[data-center="settings"]').textContent(), 'Settings');
     assert.equal(await page.locator('#ws1').textContent(), 'Personal');
+    for (const selector of ['#ws1', '#ws2', '[data-center="apps"]', '[data-center="windows"]', '[data-center="activity"]', '[data-center="settings"]', '#center-toggle', '#center-settings > summary']) {
+      const svg = page.locator(`${selector} > svg`);
+      assert.ok(await svg.isVisible(), `${selector} の SVG は言語変更後も表示される`);
+      assert.equal(await svg.getAttribute('aria-hidden'), 'true');
+      assert.ok(await svg.evaluate(el => {
+        const box = el.getBBox();
+        return box.width > 0 && box.height > 0 && getComputedStyle(el).stroke === getComputedStyle(el.parentElement).color;
+      }), `${selector} のアイコンは図形とテーマ色を持つ`);
+    }
     assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--c-accent').trim()), '#6bd8c9');
     await page.reload();
     await page.waitForFunction(() => document.documentElement.lang === 'en');
@@ -112,10 +121,58 @@ async function step(name, fn) {
     await page.click('#center-toggle');
     assert.equal(await page.locator('#center-toggle').getAttribute('aria-expanded'), 'false');
     assert.ok((await page.locator('#screen').boundingBox()).width > before.width);
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.locator('[data-center="settings"]').click();
-    await page.locator('#locale').waitFor({ state: 'visible' });
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.locator('[data-center="settings"] > svg').click({ timeout: 3000 });
+      await page.locator('#locale').waitFor({ state: 'visible' });
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+    }
+    await page.setViewportSize({ width: 1500, height: 860 });
+  });
+
+  await step('ナビゲーションを四辺に配置でき、再読み込みで復元する', async () => {
+    const header = page.locator('#desktop-header');
+    const settings = header.getByRole('button', { name: 'Settings', exact: true });
+    const position = page.getByRole('combobox', { name: 'Navigation position' });
+    const stage = page.locator('#stage');
+    const assertPlacement = async side => {
+      const bar = await header.boundingBox();
+      const desktop = await stage.boundingBox();
+      const { width, height } = page.viewportSize();
+      assert.ok(desktop.width > 0 && desktop.height > 0);
+      switch (side) {
+        case 'top': assert.equal(bar.y, 0); assert.ok(desktop.y >= bar.height); break;
+        case 'left': assert.equal(bar.x, 0); assert.equal(desktop.x, bar.width); break;
+        case 'right': assert.equal(bar.x + bar.width, width); assert.ok(desktop.x + desktop.width <= bar.x); break;
+        case 'bottom': assert.equal(bar.y + bar.height, height); assert.ok(desktop.y + desktop.height <= bar.y); break;
+      }
+    };
+    await settings.click();
+    await position.waitFor({ timeout: 1500 });
+    assert.equal(await position.inputValue(), 'top');
+    for (const side of ['top', 'left', 'right', 'bottom']) {
+      await position.selectOption(side);
+      await assertPlacement(side);
+    }
+    await page.reload();
+    await settings.click();
+    assert.equal(await position.inputValue(), 'bottom');
+    await assertPlacement('bottom');
+
+    await page.setViewportSize({ width: 320, height: 844 });
+    for (const side of ['left', 'right', 'top', 'bottom']) {
+      await position.selectOption(side);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await assertPlacement(side);
+      await page.locator('#center-toggle').click();
+      await assertPlacement(side);
+      const remainingHeight = ['top', 'bottom'].includes(side) ? 844 - (await header.boundingBox()).height : 844;
+      assert.equal((await stage.boundingBox()).height, remainingHeight, 'パネルを閉じると残りの高さを使える');
+      await settings.click();
+      assert.ok(await position.isVisible());
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+    }
+    await position.selectOption('top');
     await page.setViewportSize({ width: 1500, height: 860 });
   });
 

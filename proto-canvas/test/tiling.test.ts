@@ -8,6 +8,7 @@ import { memoryStorage } from '../src/cache.ts';
 import { Shell } from '../src/shell.ts';
 import { applyDrop, computeRects, hitDrop, leaf, leaves, removeLeaf } from '../src/tiling.ts';
 import type { TileNode } from '../src/tiling.ts';
+import { resizeWindow } from '../src/window-placement.ts';
 
 const area = { x: 0, y: 0, w: 1000, h: 600 };
 const three: TileNode = { kind: 'split', dir: 'row', ratio: 0.5, a: leaf('a'), b: { kind: 'split', dir: 'column', ratio: 0.5, a: leaf('b'), b: leaf('c') } };
@@ -123,4 +124,85 @@ test('shell: Escape でドラッグを取り消す', () => {
   shell.input({ t: 'key', key: 'Escape' });
   shell.pointerUp();
   assert.equal(JSON.stringify(shell.tiles), before);
+});
+
+test('shell: 移動済みの窓は、空き領域に表示した枠へドロップで収まる', () => {
+  const shell = make();
+  shell.animations = false;
+  shell.freePlacement = true;
+  const notes = { x: 580, y: 40, w: 300, h: 260 };
+  const todo = { x: 8, y: 8, w: 400, h: 684 };
+  const settings = { x: 8, y: 470, w: 1184, h: 222 };
+  const vacancy = { x: 416, y: 8, w: 776, h: 454 };
+  shell.placements = [
+    { app: 'todo', rect: todo },
+    { app: 'settings', rect: settings },
+    { app: 'notes', rect: notes },
+  ];
+  const frame = () => shell.frame(1200, 700);
+  const preview = (f: ReturnType<typeof frame>) => f.ops.find(op => op[0] === 'rect' && op[1].stroke === 'accent' && op[1].dash);
+  const tile = (f: ReturnType<typeof frame>, app: string) => f.windows.find(w => w.app === app)?.tile;
+  frame();
+  shell.pointerDown(notes.x + 50, notes.y + 15);
+  shell.pointerMove(1050, 160);
+  assert.deepEqual(preview(frame()), ['rect', { ...vacancy, radius: 10, stroke: 'accent', dash: true, lineWidth: 2 }]);
+
+  shell.pointerMove(300, 210);
+  assert.equal(preview(frame()), undefined, '別の窓の上では枠が消える');
+  shell.pointerMove(1050, 160);
+  assert.ok(preview(frame()));
+  shell.input({ t: 'key', key: 'Escape' });
+  shell.pointerUp();
+  let after = frame();
+  assert.equal(preview(after), undefined);
+  assert.deepEqual(tile(after, 'notes'), notes);
+
+  shell.pointerDown(notes.x + 50, notes.y + 15);
+  shell.pointerMove(1050, 160);
+  const dragging = frame();
+  assert.notDeepEqual(tile(dragging, 'notes'), vacancy, 'ぼかした枠だけを先に表示する');
+  assert.ok(preview(dragging));
+  shell.pointerUp();
+  after = frame();
+  assert.equal(preview(after), undefined);
+  assert.deepEqual(tile(after, 'notes'), vacancy);
+  assert.deepEqual(tile(after, 'todo'), todo);
+  assert.deepEqual(tile(after, 'settings'), settings);
+  assert.deepEqual(shell.getLayout().placements?.find(p => p.app === 'notes')?.rect, vacancy);
+});
+
+test('shell: 角のリサイズは隣の窓と作業領域に吸着し、離すと自由に動く', () => {
+  const shell = make();
+  shell.animations = false;
+  shell.freePlacement = true;
+  const notes = { x: 100, y: 160, w: 300, h: 260 };
+  const todo = { x: 500, y: 135, w: 260, h: 430 };
+  shell.placements = [
+    { app: 'todo', rect: todo },
+    { app: 'settings', rect: { x: 820, y: 40, w: 300, h: 260 } },
+    { app: 'notes', rect: notes },
+  ];
+  const frame = () => shell.frame(1200, 700);
+  const tile = (app: string) => frame().windows.find(w => w.app === app)?.tile;
+  frame();
+  shell.pointerDown(398, 418);
+  shell.pointerMove(486, 686);
+  const snapped = { ...notes, w: 392, h: 532 };
+  assert.deepEqual(tile('notes'), snapped, '隣の窓の手前に 8px の間隔を残して、下端は作業領域に揃う');
+
+  shell.pointerMove(460, 654);
+  assert.deepEqual(tile('notes'), { ...notes, w: 362, h: 496 }, '吸着範囲を離れるとポインタに追従する');
+  shell.pointerMove(486, 686);
+  shell.pointerUp();
+  assert.deepEqual(tile('notes'), snapped);
+  assert.deepEqual(tile('todo'), todo);
+  assert.deepEqual(shell.getLayout().placements?.find(p => p.app === 'notes')?.rect, snapped);
+});
+
+test('resize: 上下に並ぶ窓の端を揃え、最小幅は維持する', () => {
+  const rect = { x: 100, y: 260, w: 300, h: 200 };
+  const above = { x: 100, y: 52, w: 240, h: 200 };
+  const minimum = { w: 240, h: 116 };
+  assert.deepEqual(resizeWindow(rect, area, 'e', -54, 0, minimum, [above], 8), { ...rect, w: 240 });
+  assert.deepEqual(resizeWindow(rect, area, 'e', -54, 0, minimum, [{ ...above, w: 235 }], 8), { ...rect, w: 246 });
 });

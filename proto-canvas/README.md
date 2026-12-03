@@ -133,8 +133,11 @@ pnpm native                                    # 窓を開く。-- --pty でホ�
 pnpm native -- --headless 1280x800 --control   # 窓なし。標準入力の JSON Lines で操作し、{"t":"capture","path":"x.png"} で書き出す
 pnpm e2e:native          # 窓なしの通し確認 (Vulkan が要る。この環境は lavapipe)
 pnpm e2e:native-window   # Xvfb の X11 の窓で、xdotool のマウス・キーボードを入れる
+dbus-run-session -- bash e2e/wayland-session.sh --xwayland pnpm e2e:native --xwayland-window
 pnpm e2e:native-a11y     # AT-SPI (Linux のスクリーンリーダーの口) に意味ツリーを出し、pyatspi から読んで操作する
 ```
+
+XWayland の試験は一時的な Sway セッションで窓の描画と入力を確認する。CI では Mac と Linux の配布物を別の場所に展開して起動し、Linux では Wayland と XWayland の両方を確認する。
 
 右のパネルには、agent が人のワークスペースに持ち込みたい変更がキーごとに並ぶ。「変更前」「変更後」で保存値を確認し、「人のワークスペースに書く」か「却下」を選ぶ。長い値はホイール、または F6 でパネルに移って Page Up / Page Down で読める。Tab でボタンを選び、Enter で確定する。
 
@@ -188,7 +191,9 @@ Shift+← / Shift+→ で変換する文節を 1 文字ずつ縮めたり伸ば�
 pnpm dev    # http://127.0.0.1:8123/?mcp=ws://127.0.0.1:8130 を開く
 ```
 
-MCP クライアントには、`node mcp/server.ts` を stdio のサーバとして登録する。tool は `list_apps` / `list_installed` / `get_tree` / `get_layout` / `propose` / `wait_proposal` と、agent のワークスペースの `workspace_get_tree` / `workspace_launch` / `workspace_act` / `propose_merge` / `wait_merge` の 11 個。窓を開く・閉じるのも `propose` の layout の手順 (`launch` / `close`) で出す。承認の tool は無いので、提案は画面のパネルで人が承認する。
+MCP クライアントには、`node mcp/server.ts` を stdio のサーバとして登録する。窓の状態は `list_apps` / `list_installed` / `get_tree` / `get_layout` で読み、操作は `propose` / `wait_proposal` で人に提案する。agent のワークスペースには `workspace_get_tree` / `workspace_launch` / `workspace_act` / `propose_merge` / `wait_merge` を使う。
+
+`list_notifications` は通知センターの未消去の通知を読み取る。応答の `total` は件数、`groups` は送信元アプリ別の束で、束も各通知も新着順。個別の通知には ID、送信元アプリ、ウィンドウ ID、タイトル、本文、受信時刻（Unix 時刻のミリ秒）が含まれる。ブラウザでは `agent.getNotifications()` からも同じ形式で取得できる。バナーが消えた後も、稼働中のセッションの通知センターから読める。
 
 ### sway への写像を試す
 

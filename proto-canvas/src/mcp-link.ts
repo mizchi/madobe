@@ -69,6 +69,8 @@ export function connectMcp(url: string, shell: Shell, onStatus: (s: string) => v
         return shell.getTree(p.app as string | undefined);
       case 'getLayout':
         return shell.getLayout();
+      case 'listNotifications':
+        return shell.getNotifications();
       case 'propose': {
         const r = shell.propose(String(p.intent ?? ''), (p.steps ?? []) as Step[]);
         if (!r.ok) throw new Error(`提案できない: ${r.errors.join(' / ')}`);

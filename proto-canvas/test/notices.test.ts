@@ -13,7 +13,8 @@ const measure = (s: string, size: number) => [...s].length * size * 0.6;
 const W = 1400;
 const H = 800;
 const make = () => {
-  const p = createPlatform({ apps: builtinManifests, initial: ['todo', 'notes'], measure, templates: memoryStorage(), kv: memoryKeyValue() });
+  const apps = builtinManifests.map(m => m.id === 'notes' ? { ...m, capabilities: [...m.capabilities, 'notifications' as const] } : m);
+  const p = createPlatform({ apps, initial: ['todo', 'notes'], measure, templates: memoryStorage(), kv: memoryKeyValue() });
   for (const sh of [p.shell, p.agentShell]) {
     sh.animations = false;
     sh.frame(W, H, 1000);
@@ -66,18 +67,31 @@ test('時間が経つと画面から消える (パネルの一覧には残る)�
   assert.equal(p.services.notifications.length, 1, 'パネルの一覧には残る');
 });
 
-test('新しいものが下。出すのは 3 件まで。長い題名は … で切る', () => {
+test('バナーを右上でアプリ別に束ね、一覧にはすべての通知を残す', () => {
   const p = make();
+  p.services.setGrant('notes', 'notifications', 'granted');
+  assert.ok(p.services.servicesFor('notes', 'notes').notify('Notes の通知').ok);
   for (const s of ['1', '2', '3', '4']) notify(p, `通知 ${s}`);
   const f = p.shell.frame(W, H, 2500);
   const t = texts(f.ops);
-  assert.ok(!t.includes('通知 1') && t.includes('通知 4'));
+  assert.ok(!t.includes('通知 1') && t.includes('通知 4') && t.includes('Notes の通知'));
   const b = boxes(f.ops);
-  assert.equal(b.length, 3);
-  assert.ok(b[0].y > b[1].y && b[1].y > b[2].y, '最初に描くもの (新しい) が下');
+  assert.equal(b.length, 2);
+  assert.ok(b[0].y < b[1].y && b[0].y < 32, '最新の束が右上に出る');
+  assert.ok(t.some(s => s.includes('+3')), 'バナーに束の残り件数が出る');
+
+  const snapshot = p.shell.getNotifications();
+  assert.equal(snapshot.total, 5);
+  assert.deepEqual(snapshot.groups.map(g => [g.app, g.count]), [['todo', 4], ['notes', 1]]);
+  assert.deepEqual(snapshot.groups[0].notifications.map(n => n.title), ['通知 4', '通知 3', '通知 2', '通知 1']);
+  p.shell.frame(W, H, 2500 + NOTICE_MS + 1);
+  assert.deepEqual(p.shell.getNotifications(), snapshot, 'バナーが消えても通知本文は一覧に残る');
+
   notify(p, 'と'.repeat(80));
-  const long = texts(p.shell.frame(W, H, 3000).ops).find((s) => s.startsWith('とと'))!;
+  const long = texts(p.shell.frame(W, H, 9500).ops).find((s) => s.startsWith('とと'))!;
   assert.ok(long.endsWith('…') && measure(long, 14) <= 320 - 50);
+  p.services.dismissNotificationGroup('todo');
+  assert.deepEqual(p.shell.getNotifications().groups.map(g => g.app), ['notes']);
 });
 
 test('× で閉じる。本文を押すと出した窓へフォーカスして閉じる。Escape は新しいものから閉じる', () => {
