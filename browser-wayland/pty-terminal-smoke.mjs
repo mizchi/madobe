@@ -70,7 +70,8 @@ try {
   assert.ok(await terminal.evaluate(node => node.isConnected), "Resume should retain the existing terminal and its scrollback");
   await menu.locator("summary").click();
   await canvas.click();
-  await measureShellReply(page, frame, `after-${pid}-live-/tmp`, `printf '\\033]2;after-%s-%s-%s\\007' "$$" "$MARK" "$PWD"`);
+  await measureShellReply(page, frame, `after-${pid}-live-/tmp`,
+    `madobe-ui windows | grep -q Control && printf '\\033]2;after-%s-%s-%s\\007' "$$" "$MARK" "$PWD"`);
 
   const stopped = page.workers().map(worker => worker.waitForEvent("close", { timeout: 5000 }));
   await Promise.all([...stopped, page.locator('[data-close-win="linux"]').click()]);

@@ -265,6 +265,97 @@ function connectDesktopCommands() {
   });
 }
 
+async function suspendPtySession(guest, pty) {
+  machine.state("saving");
+  try {
+    await Promise.all([machine.waitForInspection(), guestProcesses.wait()]);
+    let tty;
+    const snapshot = await captureGuest(guest, state => {
+      tty = state.ttys?.find(entry => entry.id === pty.sessionId);
+      if (!tty || tty.pid !== pty.pid) throw new Error(tr("端末を保存できませんでした。", "Could not save the terminal."));
+    });
+    return { snapshot, tty };
+  } catch (error) {
+    if (lifetime.signal.aborted) return;
+    machine.state("running");
+    append("一時停止できませんでした　" + error + "\n");
+  }
+}
+
+async function runPtyTerminal(providerReady, embedded) {
+  const signal = lifetime.signal;
+  const [mount, { provider, options }] = await Promise.all([
+    import("./pty-terminal.js").then(module => module.loadPtyRenderer()),
+    providerReady.then(async provider => {
+      timing("modules", "ページと JS モジュール");
+      const { options } = await boot(provider);
+      return { provider, options };
+    }),
+  ]);
+  const terminal = mount({
+    desktop: document.querySelector("#desktop"), signal, keymap: params.get("keymap"),
+    onTitle(title) {
+      document.title = title;
+      if (title !== "Linux shell" || status.hasAttribute("data-shell")) return;
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (signal.aborted || status.hasAttribute("data-shell")) return;
+        setText(status, "Linux シェル", "Linux shell");
+        status.dataset.memoryMiB = String(vm.memoryMiB);
+        status.dataset.firstFrameMs = String(timing("firstFrame", "ページ開始 → 初回描画"));
+        timing("shell", "ページ開始 → シェル初期化と初回描画");
+        status.dataset.ready = "true";
+        status.dataset.shell = "true";
+      }));
+    },
+  });
+  const home = "/opt/wayland/root";
+  let closeDesktop;
+  try {
+    closeDesktop = connectDesktopCommands();
+    let pty = await vm.spawn("/bin/sh", ["-i"], {
+      ...terminal.size, detachable: true, cwd: home,
+      env: { HOME: home, PATH: "/opt/wayland/bin:/bin:/usr/bin", ENV: "/opt/wayland/etc/profile-pty" },
+    });
+    if (!embedded) terminal.focus();
+    for (;;) {
+      signal.throwIfAborted();
+      let saving;
+      machine.attach(vm, () => {
+        saving ??= suspendPtySession(vm, pty).then(state => {
+          if (!state) saving = undefined;
+          return state;
+        });
+      });
+      let failure;
+      try {
+        await terminal.connect(pty, () => !saving);
+      } catch (error) {
+        failure = error;
+      }
+      const saved = await saving;
+      if (!saved) {
+        if (failure) throw failure;
+        break;
+      }
+      closeDesktop?.();
+      vm = await restoreSuspended(provider, { ...options, restore: saved.snapshot, onProgress: undefined });
+      pty = await vm.attach(saved.tty, { replay: false });
+      closeDesktop = connectDesktopCommands();
+    }
+  } finally {
+    try {
+      terminal.dispose();
+    } finally {
+      closeDesktop?.();
+    }
+  }
+  if (!machine.powering && !signal.aborted) {
+    setText(status, "終了しました。", "Linux exited.");
+    document.querySelector("#restart").hidden = false;
+    dispose();
+  }
+}
+
 async function main() {
   const embedded = params.has("tile");
   document.documentElement.classList.toggle("tile", embedded);
@@ -287,52 +378,7 @@ async function main() {
     ? import("./odin-runtime/runtime.mjs")
     : import("./node_modules/unkernel/dist/web.mjs");
   const providerReady = loadProvider(runtime);
-  if (directPty) {
-    const [terminal, {provider, options}] = await Promise.all([
-      import("./pty-terminal.js").then(module => module.loadPtyRenderer()),
-      providerReady.then(async provider => {
-        timing("modules", "ページと JS モジュール");
-        const {options} = await boot(provider);
-        return {provider, options};
-      }),
-    ]);
-    let closeDesktop = connectDesktopCommands();
-    try {
-      await terminal.run({vm, status, signal:lifetime.signal, timing, machine, embedded, keymap:params.get("keymap"),
-        async suspend(pty) {
-          machine.state("saving");
-          try {
-            await Promise.all([machine.waitForInspection(), guestProcesses.wait()]);
-            let tty;
-            const snapshot = await captureGuest(vm, state => {
-              tty = state.ttys?.find(entry => entry.id === pty.sessionId);
-              if (!tty || tty.pid !== pty.pid) throw new Error(tr("端末を保存できませんでした。", "Could not save the terminal."));
-            });
-            return {snapshot, tty};
-          } catch (error) {
-            if (lifetime.signal.aborted) return;
-            machine.state("running");
-            append("一時停止できませんでした　" + error + "\n");
-          }
-        },
-        async resume({snapshot, tty}) {
-          closeDesktop?.();
-          vm = await restoreSuspended(provider, {...options, restore:snapshot, onProgress:undefined});
-          const pty = await vm.attach(tty, {replay:false});
-          closeDesktop = connectDesktopCommands();
-          return {vm, pty};
-        },
-      });
-    } finally {
-      closeDesktop?.();
-    }
-    if (!machine.powering && !lifetime.signal.aborted) {
-      setText(status, "終了しました。", "Linux exited.");
-      document.querySelector("#restart").hidden = false;
-      dispose();
-    }
-    return;
-  }
+  if (directPty) return runPtyTerminal(providerReady, embedded);
   let [provider, wayland] = await Promise.all([
     providerReady, framebuffer ? undefined : import("./node_modules/wland/dist/client.mjs"),
   ]);
