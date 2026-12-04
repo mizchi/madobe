@@ -4,6 +4,7 @@ import { typeShellCommand } from "./terminal-input.mjs";
 
 const url = new URL(process.argv[2] ?? "http://127.0.0.1:4173/desktop/");
 if (!url.searchParams.has("memory")) url.searchParams.set("memory", "256");
+const direct = url.searchParams.get("terminal") === "pty";
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
 try {
   const page = await browser.newPage({ viewport: { width: 1600, height: 940 } });
@@ -13,8 +14,11 @@ try {
     if (path.includes("/tools/")) assets.push(path.split("/").at(-1));
   });
   await page.goto(url.href);
-  await page.locator('[data-launch="wayland"]').click();
-  const terminal = page.frameLocator(".wayland-session").locator('[data-wayland-tile="wayland"] canvas[tabindex]').first();
+  await page.locator(direct ? '[data-launch="linux"]' : '[data-launch="wayland"]').click();
+  const frame = direct && await (await page.locator("iframe.linux-surface").elementHandle()).contentFrame();
+  if (direct) await frame.locator("#status[data-shell]").waitFor();
+  const terminal = direct ? frame.locator("#desktop canvas") :
+    page.frameLocator(".wayland-session").locator('[data-wayland-tile="wayland"] canvas[tabindex]').first();
   await terminal.waitFor();
   assert.deepEqual(assets, []);
   let seq = 0;
@@ -25,8 +29,13 @@ try {
     await page.keyboard.press("Enter");
     const title = page.locator('[data-show-win="wayland"]').filter({ hasText: marker });
     try {
-      await title.waitFor({ state: "attached", timeout: 135000 });
-      assert.equal(await title.textContent(), marker + "0", command);
+      if (direct) {
+        await frame.waitForFunction(prefix => document.title.startsWith(prefix), marker, { timeout: 135000 });
+        assert.equal(await frame.title(), marker + "0", command);
+      } else {
+        await title.waitFor({ state: "attached", timeout: 135000 });
+        assert.equal(await title.textContent(), marker + "0", command);
+      }
     } catch (error) {
       await page.screenshot({ path: "/tmp/madobe-guest-tool-error.png" });
       throw error;

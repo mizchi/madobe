@@ -7,7 +7,6 @@ import referenceKernel, {hybridKernel,odinKernel} from "./kernel-asset.js";
 import { openGuestDisk } from "./guest-disk.js";
 import { guestBootImage } from "./guest-agent.js";
 import { installKeyboardLayout } from "./keyboard-layout.js";
-import { createStreamLink, createWland, ROLE_TOPLEVEL } from "./node_modules/wland/dist/client.mjs";
 
 const status = document.querySelector("#status");
 const log = document.querySelector("#log");
@@ -33,7 +32,11 @@ const diskName = params.get("disk");
 const agent = params.get("agent") ?? (runtime === "odin" ? "odin" : "kwbox");
 status.dataset.agent = agent;
 const memoryMiB = Number(params.get("memory") ?? 96);
-const app = framebuffer ? "fb" : params.get("app") === "foot" ? "foot" : "wev";
+const requestedApp = params.get("app");
+const directPty = requestedApp === "pty" && !framebuffer && runtime === "unkernel" && agent === "kwbox" && cpu === "kwemu"
+  && diskName === null && !handoff && !share && !soundEnabled && !browserCompositor && !fetchNetwork
+  && params.get("boot") !== "checkpoint" && params.get("windows") !== "wayland";
+const app = framebuffer ? "fb" : directPty ? "pty" : ["foot", "pty"].includes(requestedApp) ? "foot" : "wev";
 const managed = app === "foot" && params.get("windows") === "wayland" ? window.frameElement?.madobeWayland : undefined;
 const checkpointMode = managed && params.get("checkpoint");
 const lifetime = new AbortController();
@@ -122,6 +125,20 @@ async function captureGuest(guest, commit) {
   }
 }
 
+async function restoreSuspended(provider, options) {
+  for (;;) {
+    await machine.waitForResume();
+    lifetime.signal.throwIfAborted();
+    try {
+      return await provider.createKernel(options);
+    } catch (error) {
+      lifetime.signal.throwIfAborted();
+      append("復元できませんでした　" + error + "\n");
+      setText(document.querySelector("#machine output"), "復元できませんでした　" + error, "Could not restore Linux. " + error);
+    }
+  }
+}
+
 function dispose() {
   viewer?.dispose();
   viewer = undefined;
@@ -169,7 +186,7 @@ async function boot(provider, saved) {
   if(wispNetwork && !relayServers.length) throw new Error(tr("Wisp 中継サーバーの URL を relay で指定してください", "Specify a Wisp relay URL with relay."));
   const start = performance.now();
   let kernelStart;
-  const initrd = app === "foot" ? "foot.cpio.gz" : "guest.cpio.gz";
+  const initrd = directPty ? "console.cpio.gz" : app === "foot" ? "foot.cpio.gz" : "guest.cpio.gz";
   const checkpointEnabled = params.get("boot") === "checkpoint" && params.has("tile") && diskName === null;
   const loading = checkpointEnabled ? readCheckpoint(initrd).catch(() => {
     lifetime.signal.throwIfAborted();
@@ -236,15 +253,29 @@ async function readIdentity({ start, kernelStart }) {
   return identity.stdout.trim();
 }
 
+function connectDesktopCommands() {
+  const request = window.frameElement?.madobeUiRequest;
+  if (!request) return;
+  const tools = guestTools(vm, lifetime.signal, { mountOnInstall:directPty });
+  return serveDesktopGuest(vm, lifetime.signal, args => {
+    if (args[0] !== "load") return request(args);
+    if (args.length !== 2) throw new Error("Usage: madobe-ui load node|moonbit");
+    if (status.dataset.phase !== "running") throw new Error("Linux is busy");
+    return tools.load(args[1]);
+  });
+}
+
 async function main() {
   const embedded = params.has("tile");
   document.documentElement.classList.toggle("tile", embedded);
   document.documentElement.classList.toggle("managed", Boolean(managed));
-  document.querySelector("#foot-help").hidden = app !== "foot";
-  document.querySelector("#wev-help").hidden = app === "foot";
+  document.documentElement.classList.toggle("pty", directPty);
+  const terminalApp = app === "foot" || directPty;
+  document.querySelector("#foot-help").hidden = !terminalApp;
+  document.querySelector("#wev-help").hidden = terminalApp;
   setText(document.querySelector("h1"),
-    app === "foot" ? "Linux ターミナル" : "Linux / Wayland 入力デモ",
-    app === "foot" ? "Linux terminal" : "Linux / Wayland input demo");
+    terminalApp ? "Linux ターミナル" : "Linux / Wayland 入力デモ",
+    terminalApp ? "Linux terminal" : "Linux / Wayland input demo");
   if (browserCompositor && handoff) throw new Error(tr("ホスト引き継ぎを使うには、リレーが画面を保持する session モードを選択してください。", "Select session mode to transfer a running guest."));
   if (!crossOriginIsolated || typeof WebAssembly.Suspending !== "function") {
     throw new Error(tr("cross-origin isolation と WebAssembly JSPI に対応したブラウザが必要です。", "This requires cross-origin isolation and WebAssembly JSPI."));
@@ -255,7 +286,56 @@ async function main() {
   const loadProvider = name => name === "odin"
     ? import("./odin-runtime/runtime.mjs")
     : import("./node_modules/unkernel/dist/web.mjs");
-  let provider = await loadProvider(runtime);
+  const providerReady = loadProvider(runtime);
+  if (directPty) {
+    const [terminal, {provider, options}] = await Promise.all([
+      import("./pty-terminal.js").then(module => module.loadPtyRenderer()),
+      providerReady.then(async provider => {
+        timing("modules", "ページと JS モジュール");
+        const {options} = await boot(provider);
+        return {provider, options};
+      }),
+    ]);
+    let closeDesktop = connectDesktopCommands();
+    try {
+      await terminal.run({vm, status, signal:lifetime.signal, timing, machine, embedded, keymap:params.get("keymap"),
+        async suspend(pty) {
+          machine.state("saving");
+          try {
+            await Promise.all([machine.waitForInspection(), guestProcesses.wait()]);
+            let tty;
+            const snapshot = await captureGuest(vm, state => {
+              tty = state.ttys?.find(entry => entry.id === pty.sessionId);
+              if (!tty || tty.pid !== pty.pid) throw new Error(tr("端末を保存できませんでした。", "Could not save the terminal."));
+            });
+            return {snapshot, tty};
+          } catch (error) {
+            if (lifetime.signal.aborted) return;
+            machine.state("running");
+            append("一時停止できませんでした　" + error + "\n");
+          }
+        },
+        async resume({snapshot, tty}) {
+          closeDesktop?.();
+          vm = await restoreSuspended(provider, {...options, restore:snapshot, onProgress:undefined});
+          const pty = await vm.attach(tty, {replay:false});
+          closeDesktop = connectDesktopCommands();
+          return {vm, pty};
+        },
+      });
+    } finally {
+      closeDesktop?.();
+    }
+    if (!machine.powering && !lifetime.signal.aborted) {
+      setText(status, "終了しました。", "Linux exited.");
+      document.querySelector("#restart").hidden = false;
+      dispose();
+    }
+    return;
+  }
+  let [provider, wayland] = await Promise.all([
+    providerReady, framebuffer ? undefined : import("./node_modules/wland/dist/client.mjs"),
+  ]);
   timing("modules", "ページと JS モジュール");
   let storage, saved, options;
   // Only the session relay keeps Wayland clients alive when the viewer detaches.
@@ -317,22 +397,10 @@ async function main() {
   }
   let resume = bootTimes.saved && { tty: bootTimes.saved.tty, identity: bootTimes.saved.identity, saved: bootTimes.saved };
   for (;;) {
-    const request = window.frameElement?.madobeUiRequest;
-    let closeDesktop;
-    if (request && app === "foot") {
-      const tools = guestTools(vm, lifetime.signal);
-      closeDesktop = serveDesktopGuest(vm, lifetime.signal, args => {
-        if (args[0] === "load") {
-          if (args.length !== 2) throw new Error("Usage: madobe-ui load node|moonbit");
-          if (status.dataset.phase !== "running") throw new Error("Linux is busy");
-          return tools.load(args[1]);
-        }
-        return request(args);
-      });
-    }
+    const closeDesktop = app === "foot" ? connectDesktopCommands() : undefined;
     let transfer;
     try {
-      transfer = await runWayland(provider, bootTimes, resume, loadProvider);
+      transfer = await runWayland(wayland, provider, bootTimes, resume, loadProvider);
     } finally {
       closeDesktop?.();
     }
@@ -345,18 +413,7 @@ async function main() {
     const options = {...bootTimes.options,restore:transfer.snapshot,onProgress:undefined,
       ...(sharedTree ? {mounts:{"/opt/wayland/shared":sharedTree}} : {})};
     if (transfer.suspend) {
-      for (;;) {
-        await machine.waitForResume();
-        lifetime.signal.throwIfAborted();
-        try {
-          vm = await provider.createKernel(options);
-          break;
-        } catch (error) {
-          lifetime.signal.throwIfAborted();
-          append("復元できませんでした　" + error + "\n");
-          setText(document.querySelector("#machine output"), "復元できませんでした　" + error, "Could not restore Linux. " + error);
-        }
-      }
+      vm = await restoreSuspended(provider, options);
     } else {
       try {
         vm = await transfer.provider.createKernel(options);
@@ -373,7 +430,7 @@ async function main() {
   }
 }
 
-async function runWayland(provider,bootTimes,resume,loadProvider) {
+async function runWayland({ createStreamLink, createWland, ROLE_TOPLEVEL },provider,bootTimes,resume,loadProvider) {
   const listener = vm.vsock.listen(1023);
   const startViewer = performance.now();
   let launched = resume?.start;

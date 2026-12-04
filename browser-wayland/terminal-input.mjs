@@ -14,8 +14,8 @@ export async function typeShellCommand(page, command) {
   }
 }
 
-/** Time physical input through the compositor, PTY, shell and back to foot.
- * The title is a terminal control sequence sent after the command's output. */
+/** Time physical input and the shell's reply through either terminal. The
+ * title is a control sequence sent after the command's output. */
 export async function measureShellReply(page, frame, expected, command, scanColor) {
   await frame.evaluate(({ expected, scanColor }) => {
     for (const name of ["probe-key", "probe-enter", "probe-title", "probe-paint"]) performance.clearMarks(name);
@@ -63,7 +63,7 @@ export async function measureShellReply(page, frame, expected, command, scanColo
   }, scanColor);
 }
 
-// A unique background on the last line proves that foot painted the tail of the output.
+// A unique background on the last line proves that the terminal painted the tail.
 export function measureLongOutput(page, frame) {
   const color = [17, 151, 103];
   const command = "seq 1 2000 && printf '\\033[48;2;" + color.join(";") + "m        \\033[0m\\n\\033]2;printed\\007'";

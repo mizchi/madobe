@@ -109,6 +109,7 @@ jobs:
           bash build-menu-fixture.sh "$WLAND_MENU_FIXTURE"
           node desktop-smoke.mjs 'http://127.0.0.1:4182/site/?backend=odin-gpu&font=fonts/ipaexg.ttf'
           node desktop-smoke.mjs 'http://127.0.0.1:4182/site/?backend=odin-gpu&font=fonts/ipaexg.ttf&runtime=odin'
+          node pty-terminal-smoke.mjs 'http://127.0.0.1:4182/site/'
           node smoke.mjs 'http://127.0.0.1:4182/site/linux/?runtime=odin'
           node smoke.mjs 'http://127.0.0.1:4182/site/linux/?cpu=odin'
           node runtime-smoke.mjs 'http://127.0.0.1:4182/site/linux/'

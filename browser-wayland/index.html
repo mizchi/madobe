@@ -12,9 +12,11 @@
   body { max-width: 58rem; margin: 1.5rem auto; padding: 0 1rem; }
   h1 { margin: 0; font-size: 1.65rem; } h2 { font-size: 1rem; margin-bottom: .35rem; }
   #status { color: #a9dad5; } #desktop { position: relative; height: min(36rem, 75vh); overflow: hidden; background: #263238; border: 1px solid #617678; }
+  .pty #desktop { background: #141820; padding: 4px; }
   pre { height: 12rem; overflow: auto; margin: 0; padding: .8rem; background: #080d11; white-space: pre-wrap; }
   .tile body { margin: 0; padding: 0; max-width: none; height: 100dvh; display: flex; flex-direction: column; font-size: 12px; }
   .tile header, .tile .diagnostics { display: none; }
+  .pty .diagnostics { display: none; }
   .tile #desktop { flex: 1; min-height: 0; border: 0; }
   .managed, .managed #desktop { background: transparent; }
   .managed #bar { display: none; }
@@ -23,8 +25,10 @@
   .tile #bar { padding: 2px 6px; }
   #status { margin: 0; }
   details { padding: .2rem 0; }
+  .pty details:not([open]) > :not(summary) { display: none; }
   summary { cursor: pointer; }
   #bar { position: relative; }
+  .pty #bar { z-index: 1; }
   .tile #timings { position: absolute; z-index: 1; margin: 0; background: #141820; padding: .5em .5em .5em 2em; }
   .tile #status[data-error] { color: #ffacac; }
   #shared-files .controls { padding: .5rem; background: #141820; }
@@ -39,7 +43,7 @@
 </style>
 <header><h1>Linux / Wayland 入力デモ</h1>
 <p id="wev-help" data-en="Click the guest wev window and press a key. Wayland events appear below.">ゲストの wev ウィンドウをクリックして、キーを押してください。受け取った Wayland イベントが下に表示されます。</p>
-<p id="foot-help" hidden data-en="Click the terminal to run commands in the guest BusyBox shell.">端末をクリックすると、コンテナ内の BusyBox シェルでコマンドを実行できます。</p>
+<p id="foot-help" hidden data-en="Click the terminal to run commands in the guest BusyBox shell.">端末をクリックすると、ゲストの BusyBox シェルでコマンドを実行できます。</p>
 <nav><a href="?app=foot" data-en="Linux terminal">Linux ターミナル</a> · <a href="./" data-en="Input demo">入力デモ</a> · <a href="/desktop/" data-en="Desktop">デスクトップ</a></nav></header>
 <div id="bar"><p id="status" role="status">Linux を起動中…</p>
 <details id="shared-files" hidden><summary data-en="Shared folder /shared">共有フォルダー /shared</summary><div class="controls">

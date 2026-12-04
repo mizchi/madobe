@@ -9,8 +9,9 @@ import { layoutKey } from './keys.ts';
 import type { Frame, Shell } from '../shell.ts';
 
 function launchUrl() {
-  const guestURL = new URL('linux/?app=foot&tile', document.baseURI);
+  const guestURL = new URL('linux/?tile', document.baseURI);
   const params = new URLSearchParams(location.search);
+  guestURL.searchParams.set('app', params.get('terminal') === 'foot' ? 'foot' : 'pty');
   for (const name of ['runtime', 'jit', 'memory', 'agent', 'disk', 'boot', 'handoff', 'cpu', 'quantum', 'cpujit', 'profile', 'buffers', 'share', 'net', 'display', 'sound', 'keymap']) {
     const value = params.get(name);
     if (value !== null) guestURL.searchParams.set(name, value);
@@ -50,7 +51,7 @@ export function linuxTile(stage: HTMLElement, activeShell: () => Shell, focusShe
   const surfaces = new Map<string, GuestFrame>();
   const manifest: AppManifest = {
     id: 'linux', title: 'Linux ターミナル', kind: 'js', capabilities: [], multiInstance: false,
-    description: 'ブラウザ内の Linux コンテナで Wayland 端末を起動する',
+    description: 'ブラウザ内の Linux コンテナで端末を起動する',
     create(id) {
       const surface: GuestFrame = document.createElement('iframe');
       surface.title = text('Linux ターミナル', 'Linux Terminal');
@@ -80,7 +81,7 @@ export function linuxTile(stage: HTMLElement, activeShell: () => Shell, focusShe
         });
         const title = ready && doc?.title;
         if (title) children.push({ id: 'guest-title', role: 'paragraph', label: text('ゲストのウィンドウ名', 'Guest window title'), value: title });
-        // This is the VM startup log. The interactive PTY is owned by foot.
+        // This is the VM startup log, separate from the interactive terminal.
         const log = doc?.querySelector('#log')?.textContent?.slice(-4096);
         if (log) children.push({ id: 'diagnostics', role: 'log', label: text('Linux の起動ログ', 'Linux boot log'), value: log });
         const ids = children.map(node => node.id);

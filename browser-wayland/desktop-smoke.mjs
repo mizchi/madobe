@@ -4,6 +4,7 @@ import { observeLinuxLaunch, readLaunchTime } from "./launch-time.mjs";
 import { measureLongOutput, typeShellCommand } from "./terminal-input.mjs";
 
 const url = new URL(process.argv[2] || "http://127.0.0.1:4173/desktop/");
+url.searchParams.set("terminal", "foot");
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM,
   args: url.searchParams.get("backend") === "odin-gpu" ? ["--enable-unsafe-webgpu", "--use-angle=swiftshader"] : [],

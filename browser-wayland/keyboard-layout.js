@@ -5,10 +5,12 @@ const rows = [
   [[..."ZXCVBNM".split("").map(c => "Key" + c), "Comma", "Period", "Slash"], "zxcvbnm,./", "ZXCVBNM<>?", ";qjkxbmwvz"],
 ];
 const us = new Map();
+const usCharacters = new Map();
 for (const [codes, plain, shifted] of rows) {
   for (const [i, code] of codes.entries()) {
     us.set(plain[i], code);
     us.set(shifted[i], code);
+    usCharacters.set(code, [plain[i], shifted[i]]);
   }
 }
 const dvorak = new Map(rows.flatMap(([codes, , , keys]) => codes.map((code, i) => [code, us.get(keys[i])])));
@@ -35,4 +37,22 @@ export function installKeyboardLayout(desktop, layout, signal) {
     Object.defineProperty(event, "code", { value: code });
   }, options);
   window.addEventListener("blur", () => held.clear(), { signal });
+}
+
+// Ghostty consumes the character directly for printable keys and the physical
+// code for shortcuts such as Ctrl+C. The browser layout needs no translation.
+export function installPtyKeyboardLayout(desktop, layout, signal) {
+  if (layout !== "us" && layout !== "dvorak") return;
+  desktop.addEventListener("keydown", event => {
+    if (event.isComposing || event.keyCode === 229 || event.metaKey ||
+        event.getModifierState("AltGraph") || event.key === "Dead") return;
+    const code = layout === "dvorak" ? dvorak.get(event.code) : event.code;
+    const chars = usCharacters.get(code);
+    if (!chars) return;
+    const shifted = event.shiftKey !== (/^[a-z]$/.test(chars[0]) && event.getModifierState("CapsLock"));
+    Object.defineProperties(event, {
+      key: { value: chars[Number(shifted)] },
+      code: { value: code },
+    });
+  }, { capture: true, signal });
 }

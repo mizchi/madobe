@@ -61,6 +61,14 @@ def package_node(archive):
         source = pinned(f"{package}.apk", alpine + f"{package}-14.2.0-r6.apk", digest)
         with tarfile.open(fileobj=io.BytesIO(source), ignore_zeros=True) as tar:
             add(archive, "lib/" + soname, tar.extractfile("usr/lib/" + filename).read())
+    musl = pinned("musl.apk", alpine + "musl-1.2.5-r13.apk",
+                  "d616c430bcbe0bf452b7f6ea2669f2cad14e85644a7599f4f495115d021742ef")
+    with tarfile.open(fileobj=io.BytesIO(musl), ignore_zeros=True) as tar:
+        loader = "lib/ld-musl-aarch64.so.1"
+        add(archive, loader, tar.extractfile(loader).read(), 0o755)
+    add(archive, "license/MUSL-COPYRIGHT", pinned("MUSL-COPYRIGHT",
+        "https://git.musl-libc.org/cgit/musl/plain/COPYRIGHT?h=v1.2.5",
+        "f9bc4423732350eb0b3f7ed7e91d530298476f8fec0c6c427a1c04ade22655af"))
     add(archive, "license/GCC-COPYING3", pinned("COPYING3", gcc + "COPYING3", "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"))
     add(archive, "license/GCC-COPYING.RUNTIME", pinned("COPYING.RUNTIME", gcc + "COPYING.RUNTIME", "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74"))
 

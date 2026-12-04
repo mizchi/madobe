@@ -100,7 +100,6 @@ def foot_files():
     for pkg in json.loads(Path("foot-packages.json").read_text()):
         files.update(package_files(pkg["path"], pkg["sha256"], pkg["files"]))
     files.update(japanese_font())
-    files.update(desktop_commands())
     # This build uses HarfBuzz's Unicode data and the guest's FreeType and Graphite2.
     shaper = Path("harfbuzz/libharfbuzz.so.0.gz").read_bytes()
     if hashlib.sha256(shaper).hexdigest() != "b9f49dc5d9fe8effd90ce2ad23bb6c55ee0f2d29516dcd901d0e36068cc94a6f":
@@ -116,6 +115,15 @@ printf '\\033]2;Linux shell\\007'
     return files
 
 
+def write_console(base, commands):
+    layer = newc({
+        **commands,
+        "vm-init": Path("vm-init.sh").read_bytes(),
+        "etc/profile-pty": b"export PS1='linux $ '\nprintf '\\033]2;Linux shell\\007'\n",
+    }, ("root",))
+    Path("console.cpio.gz").write_bytes(gzip.compress(base + layer, mtime=0))
+
+
 if __name__ == "__main__":
     os.chdir(Path(__file__).resolve().parent)
     source = Path("../vendor/unkernel").resolve()
@@ -127,8 +135,11 @@ if __name__ == "__main__":
         raise SystemExit("Build the unkernel SDK and kernel with npm run build:unkernel first.")
     kernel, base, disk = split_kernel(bundle.read_bytes())
     Path("guest-data.kwsparse.gz").write_bytes(disk)
-    common = base + bytes(-len(base) % 4) + newc(common_files(), ("bin", "dev", "proc", "run", "tmp"))
-    foot = newc(foot_files())
+    base += bytes(-len(base) % 4)
+    common = base + newc(common_files(), ("bin", "dev", "proc", "run", "tmp"))
+    commands = desktop_commands()
+    foot = newc({**foot_files(), **commands})
+    write_console(base, commands)
     write_kernel_images(Path.cwd(), kernel)
     Path("guest.cpio.gz").write_bytes(gzip.compress(common, mtime=0))
     Path("foot.cpio.gz").write_bytes(gzip.compress(common + foot, mtime=0))

@@ -28,6 +28,10 @@ class Handler(SimpleHTTPRequestHandler):
             file = base.joinpath(*relative.parts[2:])
         elif relative.parts[:1] == ("desktop",):
             return str((base.parent / "proto-canvas" / "www").joinpath(*relative.parts[1:]))
+        if file == base / "ghostty-vt.wasm":
+            return str(base.parent / "proto-canvas" / "www" / file.name)
+        if file.parent == base / "terminal-renderer" and file.suffix == ".js":
+            return str(base.parent / "proto-canvas/node_modules/ghostty-web/dist" / file.name)
         if file.relative_to(base).parts[:1] == ("node_modules",):
             compressed = base / "http-gzip" / (str(file.relative_to(base)) + ".gz")
             if compressed.is_file():

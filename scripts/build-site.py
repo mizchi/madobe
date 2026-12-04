@@ -25,7 +25,7 @@ def page(source, destination, worker_path):
 
 
 if __name__ == "__main__":
-    for required in ("main.js", "gpu.wasm", "wgpu.js", "odin.js", "fonts/ipaexg.ttf"):
+    for required in ("main.js", "gpu.wasm", "wgpu.js", "odin.js", "ghostty-vt.wasm", "fonts/ipaexg.ttf"):
         if not (desktop / "www" / required).is_file():
             raise SystemExit(f"Missing desktop build artifact: {required}")
     if site.exists():
@@ -39,6 +39,11 @@ if __name__ == "__main__":
         asset = guest / "tools" / name
         if asset.is_file():
             copy(asset, linux / "tools" / name)
+    for name in ("console.cpio.gz", "pty-terminal.js"):
+        copy(guest / name, linux / name)
+    renderer = desktop / "node_modules/ghostty-web/dist"
+    for asset in renderer.glob("*.js"):
+        copy(asset, linux / "terminal-renderer" / asset.name)
     for name in ("host.wasm", "host-cpu.wasm", "runtime.mjs", "worker.mjs", "streams.mjs", "process.mjs", "jit.mjs", "disk.mjs", "snapshot.mjs", "shm-device.mjs", "shm-client.mjs", "mounts.mjs", "memory-fs.mjs", "p9.wasm", "ethernet.mjs", "gateway.mjs", "wisp.mjs", "gateway.wasm", "graphics-client.mjs", "graphics-device.mjs", "sound.wasm", "sound-client.mjs", "sound-device.mjs"):
         copy(guest / "odin-runtime" / name, linux / "odin-runtime" / name)
     copy(guest / "odin-guest/agent.cpio.gz", linux / "odin-guest/agent.cpio.gz")
