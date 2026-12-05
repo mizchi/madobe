@@ -64,7 +64,7 @@ Wayland 窓を選ぶと、「Linux からコピー」「Linux に貼り付け」
 
 ## Linux の実行ホストを切り替える
 
-unkernel / kwemu は 4 vCPU で起動する。「設定」→「Linux の起動設定」の「仮想 CPU 数」で 1・2・4 を選べ、URL の `?cpus=1` でも指定できる。2 または 4 で起動すると SMP カーネルを取得する。Odin ホストと実行ホストの引き継ぎは 1 vCPU で使う。Wayland セッションの復元では保存時の vCPU 数を使う。
+unkernel / kwemu は 4 vCPU で起動する。「設定」→「Linux の起動設定」の「仮想 CPU 数」で 1・2・4 を選べ、URL の `?cpus=1` でも指定できる。2 または 4 で起動すると SMP カーネルを取得する。Odin ホストと実行ホストの引き継ぎは 1 vCPU で使う。メモリを「自動」にすると、複数 vCPU の Wayland セッションには 128 MiB、それ以外には 96 MiB を割り当てる。Wayland セッションの復元では保存時の vCPU 数とメモリ容量を使う。
 
 デスクトップの URL に `?runtime=odin` を付けて「Linux ターミナル」を開くと、Madobe のホストがゲストを起動する。`?runtime=unkernel` が従来の SDK で、省略時もこちらを使う。描画方式の `backend` とは独立して選べる。手元で Odin ホストを使う場合は、このディレクトリで Odin と LLVM の wasm-ld、ld.lld を PATH に入れて `npm run build:odin-runtime` と `npm run build:odin-guest` を実行する。[Odin ホストで試す](https://mizchi.github.io/madobe/?runtime=odin&backend=odin-gpu&font=fonts/ipaexg.ttf) · [unkernel SDK で試す](https://mizchi.github.io/madobe/?runtime=unkernel&backend=odin-gpu&font=fonts/ipaexg.ttf)
 
@@ -73,7 +73,7 @@ unkernel / kwemu は 4 vCPU で起動する。「設定」→「Linux の起動�
 | VM の起動と入出力 | Odin/Wasm が Linux の起動引数、読み取り専用 initramfs、WASI の時計待ちと virtio-vsock の接続・転送・クレジット・切断を処理。ブラウザの Worker が WebAssembly JSPI、タイマー、乱数、メモリ間コピーを担当する。 |
 | プロセスと端末 | Madobe の kwtty クライアントが `exec` と `spawn`、stdin/stdout/stderr、PTY サイズ、シグナル、終了状態を扱う。ゲスト内では Odin で書いた静的 AArch64 ELF が fork/exec、Linux パイプ・PTY、シグナル、子の回収を担当する。このデモのゲストアカウントは root。 |
 | CPU、OS、アプリ | Wasm 版 Linux カーネルを使い、AArch64 実行器を `cpu=kwemu`、`cpu=hybrid`、`cpu=odin` から選べる。kwemu が生成したホットブロックの範囲と寿命を Odin 側で管理し、Worker で Wasm 関数として登録・解放する。`jit=0` でインタープリターに切り替えられる。Wayland の wland、foot、Alpine の ELF と initramfs は両ホストで共通。 |
-| VM の構成 | 1 CPU、タイルの設定は RAM 96 MiB、起動ごとに新しい rootfs。名前付き ext4 ディスクを任意で接続できる。NIC、共有ファイル、スナップショットに対応。SMP は今後の対象。 |
+| VM の構成 | unkernel / kwemu は既定で 4 vCPU、Odin は 1 vCPU。起動ごとに新しい rootfs。名前付き ext4 ディスク、NIC、共有ファイル、スナップショットに対応。 |
 
 ゲスト内のサービスも独立して選べる。`runtime=odin` は Odin ゲストを、`runtime=unkernel` は kwbox を既定とし、`agent=odin` または `agent=kwbox` で組み替えられる。Odin ゲストを選ぶと約 15.6 KB の圧縮 initramfs 層を追加する。[ゲスト内の実装](./odin-guest) · [クロスビルド](./build-guest-agent.py)
 

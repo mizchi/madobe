@@ -12,7 +12,7 @@ export function mountLinuxSettings(form: HTMLFormElement, saveVolume: (name: str
   const cpu = params.get('cpu') ?? (params.get('cpujit') === '1' ? 'hybrid' : 'kwemu');
   const runtime = params.get('runtime');
   profile.value = cpu === 'kwemu' ? (runtime === 'odin' ? 'host' : runtime ?? 'auto') : cpu;
-  memory.value = params.get('memory') ?? '96';
+  memory.value = params.get('memory') ?? '';
   const requestedCpus = params.get('cpus');
   let preferredCpus = requestedCpus === '1' || requestedCpus === '2' ? requestedCpus : '4';
   network.value = params.get('net') ?? 'none';
@@ -111,7 +111,7 @@ export function mountLinuxSettings(form: HTMLFormElement, saveVolume: (name: str
     next.delete('relay');
     if (!relay.disabled) servers.forEach(s => next.append('relay', s));
     set('disk', disk.value);
-    set('memory', memory.value === '96' ? '' : memory.value);
+    set('memory', memory.value);
     set('display', display.value === 'fb' ? 'fb' : '');
     set('sound', sound.checked ? '1' : '');
     set('share', !share.disabled && share.checked ? '1' : '');

@@ -33,7 +33,8 @@ status.dataset.runtime = runtime;
 const diskName = params.get("disk");
 const agent = params.get("agent") ?? (runtime === "odin" ? "odin" : "kwbox");
 status.dataset.agent = agent;
-const memoryMiB = Number(params.get("memory") ?? 96);
+const requestedMemory = params.get("memory");
+let memoryMiB = Number(requestedMemory ?? 96);
 const requestedApp = params.get("app");
 const directPty = requestedApp === "pty" && !framebuffer && runtime === "unkernel" && agent === "kwbox" && cpu === "kwemu"
   && diskName === null && !handoff && !share && !soundEnabled && !browserCompositor && !fetchNetwork
@@ -417,6 +418,10 @@ async function main() {
   }
   // Without an explicit override, the saved machine keeps its original CPU topology.
   const sessionCpus = saved && supportsSmp && requestedCpus === null ? saved.snapshot.cpus ?? 1 : cpus;
+  if (managed && requestedMemory === null) {
+    // The shared Wayland guest needs room for HiDPI buffers alongside the SMP kernel.
+    memoryMiB = saved ? JSON.parse(saved.profile)[3] : sessionCpus > 1 ? 128 : 96;
+  }
   const settings = [runtime, agent, cpu, memoryMiB, params.get("jit") !== "0", params.get("cpujit") === "1", diskName];
   // The original seven fields still identify existing single-CPU snapshots.
   if (sessionCpus > 1) settings.push(sessionCpus);

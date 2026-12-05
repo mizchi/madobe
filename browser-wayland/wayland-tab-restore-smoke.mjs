@@ -4,6 +4,7 @@ import { typeShellCommand } from "./terminal-input.mjs";
 
 const url = new URL(process.argv[2] ?? "http://127.0.0.1:4173/desktop/");
 const cpus = Number(url.searchParams.get("cpus") ?? (url.searchParams.get("runtime") === "odin" ? 1 : 4));
+const memory = url.searchParams.get("memory") ?? (cpus > 1 ? "128" : "96");
 const disk = "wayland-tab-test";
 url.searchParams.set("disk", disk);
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
@@ -68,9 +69,11 @@ try {
   page = await context.newPage();
   const automatic = new URL(url);
   automatic.searchParams.delete("cpus");
+  automatic.searchParams.delete("memory");
   await load(automatic);
   await terminal("wayland-2").waitFor({ timeout: 30000 });
   assert.equal(await page.frameLocator("iframe.wayland-session").locator("#status").getAttribute("data-cpus"), String(cpus));
+  assert.equal(await page.frameLocator("iframe.wayland-session").locator("#status").getAttribute("data-memory-mi-b"), memory);
   assert.equal(await terminal("wayland").isVisible(), false);
   await page.locator("#arrange-windows").click();
   await terminal("wayland").waitFor({ timeout: 4500 });
@@ -104,7 +107,7 @@ try {
   await explicit.locator("#resume-wayland").click();
   await explicit.frameLocator("iframe.wayland-session").locator("#status[data-restored]").waitFor({ state: "attached" });
   const restoredUrl = new URL(await explicit.locator('iframe.wayland-session').getAttribute('src'));
-  assert.equal(restoredUrl.searchParams.get("memory"), url.searchParams.get("memory") ?? "96");
+  assert.equal(restoredUrl.searchParams.get("memory"), memory);
   assert.equal(restoredUrl.searchParams.get("cpus"), String(cpus));
   assert.equal(await explicit.frameLocator("iframe.wayland-session").locator("#status").getAttribute("data-cpus"), String(cpus));
   assert.equal(restoredUrl.searchParams.get("disk"), disk);

@@ -21,7 +21,10 @@ try {
 
   await page.locator('[data-launch="wayland"]').click();
   await terminal("wayland").waitFor();
-  await guest.locator("#status[data-shell][data-scale='2']").waitFor({ state: "attached" });
+  const machine = guest.locator("#status[data-shell][data-scale='2']");
+  const multiCpu = Number(url.searchParams.get("cpus") ?? (url.searchParams.get("runtime") === "odin" ? 1 : 4)) > 1;
+  await machine.waitFor({ state: "attached" });
+  assert.equal(await machine.getAttribute("data-memory-mi-b"), url.searchParams.get("memory") ?? (multiCpu ? "128" : "96"));
   await page.waitForFunction(() => {
     const frame = document.querySelector(".wayland-session");
     const canvas = frame.contentDocument.querySelector("[data-wayland-tile='wayland'] canvas[tabindex]");
