@@ -231,6 +231,31 @@ async function step(name, fn) {
     await page.evaluate(() => window.platform.close('evil'));
   });
 
+  await step('アプリ一覧には固有の SVG があり、アイコンを押して起動できる', async () => {
+    const ids = ['todo', 'settings', 'notes', 'calendar', 'chat', 'terminal'];
+    const icons = await page.locator('#installed button').evaluateAll((buttons, ids) =>
+      buttons.filter(button => ids.includes(button.dataset.launch)).map(button => {
+        const svg = button.querySelector('svg[aria-hidden="true"]');
+        return svg ? svg.innerHTML : null;
+      }), ids);
+    assert.equal(icons.length, ids.length);
+    assert.ok(icons.every(Boolean));
+    assert.equal(new Set(icons).size, ids.length);
+    const fallback = page.locator('#installed [data-launch="evil"] svg');
+    assert.equal(await fallback.count(), 1);
+    assert.ok(!icons.includes(await fallback.innerHTML()));
+
+    const chat = page.getByRole('button', { name: 'Chat を開く' });
+    await chat.focus();
+    await page.evaluate(() => new Promise(resolve => {
+      window.shell.onChange();
+      requestAnimationFrame(() => requestAnimationFrame(resolve));
+    }));
+    assert.equal(await chat.evaluate(button => button === document.activeElement), true);
+    await chat.locator('svg').click();
+    await page.waitForFunction(() => window.shell.windows().some(w => w.id === 'chat'));
+  });
+
   await step('最後までページエラーなし', async () => assert.deepEqual(errors, []));
   await browser.close();
   server.close();

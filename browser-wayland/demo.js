@@ -3,7 +3,7 @@ import { serveDesktopGuest } from "./desktop-guest.js";
 import { bindLocale, setText, text as tr } from "./guest-locale.js";
 import { processMonitor } from "./process-monitor.js";
 import { machineControls } from "./machine-controls.js";
-import referenceKernel, {hybridKernel,odinKernel} from "./kernel-asset.js";
+import referenceKernel, {hybridKernel,odinKernel,smpKernel} from "./kernel-asset.js";
 import { openGuestDisk } from "./guest-disk.js";
 import { guestBootImage } from "./guest-agent.js";
 import { installKeyboardLayout } from "./keyboard-layout.js";
@@ -23,10 +23,12 @@ const relayServers = wispNetwork ? params.getAll("relay") : [];
 const fetchNetwork = params.get("net") === "fetch" || wispNetwork;
 const share = params.get("share") === "1";
 const browserCompositor = kwshm || bufferMode === "copy";
-const kernelURL = cpu==="odin" ? odinKernel : cpu === "hybrid" ? hybridKernel : referenceKernel;
 let runtime = params.get("runtime") ?? (cpu !== "kwemu" || kwshm || share || fetchNetwork || framebuffer || soundEnabled ? "odin" : "unkernel");
 status.dataset.cpu = cpu;
 const handoff = params.get("handoff") === "1";
+const supportsSmp = runtime === "unkernel" && cpu === "kwemu" && !handoff;
+const requestedCpus = params.get("cpus");
+const cpus = Number(requestedCpus ?? (supportsSmp ? 4 : 1));
 status.dataset.runtime = runtime;
 const diskName = params.get("disk");
 const agent = params.get("agent") ?? (runtime === "odin" ? "odin" : "kwbox");
@@ -110,12 +112,13 @@ function append(text) {
 async function captureGuest(guest, commit) {
   const start = performance.now();
   let writing = false;
+  const options = commit ? { commit: (snapshot, signal) => {
+    writing = true;
+    return commit(snapshot, signal);
+  }} : undefined;
   for (;;) {
     try {
-      return await guest.snapshot({ commit: (snapshot, signal) => {
-        writing = true;
-        return commit(snapshot, signal);
-      }});
+      return await guest.snapshot(options);
     } catch (error) {
       if (runtime !== "unkernel" || writing || performance.now() - start > 7000 ||
           !/snapshot: (?:errno 16\b|.* in flight\b)/i.test(error.message)) throw error;
@@ -145,7 +148,7 @@ function dispose() {
   lifetime.abort();
 }
 
-async function kernelForLaunch(loadKernelModule) {
+async function kernelForLaunch(loadKernelModule, kernelURL) {
   const cache = params.has("tile") && window.frameElement?.madobeKernelCache;
   if (!cache) return handoff ? loadKernelModule(kernelURL,{signal:lifetime.signal}) : kernelURL;
   const start = performance.now();
@@ -165,7 +168,7 @@ async function kernelForLaunch(loadKernelModule) {
   return module;
 }
 
-async function readCheckpoint(initrd) {
+async function readCheckpoint(initrd, kernelURL, cpus) {
   const cache = window.frameElement?.madobeKernelCache;
   if (params.get("boot") !== "checkpoint" || diskName !== null || !cache) return;
   const response = await fetch(new URL("boot-revisions.json",import.meta.url),{cache:"no-cache",signal:lifetime.signal});
@@ -176,19 +179,20 @@ async function readCheckpoint(initrd) {
   if (framebuffer) inputs.push("odin-fb/demo.cpio.gz");
   if (agent === "odin") inputs.push("odin-guest/agent.cpio.gz");
   if (inputs.some(name => !versions[name])) return;
-  const key = [runtime,agent,bufferMode,memoryMiB,handoff,fetchNetwork,JSON.stringify(relayServers),params.get("jit") !== "0",...inputs.map(name => versions[name])].join("/");
+  const key = [runtime,agent,bufferMode,memoryMiB,cpus,handoff,fetchNetwork,JSON.stringify(relayServers),params.get("jit") !== "0",...inputs.map(name => versions[name])].join("/");
   const bytes = cache.readCheckpoint(key);
   return {cache,key,bytes:bytes && new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength)};
 }
 
-async function boot(provider, saved) {
+async function boot(provider, cpus, saved) {
   if (![96, 128, 256].includes(memoryMiB)) throw new Error(tr("メモリは 96、128、256 MiB から指定してください", "Choose 96, 128, or 256 MiB of memory."));
   if(wispNetwork && !relayServers.length) throw new Error(tr("Wisp 中継サーバーの URL を relay で指定してください", "Specify a Wisp relay URL with relay."));
   const start = performance.now();
   let kernelStart;
+  const kernelURL = cpus > 1 ? smpKernel : cpu === "odin" ? odinKernel : cpu === "hybrid" ? hybridKernel : referenceKernel;
   const initrd = directPty ? "console.cpio.gz" : app === "foot" ? "foot.cpio.gz" : "guest.cpio.gz";
   const checkpointEnabled = params.get("boot") === "checkpoint" && params.has("tile") && diskName === null;
-  const loading = checkpointEnabled ? readCheckpoint(initrd).catch(() => {
+  const loading = checkpointEnabled ? readCheckpoint(initrd, kernelURL, cpus).catch(() => {
     lifetime.signal.throwIfAborted();
     return undefined;
   }) : undefined;
@@ -197,11 +201,11 @@ async function boot(provider, saved) {
   if(soundEnabled) layers.push(new URL("odin-pcm/demo.cpio.gz",import.meta.url));
   const image = () => guestBootImage(new URL(initrd, import.meta.url), agent, lifetime.signal, layers);
   const [kernel, checkpoint, volume, initialImage] = await Promise.all([
-    kernelForLaunch(provider.loadKernelModule), loading,
+    kernelForLaunch(provider.loadKernelModule, kernelURL), loading,
     openGuestDisk(diskName, import.meta.url, lifetime.signal), checkpointEnabled || saved ? undefined : image(),
   ]);
   const options = {
-    kernel, cpu, cpuJit:params.get("cpujit")==="1", cpuProfile:params.get("profile")==="1", cpuQuantum:params.has("quantum") ? Number(params.get("quantum")) : undefined, disks:volume.disks, worker:true, cpus:1, jit:params.get("jit") !== "0", memoryMiB,
+    kernel, cpu, cpuJit:params.get("cpujit")==="1", cpuProfile:params.get("profile")==="1", cpuQuantum:params.has("quantum") ? Number(params.get("quantum")) : undefined, disks:volume.disks, worker:true, cpus, jit:params.get("jit") !== "0", memoryMiB,
     memoryFallbackMiB:[], signal:lifetime.signal,
     ...(handoff ? {shm:false,net:false} : kwshm ? {shm:true} : {}),
     ...(framebuffer ? {display:{width:320,height:192,dpi:96},shm:false,net:false} : {}),
@@ -242,6 +246,13 @@ async function boot(provider, saved) {
   }
   vm = await provider.createKernel({...options,...(initialImage ?? await image())});
   return {start,kernelStart,checkpoint,options};
+}
+
+function reportCpus(cpus) {
+  const actual = vm.stats?.().cpus ?? 1;
+  if (actual !== cpus) throw new Error(tr(`Linux は ${actual} vCPU で起動しました。設定値は ${cpus} です。`,
+    `Linux started with ${actual} vCPU(s), but ${cpus} were requested.`));
+  status.dataset.cpus = String(actual);
 }
 
 async function readIdentity({ start, kernelStart }) {
@@ -288,7 +299,8 @@ async function runPtyTerminal(providerReady, embedded) {
     import("./pty-terminal.js").then(module => module.loadPtyRenderer()),
     providerReady.then(async provider => {
       timing("modules", "ページと JS モジュール");
-      const { options } = await boot(provider);
+      const { options } = await boot(provider, cpus);
+      reportCpus(cpus);
       return { provider, options };
     }),
   ]);
@@ -374,6 +386,11 @@ async function main() {
   if(cpu==="odin" && (handoff||runtime!=="odin"))throw new Error(tr("独立 CPU は Odin 専用カーネルを使います。ホストの引き継ぎには共通カーネルを選択してください。", "The independent CPU uses an Odin-only kernel. Select the common kernel to transfer the guest."));
   if (cpu !== "kwemu" && cpu !== "hybrid" && cpu !== "odin") throw new Error("Unknown AArch64 CPU: "+cpu);
   if (runtime !== "unkernel" && runtime !== "odin") throw new Error("Unknown Linux runtime: " + runtime);
+  if (![1, 2, 4].includes(cpus)) throw new Error(tr("vCPU 数は 1、2、4 から選んでください。", "Choose 1, 2, or 4 vCPUs."));
+  if (cpus > 1 && !supportsSmp) {
+    throw new Error(tr("複数 vCPU には unkernel / kwemu が必要です。ホスト引き継ぎは無効にしてください。",
+      "Multiple vCPUs require unkernel / kwemu with host transfer turned off."));
+  }
   const loadProvider = name => name === "odin"
     ? import("./odin-runtime/runtime.mjs")
     : import("./node_modules/unkernel/dist/web.mjs");
@@ -385,7 +402,6 @@ async function main() {
   timing("modules", "ページと JS モジュール");
   let storage, saved, options;
   // Only the session relay keeps Wayland clients alive when the viewer detaches.
-  const profile = JSON.stringify([runtime, agent, cpu, memoryMiB, params.get("jit") !== "0", params.get("cpujit") === "1", diskName]);
   if (managed && !browserCompositor && checkpointMode !== "keep") {
     try {
       const { openTabSession, launchOptions } = await import("./tab-session.js");
@@ -398,16 +414,23 @@ async function main() {
       if (checkpointMode === "restore") throw error;
       storage = undefined;
     }
-    if (saved && saved.profile !== profile) {
-      managed.notice("保存したセッションと起動設定が一致しません。保存データは保持しています。",
-        "Startup settings differ from the saved session. The saved data is still available.");
-      throw new Error(tr("保存時の起動設定で再試行してください。", "Retry with the saved startup settings."));
-    }
+  }
+  // Without an explicit override, the saved machine keeps its original CPU topology.
+  const sessionCpus = saved && supportsSmp && requestedCpus === null ? saved.snapshot.cpus ?? 1 : cpus;
+  const settings = [runtime, agent, cpu, memoryMiB, params.get("jit") !== "0", params.get("cpujit") === "1", diskName];
+  // The original seven fields still identify existing single-CPU snapshots.
+  if (sessionCpus > 1) settings.push(sessionCpus);
+  const profile = JSON.stringify(settings);
+  if (saved && saved.profile !== profile) {
+    managed.notice("保存したセッションと起動設定が一致しません。保存データは保持しています。",
+      "Startup settings differ from the saved session. The saved data is still available.");
+    throw new Error(tr("保存時の起動設定で再試行してください。", "Retry with the saved startup settings."));
   }
   if (checkpointMode === "restore" && !saved) {
     throw new Error(tr("保存したセッションを開けませんでした。別のタブで利用中か、すでに復元済みです。", "Could not open the saved session. It may be in use in another tab or already restored."));
   }
-  const bootTimes = await boot(provider, saved);
+  const bootTimes = await boot(provider, sessionCpus, saved);
+  reportCpus(sessionCpus);
   if (storage) bootTimes.tab = { storage, profile, options };
   if (embedded && !managed) window.addEventListener("madobe-focus", () => {
     if (framebuffer) document.querySelector("#desktop canvas")?.focus();
@@ -418,7 +441,7 @@ async function main() {
       const {cache,key}=bootTimes.checkpoint;
       try {
         await readIdentity(bootTimes);
-        const bytes=runtime==="odin"?await vm.snapshot({format:"bytes"}):provider.encodeSnapshot(await vm.snapshot());
+        const bytes=runtime==="odin"?await vm.snapshot({format:"bytes"}):provider.encodeSnapshot(await captureGuest(vm));
         lifetime.signal.throwIfAborted();
         cache.writeCheckpoint(key,bytes);status.dataset.checkpoint="stored";
       } catch(error) {lifetime.signal.throwIfAborted();append("起動チェックポイントを保存できませんでした　"+error+"\n");}
@@ -563,7 +586,7 @@ async function runWayland({ createStreamLink, createWland, ROLE_TOPLEVEL },provi
     try {
       const bytes = runtime === "odin"
         ? await vm.snapshot({format:"bytes"})
-        : provider.encodeSnapshot(await vm.snapshot());
+        : provider.encodeSnapshot(await captureGuest(vm));
       lifetime.signal.throwIfAborted();
       status.dataset.checkpointBytes = String(bytes.length);
       cache.writeCheckpoint(key,bytes);

@@ -11,6 +11,7 @@
 //   4 IME     u8 有効, f32 x, y, w, h (キャレット)
 //   5 CURSOR  u8 種類
 //   6 QUIT
+//   7 COPY    UTF-8 text for the system clipboard
 // 標準出力 (描画 → Node): 1 行 1 つの JSON。ready / size / down / move / up / wheel / key / text / preedit / frame / captured / close / error
 package renderer
 
@@ -36,6 +37,7 @@ MSG_CAPTURE :: 3
 MSG_IME :: 4
 MSG_CURSOR :: 5
 MSG_QUIT :: 6
+MSG_COPY :: 7
 
 OP_RECT :: 1
 OP_TEXT :: 2
@@ -229,6 +231,8 @@ handle :: proc(body: []u8) {
 				id = .NWSE_RESIZE
 			case 7:
 				id = .NESW_RESIZE
+			case 8:
+				id = .TEXT
 			case:
 				id = .DEFAULT
 			}
@@ -237,6 +241,11 @@ handle :: proc(body: []u8) {
 		}
 	case MSG_QUIT:
 		quit = true
+	case MSG_COPY:
+		if window != nil {
+			text := strings.clone_to_cstring(string(r.b[r.i:]), context.temp_allocator)
+			if !sdl.SetClipboardText(text) do emit(`{"t":"error","message":"Could not copy the selected text"}`)
+		}
 	}
 	delete(body)
 }

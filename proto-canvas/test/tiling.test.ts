@@ -126,10 +126,87 @@ test('shell: Escape でドラッグを取り消す', () => {
   assert.equal(JSON.stringify(shell.tiles), before);
 });
 
+test('shell: 左上のロックで窓ごとに移動とリサイズを切り替える', () => {
+  const shell = make();
+  shell.animations = false;
+  shell.freePlacement = true;
+  const tile = (app: string) => shell.frame(1200, 700).windows.find(w => w.app === app)!.tile;
+  const drag = (x: number, y: number) => {
+    shell.pointerDown(x, y);
+    shell.pointerMove(x - 55, y + 90);
+    shell.pointerUp();
+  };
+  const notes = tile('notes');
+  const settings = tile('settings');
+  drag(notes.x + 90, notes.y + 15);
+  drag(notes.x + notes.w - 2, notes.y + 100);
+  assert.deepEqual(tile('notes'), notes, '初期状態ではタイトルバーと角のドラッグで動かない');
+
+  shell.pointerDown(notes.x + 16, notes.y + 15);
+  shell.pointerUp();
+  drag(notes.x + 90, notes.y + 15);
+  const moved = tile('notes');
+  assert.notDeepEqual(moved, notes);
+  drag(settings.x + 88, settings.y + 15);
+  assert.deepEqual(tile('settings'), settings, '隣の窓は固定のまま');
+
+  shell.pointerDown(moved.x + 16, moved.y + 15);
+  shell.pointerUp();
+  drag(moved.x + 88, moved.y + 15);
+  assert.deepEqual(tile('notes'), moved, 'もう一度押すと現在の位置で固定する');
+});
+
+test('shell: 上下に並ぶ下側の窓はタイトルバーを下に引くと通常の大きさで動く', () => {
+  const shell = make();
+  shell.animations = false;
+  shell.freePlacement = true;
+  shell.toggleFloating('notes');
+  const tile = () => shell.frame(1200, 700).windows.find(w => w.app === 'notes')!.tile;
+  const before = tile();
+  const x = before.x + before.w / 2, y = before.y + 15;
+  shell.pointerDown(x, y);
+  shell.pointerMove(x, y + 2);
+  assert.deepEqual(tile(), before);
+  shell.pointerMove(x, y + 90);
+  const during = tile();
+  assert.equal(during.y, before.y + 90);
+  assert.equal(during.x + during.w / 2, x);
+  assert.ok(during.w < before.w && during.h < before.h);
+  shell.pointerUp();
+  assert.deepEqual(tile(), during);
+});
+
+test('shell: 上端の中央では最大化し、ペーンの中央ではそのペーンに収まる', () => {
+  const shell = make();
+  shell.animations = false;
+  shell.freePlacement = true;
+  shell.toggleFloating('todo');
+  const frame = () => shell.frame(1200, 700);
+  const initial = frame();
+  const todo = initial.windows.find(w => w.app === 'todo')!.tile;
+  const settings = initial.windows.find(w => w.app === 'settings')!.tile;
+  const notes = initial.windows.find(w => w.app === 'notes')!.tile;
+  const preview = () => frame().ops.find(op => op[0] === 'rect' && op[1].stroke === 'accent' && op[1].dash);
+  const outline = (r: typeof todo) => ['rect', { ...r, radius: 10, stroke: 'accent', dash: true, lineWidth: 2 }];
+
+  shell.pointerDown(todo.x + 60, todo.y + 15);
+  shell.pointerMove(600, 2);
+  assert.deepEqual(preview(), outline({ x: 8, y: 8, w: 1184, h: 684 }));
+  shell.pointerMove(settings.x + settings.w / 2, 2);
+  assert.deepEqual(preview(), outline(settings), 'ペーン上端の中央では全画面に広げない');
+  shell.pointerMove(notes.x + notes.w / 2, notes.y + notes.h / 2);
+  assert.deepEqual(preview(), outline(notes), '下段に向けたドラッグでも枠が出る');
+  shell.pointerUp();
+  assert.equal(shell.zoomed, null);
+  assert.deepEqual(frame().windows.at(-1)?.tile, notes);
+  assert.equal(frame().windows.at(-1)?.app, 'todo');
+});
+
 test('shell: 移動済みの窓は、空き領域に表示した枠へドロップで収まる', () => {
   const shell = make();
   shell.animations = false;
   shell.freePlacement = true;
+  shell.toggleFloating('notes');
   const notes = { x: 580, y: 40, w: 300, h: 260 };
   const todo = { x: 8, y: 8, w: 400, h: 684 };
   const settings = { x: 8, y: 470, w: 1184, h: 222 };
@@ -169,12 +246,22 @@ test('shell: 移動済みの窓は、空き領域に表示した枠へドロッ�
   assert.deepEqual(tile(after, 'todo'), todo);
   assert.deepEqual(tile(after, 'settings'), settings);
   assert.deepEqual(shell.getLayout().placements?.find(p => p.app === 'notes')?.rect, vacancy);
+
+  const x = vacancy.x + vacancy.w / 2;
+  shell.pointerDown(x, vacancy.y + 15);
+  shell.pointerMove(x, vacancy.y + 140);
+  const restored = { x: x - notes.w / 2, y: vacancy.y + 125, w: notes.w, h: notes.h };
+  assert.deepEqual(tile(frame(), 'notes'), restored);
+  assert.equal(preview(frame()), undefined, '引き離した直後に同じ空き領域へ再スナップしない');
+  shell.pointerUp();
+  assert.deepEqual(tile(frame(), 'notes'), restored);
 });
 
 test('shell: 角のリサイズは隣の窓と作業領域に吸着し、離すと自由に動く', () => {
   const shell = make();
   shell.animations = false;
   shell.freePlacement = true;
+  shell.toggleFloating('notes');
   const notes = { x: 100, y: 160, w: 300, h: 260 };
   const todo = { x: 500, y: 135, w: 260, h: 430 };
   shell.placements = [

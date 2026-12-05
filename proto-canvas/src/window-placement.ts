@@ -1,8 +1,12 @@
 import type { AppId, Rect } from './protocol.ts';
 
+export type WindowSize = Pick<Rect, 'w' | 'h'>;
+
 export interface WindowPlacement {
   app: AppId;
   rect: Rect;
+  /** Tiles and filled vacancies retain their bounds until dragged out. */
+  attached?: boolean;
 }
 
 export type ResizeEdge = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
@@ -12,10 +16,17 @@ const RESIZE_SNAP_DISTANCE = 12;
 
 const clamp = (n: number, low: number, high: number) => Math.max(low, Math.min(high, n));
 
-export function fitWindow(rect: Rect, area: Rect): Rect {
+export function fitWindow(rect: Rect, area: Rect, visibleHeight?: number): Rect {
   const w = Math.max(1, Math.min(rect.w, area.w));
   const h = Math.max(1, Math.min(rect.h, area.h));
-  return { x: clamp(rect.x, area.x, area.x + area.w - w), y: clamp(rect.y, area.y, area.y + area.h - h), w, h };
+  return { x: clamp(rect.x, area.x, area.x + area.w - w), y: clamp(rect.y, area.y, area.y + area.h - Math.min(h, visibleHeight ?? h)), w, h };
+}
+
+export function defaultWindowSize(attached: Rect, area: Rect, minimum: WindowSize): WindowSize {
+  return {
+    w: Math.max(minimum.w, Math.round(Math.min(attached.w * 0.82, area.w * 0.68, 840))),
+    h: Math.max(minimum.h, Math.round(Math.min(attached.h * 0.8, area.h * 0.66, 620))),
+  };
 }
 
 /** Find the largest empty rectangle containing the pointer, bounded by the work area or other windows. */

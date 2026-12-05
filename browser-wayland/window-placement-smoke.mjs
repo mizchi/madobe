@@ -11,6 +11,13 @@ try {
   await page.locator('[data-launch="linux"]').click();
   const guest = page.frameLocator("iframe.linux-surface");
   await guest.locator("#status[data-shell]").waitFor();
+  const terminal = guest.locator("#desktop canvas");
+  for (const app of ["notes", "linux"]) {
+    const lock = page.locator(`[data-float-win="${app}"]`);
+    assert.equal(await lock.getAttribute("aria-pressed"), "true");
+    await lock.click();
+    await lock.and(page.locator('[aria-pressed="false"]')).waitFor();
+  }
   const windowRect = app => page.evaluate(app => window.lastFrame.windows.find(w => w.app === app).tile, app);
   const settle = () => page.waitForFunction(() => !window.lastFrame.animating);
   const canvas = await page.locator("#screen").boundingBox();
@@ -26,7 +33,7 @@ try {
     await settle();
   };
   const run = async (command, title) => {
-    await guest.locator("#desktop").click();
+    await terminal.click();
     await typeShellCommand(page, command);
     await page.keyboard.press("Enter");
     await page.waitForFunction(title => document.querySelector("iframe")?.contentDocument.title.startsWith(title), title);
@@ -36,13 +43,13 @@ try {
   const start = await windowRect("linux");
   const notes = await windowRect("notes");
   const before = await run('printf "\\033]2;before-%s:%s\\007" "$$" "$(stty size)"', "before-");
-  await drag(notes.x + 20, notes.y + 15, 75, -100, true);
+  await drag(notes.x + 28, notes.y + 15, 75, -100, true);
   assert.equal(await page.evaluate(() => window.shell.getLayout().placements), undefined, "Escape must discard the drag");
   await page.waitForFunction(notes => {
     const rect = window.lastFrame.windows.find(w => w.app === "notes").tile;
     return rect.x === notes.x && rect.y === notes.y;
   }, notes);
-  await drag(notes.x + 20, notes.y + 15, start.x - notes.x + 80, start.y - notes.y + 65);
+  await drag(notes.x + 28, notes.y + 15, start.x - notes.x + 80, start.y - notes.y + 65);
   assert.deepEqual(await windowRect("linux"), start, "moving Notes must preserve the guest rectangle");
   const overlap = await windowRect("notes");
   assert.notDeepEqual(overlap, notes);
@@ -52,6 +59,7 @@ try {
   await page.waitForFunction(({x, y}) => document.elementFromPoint(x, y)?.tagName === "IFRAME", point);
 
   const corner = { x: start.x + start.w - 2, y: start.y + start.h - 2 };
+  const oldTerminalHeight = await terminal.evaluate(node => node.height);
   await page.mouse.move(canvas.x + corner.x, canvas.y + corner.y);
   await page.waitForFunction(() => document.querySelector("#screen").style.cursor === "nwse-resize");
   await drag(corner.x, corner.y, -92, -78);
@@ -59,6 +67,8 @@ try {
   assert.equal(Math.round(resized.w), Math.round(start.w - 92));
   assert.equal(Math.round(resized.h), Math.round(start.h - 78));
   assert.deepEqual(await windowRect("notes"), overlap);
+  const frame = await (await page.locator("iframe.linux-surface").elementHandle()).contentFrame();
+  await frame.waitForFunction(height => document.querySelector("#desktop canvas")?.height < height, oldTerminalHeight);
   const after = await run('printf "\\033]2;after-%s:%s\\007" "$$" "$(stty size)"', "after-");
   assert.equal(after.split(":")[0].slice(6), before.split(":")[0].slice(7), "resizing must keep the same PTY process");
   assert.notEqual(after.split(":")[1], before.split(":")[1], "the guest PTY grid must follow the new size");
@@ -74,13 +84,14 @@ try {
   await guest.locator("#status[data-shell]").waitFor();
   await settle();
   assert.deepEqual(await windowRect("linux"), resized, "manual positions must survive reload");
-  const grab = { x: resized.x + 20, y: resized.y + 15 };
-  await drag(grab.x, grab.y, 120, -grab.y + 2, true);
+  const grab = { x: resized.x + 28, y: resized.y + 15 };
+  const toTop = [canvas.width / 2 - grab.x, 2 - grab.y];
+  await drag(grab.x, grab.y, ...toTop, true);
   assert.equal(await page.evaluate(() => window.shell.zoomed), null);
   await page.waitForFunction(rect => window.lastFrame.windows.find(w => w.app === "linux").tile.y === rect.y, resized);
 
   const maximize = async () => {
-    await drag(grab.x, grab.y, 120, -grab.y + 2);
+    await drag(grab.x, grab.y, ...toTop);
     await page.waitForFunction(() => window.shell.zoomed === "linux" && !window.lastFrame.animating &&
       window.lastFrame.windows.find(w => w.app === "linux").tile.w > 600);
     return windowRect("linux");
@@ -110,7 +121,7 @@ try {
 
   const slot = await windowRect("notes");
   const neighbor = await windowRect("linux");
-  await drag(slot.x + 20, slot.y + 15, neighbor.x - slot.x + 80, neighbor.y - slot.y + 65);
+  await drag(slot.x + 28, slot.y + 15, neighbor.x - slot.x + 80, neighbor.y - slot.y + 65);
   const floating = await windowRect("notes");
   await drag(floating.x + floating.w - 2, floating.y + floating.h - 2, -120, -100);
   const small = await windowRect("notes");
@@ -123,7 +134,7 @@ try {
     return background === undefined ? color : color !== background;
   };
   const background = await page.evaluate(samplePixel, sample);
-  await page.mouse.move(canvas.x + small.x + 20, canvas.y + small.y + 15);
+  await page.mouse.move(canvas.x + small.x + 28, canvas.y + small.y + 15);
   await page.mouse.down();
   await page.mouse.move(canvas.x + slot.x + slot.w / 2, canvas.y + slot.y + slot.h / 2, { steps: 8 });
   await page.waitForFunction(samplePixel, { ...sample, background });

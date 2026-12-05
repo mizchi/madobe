@@ -22,6 +22,7 @@ try {
     const status = frame.locator("#status[data-shell], #status[data-error]");
     await status.waitFor();
     assert.equal(await status.getAttribute("data-error"), null, await status.textContent());
+    assert.equal(await status.getAttribute("data-cpus"), url.searchParams.get("cpus") ?? "4");
     await page.waitForFunction(() => window.lastFrame && !window.lastFrame.animating);
     await frame.locator("#desktop canvas").click();
     return frame;

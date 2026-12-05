@@ -131,6 +131,7 @@ test('shell: 受け口へ運ぶと最小化してドックに入り、札を押�
 test('自由配置の左上リサイズは右下を固定し、画面の端と最小サイズで止まる', () => {
   const shell = make();
   shell.freePlacement = true;
+  shell.toggleFloating('notes');
   shell.animations = false;
   const time = { now: 0 };
   const notes = tileOf(shell, 'notes', time)!;

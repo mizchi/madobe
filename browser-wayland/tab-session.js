@@ -1,7 +1,7 @@
 const database = "madobe-wayland";
 const records = "sessions";
 const metadata = "metadata";
-const launchKeys = ["runtime", "agent", "cpu", "jit", "cpujit", "memory", "buffers", "keymap", "disk"];
+const launchKeys = ["runtime", "agent", "cpu", "cpus", "jit", "cpujit", "memory", "buffers", "keymap", "disk"];
 
 export function launchOptions(params) {
   return Object.fromEntries(launchKeys.filter(key => params.has(key)).map(key => [key, params.get(key)]));
@@ -11,13 +11,15 @@ function describe(record) {
   if (record?.version !== 1 || !record.snapshot || !record.tty || !Array.isArray(record.windows)) return;
   let profile;
   try { profile = JSON.parse(record.profile); } catch { return; }
-  if (!Array.isArray(profile) || profile.length !== 7) return;
-  const [runtime, agent, cpu, memory, jit, cpujit, disk] = profile;
+  if (!Array.isArray(profile) || ![7, 8].includes(profile.length)) return;
+  const [runtime, agent, cpu, memory, jit, cpujit, disk, cpus = 1] = profile;
   const options = launchOptions(new URLSearchParams(record.options));
   Object.assign(options, {
     runtime, agent, cpu, memory: String(memory), jit: jit ? "1" : "0", cpujit: cpujit ? "1" : "0",
     buffers: "session",
   });
+  if (cpus === 1) delete options.cpus;
+  else options.cpus = String(cpus);
   if (disk === null) delete options.disk;
   else options.disk = disk;
   return {
@@ -72,7 +74,11 @@ export async function readTabSessionMetadata(scope) {
     const entry = index.get(scope);
     let legacy;
     entry.onsuccess = () => { if (!entry.result) legacy = store.get(scope); };
-    return () => entry.result ?? describe(legacy?.result);
+    return () => {
+      const saved = entry.result ?? describe(legacy?.result);
+      // Existing metadata omits the CPU count for single-CPU sessions.
+      return saved && { ...saved, options: { cpus: "1", ...saved.options } };
+    };
   });
 }
 

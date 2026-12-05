@@ -169,9 +169,10 @@ def cpu_kernel(module, *, independent=False):
         field(name) + bytes([kind]) + leb(index) for name,kind,index in added)
     return module[:8] + b''.join(bytes([kind]) + field(standard[kind] if kind else body) for kind,body in sections)
 
-def write_kernel_images(root, kernel):
+def write_kernel_images(root, kernel, smp_kernel):
     exports = []
     for name, code, export in (("guest-kernel.wasm.gz", kernel, "export default"),
+                               ("guest-kernel-smp.wasm.gz", smp_kernel, "export const smpKernel ="),
                                ("guest-kernel-cpu.wasm.gz", cpu_kernel(kernel), "export const hybridKernel ="),
                                ("guest-kernel-odin.wasm.gz", cpu_kernel(kernel, independent=True), "export const odinKernel =")):
         if name == "guest-kernel-odin.wasm.gz":
@@ -190,5 +191,6 @@ def write_kernel_images(root, kernel):
 
 if __name__ == "__main__":
     root = Path(__file__).resolve().parent
-    write_kernel_images(root, gzip.decompress((root / "guest-kernel.wasm.gz").read_bytes()))
+    write_kernel_images(root, gzip.decompress((root / "guest-kernel.wasm.gz").read_bytes()),
+                        gzip.decompress((root / "guest-kernel-smp.wasm.gz").read_bytes()))
     write_boot_revisions(root)

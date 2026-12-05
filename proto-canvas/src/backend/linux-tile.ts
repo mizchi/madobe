@@ -12,7 +12,7 @@ function launchUrl() {
   const guestURL = new URL('linux/?tile', document.baseURI);
   const params = new URLSearchParams(location.search);
   guestURL.searchParams.set('app', params.get('terminal') === 'foot' ? 'foot' : 'pty');
-  for (const name of ['runtime', 'jit', 'memory', 'agent', 'disk', 'boot', 'handoff', 'cpu', 'quantum', 'cpujit', 'profile', 'buffers', 'share', 'net', 'display', 'sound', 'keymap']) {
+  for (const name of ['runtime', 'jit', 'memory', 'agent', 'disk', 'boot', 'handoff', 'cpu', 'cpus', 'quantum', 'cpujit', 'profile', 'buffers', 'share', 'net', 'display', 'sound', 'keymap']) {
     const value = params.get(name);
     if (value !== null) guestURL.searchParams.set(name, value);
   }

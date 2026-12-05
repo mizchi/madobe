@@ -2,6 +2,11 @@ import { guestUiBridge } from './backend/guest-ui.ts';
 import { documentApps } from './apps/files.ts';
 import { textAreas } from './backend/text-areas.ts';
 import { builtinManifests, todoManifest } from './apps/manifests.ts';
+import { createChatManifest } from './apps/chat.ts';
+import { localChatProvider } from './apps/chat-provider.ts';
+import { chromeChoice } from './backend/chat/chrome.ts';
+import { onnxChoice } from './backend/chat/onnx.ts';
+import { openRouterChoice } from './backend/chat/openrouter.ts';
 import { terminalManifest } from './apps/terminal/terminal.ts';
 import { wsPtyConnector } from './apps/terminal/pty-link.ts';
 import { createTodoApp } from './apps/todo.ts';
@@ -12,7 +17,9 @@ import { mountProcessMonitor } from './backend/process-monitor.ts';
 import { waylandSession } from './backend/wayland-session.ts';
 import { createCanvasBackend } from './backend/canvas.ts';
 import { controlCenter, navigation } from './backend/control-center.ts';
+import { desktopAppIcon, desktopIcon } from './backend/desktop-icons.ts';
 import { desktopLocale, selectDesktopLocale, appTitle } from './locale.ts';
+import { desktopChatTools } from './backend/chat/desktop.ts';
 import { setDesktopLocale, text } from './backend/desktop-locale.ts';
 import type { CacheEntry, Storage } from './cache.ts';
 import type { ViewTemplate } from './catalog.ts';
@@ -62,6 +69,7 @@ const schedule = () => {
 let measureImpl: Measure = () => 0;
 // Font and backend selection can suspend before the first workspace is ready.
 const backend = createCanvasBackend(canvas, sink, {
+  copySelection: () => shell?.copySelection() ?? '',
   textTarget: () => {
     const target = shell?.textTarget();
     return target ? JSON.stringify([workspace, target.app, target.node, target.generation]) : null;
@@ -293,6 +301,15 @@ filePicker.addEventListener('change', () => {
   filePicker.value = '';
 });
 const takenIds = new Set([...builtinManifests.map((m) => m.id), ...browserApps.map(m => m.id)]);
+const runChatTool = desktopChatTools(() => platform);
+const routerChat = openRouterChoice(runChatTool);
+const browserChat = createChatManifest(undefined, {
+  resume: routerChat.resume,
+  choices: [
+    routerChat.choice, chromeChoice(runChatTool), onnxChoice(runChatTool),
+    { id: 'demo', label: localChatProvider.label, detail: () => text('接続なしで画面を試す', 'Try the interface offline'), connect: async () => localChatProvider },
+  ],
+});
 // 起動の見張り: コンポーネントは UI スレッドで同期に動くので、止まらないコンポーネントは画面ごと固める (期限では止められない)。
 // 読み込み中のパッケージを記録し、起動が終わったら消す。前回の起動が終わらなかったら、そのパッケージを隔離して読み込まない。
 // (根本の対策は、コンポーネントを Worker で動かして止められるようにすること。PLATFORM.md)
@@ -332,7 +349,7 @@ for (const url of packageUrls) {
 // 窓の復元でもコンポーネントを動かすので、読み込んだパッケージ全体を見張りに入れておく
 localKeyValue.set(STARTUP_KEY, JSON.stringify(packageUrls.filter((u) => !quarantined.has(u) && !safeMode)));
 const platform = createPlatform({
-  apps: [...(perf ? builtinManifests.map((m) => (m.id === 'todo' ? perfTodo : m)) : builtinManifests), ...browserApps, ...packageManifests],
+  apps: [...builtinManifests.map(m => m.id === 'chat' ? browserChat : perf && m.id === 'todo' ? perfTodo : m), ...browserApps, ...packageManifests],
   initial: ['todo', 'settings', 'notes', ...Array.from({ length: Number(params.get('extra') ?? 0) }, () => 'todo')],
   measure: (s, z, w) => measureImpl(s, z, w),
   templates: storage,
@@ -342,6 +359,13 @@ const platform = createPlatform({
   freePlacement: params.get('layout') !== 'tile',
 });
 shell = platform.shell;
+function openChat(target: Shell) {
+  if (!target.windows().some(window => window.id === 'chat')) target.applyLayout({ type: 'launch', app: 'chat' }, 'human');
+  if (!target.showWindow('chat') && matchMedia('(max-width: 760px)').matches) {
+    target.applyLayout({ type: 'zoom', app: 'chat' }, 'human');
+  }
+}
+if (routerChat.returning || params.get('chat') === '1') openChat(shell);
 // 窓・配置が変わったら、すぐにセッションを保存する (変わっていなければ書かない)
 shell.onChange = () => {
   schedule();
@@ -790,6 +814,7 @@ panel.addEventListener('click', (e) => {
     }
   }
   // 開く・閉じるは、今見ているワークスペースで
+  else if (d.launch === 'chat') openChat(shell);
   else if (d.launch) shell.applyLayout({ type: 'launch', app: d.launch }, 'human');
   else if (d.showWin) shell.showWindow(d.showWin);
   else if (d.agentWindow) {
@@ -797,6 +822,10 @@ panel.addEventListener('click', (e) => {
     shell.showWindow(d.agentWindow);
   }
   else if (d.minWin) shell.minimizeApp(d.minWin);
+  else if (d.floatWin) {
+    shell.toggleFloating(d.floatWin);
+    return;
+  }
   else if (d.zoomWin) {
     shell.showWindow(d.zoomWin);
     shell.applyLayout({ type: 'zoom', app: shell.zoomed === d.zoomWin ? null : d.zoomWin }, 'human');
@@ -1061,9 +1090,9 @@ function renderPanel(frame: ReturnType<Shell['frame']>) {
   const html = installed.map(m => {
     const title = appTitle(m.id, m.title);
     const label = text(`${m.title} を開く`, `Open ${title}`);
-    return `<button data-launch="${m.id}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}" ${platform.registry.has(m.id) ? '' : 'disabled'}>${escapeHtml(title)}</button>`;
+    return `<button data-launch="${m.id}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}" ${platform.registry.has(m.id) ? '' : 'disabled'}>${desktopAppIcon(m.id)}<span>${escapeHtml(title)}</span></button>`;
   }).join('');
-  if ($('installed').innerHTML !== html) $('installed').innerHTML = html;
+  updatePanelHtml('installed', html);
   if (wayland) {
     const status = wayland.status();
     const states: Record<typeof status, [string, string]> = {
@@ -1100,18 +1129,23 @@ function renderPanel(frame: ReturnType<Shell['frame']>) {
   const winsHtml = wins.map(w => {
     const id = escapeHtml(w.id), title = escapeHtml(w.title);
     const minimized = shell.minimized.includes(w.id);
+    const floating = shell.isFloating(w.id);
+    const lockLabel = escapeHtml(text(`${w.title} の位置を固定`, `Lock ${w.title} in place`));
     const status = minimized ? text('最小化中', 'Minimized') : shell.zoomed === w.id ? text('最大化中', 'Maximized') : !activeTabs.has(w.id) ? text('非表示のタブ', 'Inactive tab') : '';
     return `<div class="window-row" role="group" aria-label="${title} (${id})" data-window-search="${title} ${id}">
       <button class="window-title" data-show-win="${id}" aria-pressed="${w.id === shell.focusedWindow}">${title}</button>
       ${status ? `<span class="muted">${status}</span>` : ''}
-      <div class="row"><button data-zoom-win="${id}">${shell.zoomed === w.id ? text('元の大きさ', 'Restore size') : text('最大化', 'Maximize')}</button>
+      <div class="row">${shell.freePlacement ? `<button data-float-win="${id}" aria-label="${lockLabel}" aria-pressed="${!floating}" title="${floating ? text('現在の位置で固定', 'Lock in place') : text('フローティングにする', 'Make floating')}">${desktopIcon(floating ? 'unlock' : 'lock')}</button>` : ''}
+      <button data-zoom-win="${id}">${shell.zoomed === w.id ? text('元の大きさ', 'Restore size') : text('最大化', 'Maximize')}</button>
       ${!minimized && visibleCount > 1 ? `<button data-min-win="${id}">${text('最小化', 'Minimize')}</button>` : ''}
       ${minimized || visibleCount > 1 ? `<button data-close-win="${id}">${text('閉じる', 'Close')}</button>` : ''}</div></div>`;
   }).join('');
   if ($('openWins').dataset.html !== winsHtml) {
+    const focusedLock = (document.activeElement as HTMLElement | null)?.dataset.floatWin;
     $('openWins').innerHTML = winsHtml;
     $('openWins').dataset.html = winsHtml;
     filterWindows();
+    if (focusedLock) $('openWins').querySelector<HTMLElement>(`[data-float-win="${CSS.escape(focusedLock)}"]`)?.focus({ preventScroll: true });
   }
   const treeSel = $<HTMLSelectElement>('treeApp');
   const opts = wins.map((w) => `<option>${escapeHtml(w.id)}</option>`).join('');

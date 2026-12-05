@@ -21,6 +21,10 @@ try {
     await page.locator('[data-center="settings"]').click();
     await page.getByText("Linux の起動設定", {exact:true}).click();
     await settings.locator('[name="engine"]').selectOption(engine);
+    const cpus = settings.getByRole("combobox", { name: "仮想 CPU 数" });
+    assert.equal(await cpus.isDisabled(), engine === "odin");
+    assert.equal(await cpus.inputValue(), engine === "unkernel" ? "4" : "1");
+    if (engine === "unkernel") await cpus.selectOption("2");
     await settings.locator('[name="volume"]').fill("controls");
     await settings.locator('[name="ram"]').selectOption("128");
     await settings.getByRole("button", {name:"次回の起動設定を保存"}).click();
@@ -39,6 +43,7 @@ try {
     const menu = () => machine.locator("summary").click();
     await ready();
     assert.equal(await guest.locator("#status").getAttribute("data-runtime"), engine);
+    assert.equal(await guest.locator("#status").getAttribute("data-cpus"), engine === "unkernel" ? "2" : "1");
     assert.equal(await guest.locator("#status").evaluate(el => el.dataset.memoryMiB), "128");
     await command('cd /tmp; export MARK=live; echo saved >/data/marker; printf "\\033]2;before-%s\\007" "$$"');
     await title("before-");
@@ -64,6 +69,7 @@ try {
     await menu();
     await machine.locator("#reboot").click();
     await guest.locator('#status[data-runtime="' + next + '"][data-shell][data-phase="running"]').waitFor();
+    assert.equal(await guest.locator("#status").getAttribute("data-cpus"), next === "unkernel" ? "4" : "1");
     await command('test -z "$MARK" && printf "\\033]2;disk-%s-fresh\\007" "$(cat /data/marker)"');
     await title("disk-");
     assert.equal(await guest.locator("title").textContent(), "disk-saved-fresh");

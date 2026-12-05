@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "pnpm -s build:packages && cp node_modules/ghostty-web/ghostty-vt.wasm www/ && esbuild src/main.ts src/platform/component-worker.ts --bundle --external:'node:*' --format=esm --splitting --chunk-names=chunks/[name]-[hash] --sourcemap --outdir=www --servedir=www --serve=127.0.0.1:8123",
-    "build": "pnpm -s build:packages && cp node_modules/ghostty-web/ghostty-vt.wasm www/ && esbuild src/main.ts src/platform/component-worker.ts --bundle --external:'node:*' --format=esm --splitting --chunk-names=chunks/[name]-[hash] --sourcemap --outdir=www",
+    "dev": "pnpm -s build:packages && cp node_modules/ghostty-web/ghostty-vt.wasm www/ && esbuild src/main.ts src/platform/component-worker.ts src/chat-onnx-worker.ts --bundle --external:'node:*' --format=esm --splitting --chunk-names=chunks/[name]-[hash] --sourcemap --outdir=www --servedir=www --serve=127.0.0.1:8123",
+    "build": "pnpm -s build:packages && cp node_modules/ghostty-web/ghostty-vt.wasm www/ && esbuild src/main.ts src/platform/component-worker.ts src/chat-onnx-worker.ts --bundle --external:'node:*' --format=esm --splitting --chunk-names=chunks/[name]-[hash] --sourcemap --outdir=www",
     "typecheck": "tsc --noEmit",
     "test": "node --test test/*.test.ts",
     "e2e": "node e2e/smoke.cjs",
@@ -28,6 +28,7 @@
     "e2e:terminal": "node e2e/terminal.cjs",
     "e2e:calendar": "node e2e/calendar.cjs",
     "e2e:theme": "node e2e/theme.cjs",
+    "e2e:chat-models": "node e2e/chat-models.mjs",
     "build:packages": "sh scripts/build-packages.sh",
     "e2e:packages": "node e2e/packages.cjs",
     "e2e:workspace": "node e2e/workspace.cjs",
@@ -58,5 +59,8 @@
   },
   "engines": {
     "node": ">=24"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "4.3.2"
   }
 }

@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
+import { PANEL_W } from '../native/panel.ts';
 import { startNativeMcp } from './native-mcp.ts';
 
 const root = path.join(import.meta.dirname, '..');
@@ -39,6 +40,7 @@ async function step(name: string, fn: () => Promise<void>) {
 
 type Rect = { x: number; y: number; w: number; h: number };
 interface State {
+  size: { w: number; h: number };
   workspace: number;
   windows: { id: string; title: string }[];
   focused: string | null;
@@ -248,13 +250,17 @@ await step('ホストの窓一覧で最小化・復帰・最大化し、キー�
 });
 
 await step('窓をドラッグして重ね、角でリサイズし、上端で最大化・復帰して自動整列に戻す', async () => {
-  const { todo, notes } = (await host.state()).windowRects;
+  const { size, windowRects: { todo, notes } } = await host.state();
   const drag = async (x: number, y: number, dx: number, dy: number) => {
     await host.cmd({ t: 'down', x, y, clicks: 1 });
     await host.cmd({ t: 'move', x: x + dx, y: y + dy });
     await host.cmd({ t: 'up' });
   };
-  await drag(todo.x + 15, todo.y + 15, 100, 0);
+  await drag(todo.x + 28, todo.y + 15, 100, 0);
+  assert.deepEqual((await host.state()).windowRects.todo, todo);
+  await host.click(todo.x + 16, todo.y + 15);
+  await waitForState(host, s => s.buttons.some(b => b.action === 'floating:todo' && b.label === '固定する'), 'タイトルバーの鍵で固定を解除');
+  await drag(todo.x + 28, todo.y + 15, 100, 0);
   const moved = (await host.state()).windowRects.todo;
   assert.equal(Math.round(moved.x - todo.x), 100);
   assert.deepEqual((await host.state()).windowRects.notes, notes);
@@ -262,7 +268,8 @@ await step('窓をドラッグして重ね、角でリサイズし、上端で�
   const resized = (await host.state()).windowRects.todo;
   assert.equal(Math.round(moved.w - resized.w), 50);
   assert.equal(Math.round(moved.h - resized.h), 65);
-  await drag(resized.x + 15, resized.y + 15, 60, -resized.y - 13);
+  const centerX = (size.w - PANEL_W) / 2;
+  await drag(resized.x + 28, resized.y + 15, centerX - (resized.x + 28), -resized.y - 13);
   await waitForState(host, s => s.windowRects.todo?.w > 1100, '上端へ運ぶと最大化');
   const top = (await host.state()).windowRects.todo;
   await drag(top.x + top.w / 2, top.y + 15, 0, 150);

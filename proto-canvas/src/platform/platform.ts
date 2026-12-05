@@ -8,7 +8,7 @@ import type { ActionName, Actor, AppId, Measure } from '../protocol.ts';
 import { Shell } from '../shell.ts';
 import { allApps, leaves } from '../tiling.ts';
 import type { TileNode } from '../tiling.ts';
-import type { WindowPlacement } from '../window-placement.ts';
+import type { WindowPlacement, WindowSize } from '../window-placement.ts';
 import { AppRegistry } from './registry.ts';
 import { ServiceHost } from './services.ts';
 import type { KeyValue } from './services.ts';
@@ -36,6 +36,8 @@ export interface Session {
   minimized: AppId[];
   zoomed: AppId | null;
   placements?: WindowPlacement[];
+  normalWindowSizes?: [AppId, WindowSize][];
+  floatingWindows?: AppId[];
   focused?: AppId;
 }
 
@@ -113,7 +115,20 @@ export function createPlatform(cfg: PlatformConfig): Platform {
         if (![x, y, w, h].every(Number.isFinite) || w <= 0 || h <= 0) return false;
         ids.delete(p.app);
         return true;
-      });
+      }).map(({ app, rect, attached }) => ({ app, rect, ...(typeof attached === 'boolean' && { attached }) }));
+    }
+    if (shell.freePlacement && Array.isArray(session.normalWindowSizes)) {
+      const ids = new Set(apps.map(app => app.id));
+      for (const entry of session.normalWindowSizes) {
+        if (!Array.isArray(entry)) continue;
+        const [id, size] = entry;
+        if (ids.has(id) && size && Number.isFinite(size.w) && Number.isFinite(size.h) && size.w > 0 && size.h > 0) {
+          shell.normalWindowSizes.set(id, { w: size.w, h: size.h });
+        }
+      }
+    }
+    if (shell.freePlacement && Array.isArray(session.floatingWindows)) {
+      for (const app of apps) if (session.floatingWindows.includes(app.id)) shell.floatingWindows.add(app.id);
     }
     const shown = leaves(shell.tiles);
     shell.showWindow(shell.zoomed ?? (session.focused && shown.includes(session.focused) ? session.focused : shown[0]));
@@ -181,6 +196,8 @@ export function createPlatform(cfg: PlatformConfig): Platform {
     saveSession() {
       const l = sh.getLayout();
       const s: Session = { v: 1, windows: sh.windows().map((w) => ({ id: w.id, app: registry.appOf(w.id) ?? w.id })), tiles: l.tiles, minimized: l.minimized, zoomed: l.zoomed, placements: l.placements, focused: sh.focusedWindow };
+      if (sh.normalWindowSizes.size) s.normalWindowSizes = [...sh.normalWindowSizes];
+      if (sh.floatingWindows.size) s.floatingWindows = [...sh.floatingWindows];
       const json = JSON.stringify(s);
       if (json !== lastSaved) {
         cfg.kv.set(SESSION_KEY, json);

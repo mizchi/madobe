@@ -3,6 +3,7 @@ import { chromium } from "playwright-core";
 import { typeShellCommand } from "./terminal-input.mjs";
 
 const url = new URL(process.argv[2] ?? "http://127.0.0.1:4173/desktop/");
+const cpus = Number(url.searchParams.get("cpus") ?? (url.searchParams.get("runtime") === "odin" ? 1 : 4));
 const disk = "wayland-tab-test";
 url.searchParams.set("disk", disk);
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
@@ -10,9 +11,9 @@ try {
   const context = await browser.newContext({ viewport: { width: 1600, height: 940 } });
   let page = await context.newPage();
   const errors = [];
-  const load = async () => {
+  const load = async (target = url) => {
     page.on("pageerror", error => errors.push(error.message));
-    await page.goto(url.href);
+    await page.goto(target.href);
     await page.waitForFunction(() => window.shell);
   };
   const terminal = id => page.frameLocator('iframe.wayland-session').locator(`[data-wayland-tile="${id}"] canvas[tabindex]`).first();
@@ -55,17 +56,21 @@ try {
   await page.close();
 
   const mismatched = await context.newPage();
-  const otherMemory = new URL(url);
-  otherMemory.searchParams.set("memory", "128");
-  await mismatched.goto(otherMemory.href);
+  const otherSettings = new URL(url);
+  if (url.searchParams.get("runtime") === "odin") otherSettings.searchParams.set("memory", "128");
+  else otherSettings.searchParams.set("cpus", cpus === 1 ? "4" : "1");
+  await mismatched.goto(otherSettings.href);
   await mismatched.locator("#wayland-notice").filter({ hasText: "起動設定が一致しません" }).waitFor();
   assert.equal(await mismatched.locator("#save-wayland").isVisible(), false);
   await mismatched.locator("#wayland-checkpoint").filter({ hasText: /wayland-tab-test.*2 窓/ }).waitFor();
   await mismatched.close();
 
   page = await context.newPage();
-  await load();
+  const automatic = new URL(url);
+  automatic.searchParams.delete("cpus");
+  await load(automatic);
   await terminal("wayland-2").waitFor({ timeout: 30000 });
+  assert.equal(await page.frameLocator("iframe.wayland-session").locator("#status").getAttribute("data-cpus"), String(cpus));
   assert.equal(await terminal("wayland").isVisible(), false);
   await page.locator("#arrange-windows").click();
   await terminal("wayland").waitFor({ timeout: 4500 });
@@ -83,7 +88,7 @@ try {
   await page.locator("#resume-wayland").waitFor();
   await page.close();
   const explicit = await context.newPage();
-  await explicit.goto(otherMemory.href);
+  await explicit.goto(otherSettings.href);
   await explicit.locator("#wayland-notice").filter({ hasText: "起動設定が一致しません" }).waitFor();
   await explicit.locator("#stop-wayland").click();
   await explicit.locator('iframe.wayland-session').waitFor({ state: 'detached' });
@@ -100,6 +105,8 @@ try {
   await explicit.frameLocator("iframe.wayland-session").locator("#status[data-restored]").waitFor({ state: "attached" });
   const restoredUrl = new URL(await explicit.locator('iframe.wayland-session').getAttribute('src'));
   assert.equal(restoredUrl.searchParams.get("memory"), url.searchParams.get("memory") ?? "96");
+  assert.equal(restoredUrl.searchParams.get("cpus"), String(cpus));
+  assert.equal(await explicit.frameLocator("iframe.wayland-session").locator("#status").getAttribute("data-cpus"), String(cpus));
   assert.equal(restoredUrl.searchParams.get("disk"), disk);
   await explicit.waitForFunction(() => document.querySelectorAll('[data-show-win^="wayland"]').length === 2);
   await explicit.locator("#wayland-checkpoint").filter({ hasText: "保存済みセッションなし" }).waitFor();

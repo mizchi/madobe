@@ -31,8 +31,11 @@ export interface LaidOut {
   view: ViewNode;
   rect: Rect;
   children: LaidOut[];
-  lines?: string[];
+  lines?: TextLine[];
 }
+
+/** A visual line and its UTF-16 offset into the unwrapped source. */
+export interface TextLine { text: string; start: number }
 
 export interface Overflow {
   /** はみ出した box の矩形 */
@@ -50,32 +53,41 @@ export interface LayoutResult {
 }
 
 const lineH = (size: number) => Math.ceil(size * 1.4);
+export const wrapsButton = (v: ViewNode): v is ViewNode & { kind: 'widget'; widget: 'button'; node: { multiline: true } } =>
+  v.kind === 'widget' && v.widget === 'button' && v.node.multiline === true;
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 const words = new Intl.Segmenter(undefined, { granularity: 'word' });
 
-function wrapLines(text: string, width: number, measure: (line: string) => number): string[] {
-  const lines: string[] = [];
-  for (const paragraph of text.split(/\r\n|\r|\n/u)) {
+function wrapLines(text: string, width: number, measure: (line: string) => number): TextLine[] {
+  const lines: TextLine[] = [];
+  const parts = text.split(/(\r\n|\r|\n)/u);
+  let paragraphStart = 0;
+  for (let i = 0; i < parts.length; i += 2) {
+    const paragraph = parts[i];
     let line = '';
-    for (const { segment: word } of words.segment(paragraph)) {
+    let start = paragraphStart;
+    for (const { segment: word, index } of words.segment(paragraph)) {
       if (line && measure(line + word) > width) {
-        lines.push(line.trimEnd());
+        lines.push({ text: line.trimEnd(), start });
         line = '';
         if (!word.trim()) continue;
       }
+      if (!line) start = paragraphStart + index;
       if (measure(word) <= width) {
         line += word;
       } else {
-        for (const { segment } of graphemes.segment(word)) {
+        for (const { segment, index: withinWord } of graphemes.segment(word)) {
           if (line && measure(line + segment) > width) {
-            lines.push(line);
+            lines.push({ text: line, start });
             line = '';
+            start = paragraphStart + index + withinWord;
           }
           line += segment;
         }
       }
     }
-    lines.push(line.trimEnd());
+    lines.push({ text: line.trimEnd(), start });
+    paragraphStart += paragraph.length + (parts[i + 1]?.length ?? 0);
   }
   return lines;
 }
@@ -111,7 +123,7 @@ export function layout(view: ViewNode, width: number, measure: Measure, origin =
           break;
         case 'button':
         case 'action':
-          r = { w: Math.ceil(measure(label, M.fontSize, 600)) + 2 * M.btnPadX, h: M.btnH };
+          r = { w: wrapsButton(v) ? 2 * M.btnPadX + M.fontSize : Math.ceil(measure(label, M.fontSize, 600)) + 2 * M.btnPadX, h: M.btnH };
           break;
       }
     } else {
@@ -129,14 +141,22 @@ export function layout(view: ViewNode, width: number, measure: Measure, origin =
   };
 
   const fills = (v: ViewNode) => v.kind === 'widget' && (v.widget === 'textField' || v.widget === 'terminal');
-  const stretches = (v: ViewNode) => v.kind === 'box' || fills(v) || (v.kind === 'text' && v.wrap);
-  const growOf = (v: ViewNode) => (v.kind === 'box' ? (v.style.grow ?? 0) : fills(v) || (v.kind === 'text' && v.wrap) ? 1 : 0);
+  const stretches = (v: ViewNode) => v.kind === 'box' || fills(v) || wrapsButton(v) || (v.kind === 'text' && v.wrap);
+  const growOf = (v: ViewNode) => (v.kind === 'box' ? (v.style.grow ?? 0) : stretches(v) ? 1 : 0);
 
   const arrange = (v: ViewNode, x: number, y: number, w: number, fitHeight = 0): LaidOut => {
     if (v.kind !== 'box') {
       if (v.kind === 'text' && v.wrap) {
         const lines = wrapLines(v.str, w, (line) => measure(line, v.size, v.weight));
         return { view: v, rect: { x, y, w, h: lines.length * lineH(v.size) }, children: [], lines };
+      }
+      if (wrapsButton(v)) {
+        const label = v.node.label ?? '';
+        const measureLabel = (line: string) => Math.ceil(measure(line, M.fontSize, 600));
+        const width = Math.min(w, measureLabel(label) + 2 * M.btnPadX);
+        const lines = wrapLines(label, width - 2 * M.btnPadX, measureLabel);
+        const height = M.btnH + (lines.length - 1) * lineH(M.fontSize);
+        return { view: v, rect: { x, y, w: width, h: height }, children: [], lines };
       }
       return { view: v, rect: { x, y, w, h: intrinsic(v).h }, children: [] };
     }

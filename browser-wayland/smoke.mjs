@@ -96,7 +96,8 @@ try {
     files.push({path:asset.pathname,bytes});
   }
   const cpu = url.searchParams.get("cpu") ?? (url.searchParams.get("cpujit") === "1" ? "hybrid" : "kwemu");
-  const kernelFile = {kwemu:"guest-kernel.wasm.gz", hybrid:"guest-kernel-cpu.wasm.gz", odin:"guest-kernel-odin.wasm.gz"}[cpu];
+  const kernelFile = Number(await status.getAttribute("data-cpus")) > 1 ? "guest-kernel-smp.wasm.gz"
+    : {kwemu:"guest-kernel.wasm.gz", hybrid:"guest-kernel-cpu.wasm.gz", odin:"guest-kernel-odin.wasm.gz"}[cpu];
   for (const asset of [kernelFile, "wland.wasm", "guest.cpio.gz"]) {
     assert.ok(files.some(f => f.path.endsWith("/" + asset)), asset);
   }

@@ -358,7 +358,8 @@ function render() {
   const sv = platform.services;
   const st = {
     workspace,
-    windows: shell.windows().map(w => ({ ...w, focused: w.id === shell.focusedWindow, minimized: shell.minimized.includes(w.id) })),
+    windows: shell.windows().map(w => ({ ...w, focused: w.id === shell.focusedWindow, minimized: shell.minimized.includes(w.id),
+      floating: shell.freePlacement ? shell.isFloating(w.id) : undefined })),
     zoomed: shell.zoomed,
     apps: listApps ? platform.registry.list().filter(m => platform.registry.has(m.id)).map(m => ({ id: m.id, title: m.title })) : undefined,
     merges: sv.merges.filter((m) => m.status === 'pending'),
@@ -524,6 +525,7 @@ function press(action: string) {
   else if (kind === 'show') {
     if (!shell.showWindow(id)) panelFocus = null;
   } else if (kind === 'zoom') shell.applyLayout({ type: 'zoom', app: shell.zoomed === id ? null : id }, 'human');
+  else if (kind === 'floating') shell.toggleFloating(id);
   else if (kind === 'min') shell.minimizeApp(id);
   else if (kind === 'close') shell.applyLayout({ type: 'close', app: id }, 'human');
   else if (kind === 'grant') platform.services.answer(id, ok === '1', 'human');
@@ -646,6 +648,11 @@ async function onInput(e: RendererEvent) {
           // 表示されていて、見える位置にあるボタンだけを押す (スクロールの途中なら、描き直しを待つ)
           if (i >= 0 && presented[i].visible) press(presented[i].action);
         } else if (e.code === 'Escape') panelFocus = null;
+        break;
+      }
+      if ((e.meta || e.ctrl) && !e.alt && e.code === 'KeyC') {
+        const selection = shell.copySelection();
+        if (selection) send(MSG.copy, new TextEncoder().encode(selection));
         break;
       }
       if (appIme) {

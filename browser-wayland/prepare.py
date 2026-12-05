@@ -134,13 +134,21 @@ if __name__ == "__main__":
     if not bundle.is_file() or not (sdk / "dist/web.mjs").is_file():
         raise SystemExit("Build the unkernel SDK and kernel with npm run build:unkernel first.")
     kernel, base, disk = split_kernel(bundle.read_bytes())
+    smp_bundle = subprocess.check_output(["node", "--input-type=module", "-e", """
+      import { readFileSync } from "node:fs";
+      import { smpKernelFromBundle } from "../vendor/unkernel/js/core/kpatch.ts";
+      const kernel = await smpKernelFromBundle(readFileSync(process.argv[1]));
+      if (!kernel) throw new Error("Build the SMP kernel with npm run build:unkernel.");
+      process.stdout.write(kernel);
+    """, bundle])
+    smp_kernel, _, _ = split_kernel(smp_bundle)
     Path("guest-data.kwsparse.gz").write_bytes(disk)
     base += bytes(-len(base) % 4)
     common = base + newc(common_files(), ("bin", "dev", "proc", "run", "tmp"))
     commands = desktop_commands()
     foot = newc({**foot_files(), **commands})
     write_console(base, commands)
-    write_kernel_images(Path.cwd(), kernel)
+    write_kernel_images(Path.cwd(), kernel, smp_kernel)
     Path("guest.cpio.gz").write_bytes(gzip.compress(common, mtime=0))
     Path("foot.cpio.gz").write_bytes(gzip.compress(common + foot, mtime=0))
     write_boot_revisions(Path.cwd())

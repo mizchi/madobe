@@ -109,6 +109,7 @@ jobs:
           bash build-menu-fixture.sh "$WLAND_MENU_FIXTURE"
           node desktop-smoke.mjs 'http://127.0.0.1:4182/site/?backend=odin-gpu&font=fonts/ipaexg.ttf'
           node desktop-smoke.mjs 'http://127.0.0.1:4182/site/?backend=odin-gpu&font=fonts/ipaexg.ttf&runtime=odin'
+          node desktop-smoke.mjs 'http://127.0.0.1:4182/site/?boot=checkpoint'
           node pty-terminal-smoke.mjs 'http://127.0.0.1:4182/site/'
           node smoke.mjs 'http://127.0.0.1:4182/site/linux/?runtime=odin'
           node smoke.mjs 'http://127.0.0.1:4182/site/linux/?cpu=odin'
@@ -120,6 +121,7 @@ jobs:
           node keyboard-layout-smoke.mjs 'http://127.0.0.1:4182/site/linux/'
           WLAND_TEST_DPR=1.25 node wayland-menu-smoke.mjs 'http://127.0.0.1:4182/site/'
           node wayland-tab-restore-smoke.mjs 'http://127.0.0.1:4182/site/'
+          node wayland-tab-restore-smoke.mjs 'http://127.0.0.1:4182/site/?cpus=1'
           node window-controls-smoke.mjs 'http://127.0.0.1:4182/site/'
           node guest-ui-smoke.mjs 'http://127.0.0.1:4182/site/'
           node desktop-integration-smoke.mjs 'http://127.0.0.1:4182/site/'
@@ -150,6 +152,7 @@ jobs:
           node desktop-smoke.mjs 'http://127.0.0.1:4182/site/?runtime=odin&boot=checkpoint'
           pnpm --dir ../proto-canvas e2e
           pnpm --dir ../proto-canvas e2e:theme
+          pnpm --dir ../proto-canvas e2e:chat-models 'http://127.0.0.1:4182/site/'
       - name: Package the tested site
         run: |
           cd build

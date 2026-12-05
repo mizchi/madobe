@@ -33,7 +33,7 @@ if __name__ == "__main__":
     shutil.copytree(desktop / "www", site, ignore=shutil.ignore_patterns("*.map"))
     linux = site / "linux"
     linux.mkdir()
-    for name in ("demo.js", "desktop-guest.js", "guest-tools.js", "machine-controls.js", "guest-locale.js", "process-monitor.js", "document-files.js", "sound-demo.js", "framebuffer-demo.js", "boot-revisions.json", "guest-agent.js", "keyboard-layout.js", "tab-session.js", "wayland-buffers.js", "wayland-tiles.js", "shared-files.js", "guest-disk.js", "kernel-asset.js", "guest-kernel.wasm.gz", "guest-kernel-cpu.wasm.gz", "guest-kernel-odin.wasm.gz", "guest-data.kwsparse.gz", "foot.cpio.gz", "guest.cpio.gz"):
+    for name in ("demo.js", "desktop-guest.js", "guest-tools.js", "machine-controls.js", "guest-locale.js", "process-monitor.js", "document-files.js", "sound-demo.js", "framebuffer-demo.js", "boot-revisions.json", "guest-agent.js", "keyboard-layout.js", "tab-session.js", "wayland-buffers.js", "wayland-tiles.js", "shared-files.js", "guest-disk.js", "kernel-asset.js", "guest-kernel.wasm.gz", "guest-kernel-smp.wasm.gz", "guest-kernel-cpu.wasm.gz", "guest-kernel-odin.wasm.gz", "guest-data.kwsparse.gz", "foot.cpio.gz", "guest.cpio.gz"):
         copy(guest / name, linux / name)
     for name in ("node.tar.gz", "moonbit.tar.gz"):
         asset = guest / "tools" / name

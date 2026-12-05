@@ -9,9 +9,28 @@ export interface ChatMessage {
 export interface ChatProvider {
   label(): string;
   stream(request: { messages: readonly ChatMessage[]; signal: AbortSignal }): AsyncIterable<string>;
+  close?(): void;
 }
 
-export type ChatProviderErrorCode = 'configuration' | 'authentication' | 'busy' | 'network' | 'response';
+export interface ChatChoice {
+  id: string;
+  label(): string;
+  detail(): string;
+  connect(signal: AbortSignal, progress: (message: string) => void): Promise<ChatProvider | ChatModelPicker | undefined>;
+}
+
+export interface ChatModel {
+  id: string;
+  label: string;
+}
+
+export interface ChatModelPicker {
+  models: readonly ChatModel[];
+  notice?: string;
+  select(id: string): ChatProvider;
+}
+
+export type ChatProviderErrorCode = 'configuration' | 'authentication' | 'busy' | 'network' | 'response' | 'unavailable';
 
 /** Common failures the UI can report without exposing the provider's response body. */
 export class ChatProviderError extends Error {

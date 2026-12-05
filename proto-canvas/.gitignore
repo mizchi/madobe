@@ -1,6 +1,8 @@
 node_modules/
 www/main.js
 www/main.js.map
+www/chat-onnx-worker.js
+www/chat-onnx-worker.js.map
 screenshots/
 veriss-diff.json
 sway-bridge.json

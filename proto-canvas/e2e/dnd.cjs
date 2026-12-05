@@ -59,6 +59,11 @@ async function step(name, fn) {
     const t = await page.evaluate((app) => window.lastFrame.windows.find((w) => w.app === app).tile, app);
     return { x: c.left + t.x, y: c.top + t.y, w: t.w, h: t.h };
   };
+  const lock = app => page.locator(`[data-float-win="${app}"]`);
+  const toggleLock = async app => {
+    const t = await tile(app);
+    await page.mouse.click(t.x + 16, t.y + 15);
+  };
   // 手を離した直後は次のフレームがまだ描かれていないので、少し待ってから「止まった」を確かめる
   const settle = async () => {
     await page.waitForTimeout(100);
@@ -246,6 +251,84 @@ async function step(name, fn) {
     await page.keyboard.press('Alt+ArrowRight');
     await settle();
     assert.deepEqual(await leaves(), { row: ['settings', { column: ['todo', 'notes'] }] });
+  });
+
+  await step('下段の窓を引き離して移動し、自動整列・再読込後は最後の通常サイズに戻る', async () => {
+    await page.evaluate(() => localStorage.clear());
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => window.lastFrame);
+    const before = await tile('notes');
+    const x = before.x + 70, y = before.y + 14;
+    assert.equal(await lock('notes').getAttribute('aria-pressed'), 'true');
+    await drag('notes', x, y + 85);
+    await settle();
+    assert.deepEqual(await tile('notes'), before, '初期状態ではドラッグで位置が変わらない');
+    await toggleLock('notes');
+    await page.waitForSelector('[data-float-win=notes][aria-pressed=false]');
+    await page.screenshot({ path: path.join(shotsDir, 'dnd-15-unlocked-window.png') });
+    await drag('notes', x, y + 85, { release: false, shot: 'dnd-13-detached.png' });
+    const moving = await tile('notes');
+    assert.ok(moving.w < before.w && moving.h < before.h);
+    assert.ok(Math.abs(moving.y - before.y - 85) < 1, 'タイトルバーがドラッグについてくる');
+    await page.mouse.up();
+    await settle();
+    assert.deepEqual(await tile('notes'), moving);
+
+    const east = moving.x + moving.w - 2, mid = moving.y + 80;
+    await page.mouse.move(east, mid);
+    await page.mouse.down();
+    await page.mouse.move(east - 60, mid, { steps: 5 });
+    await page.mouse.up();
+    await settle();
+    const resized = await tile('notes');
+    assert.ok(Math.abs(resized.w - moving.w + 60) < 1);
+
+    await page.click('#arrange-windows');
+    await settle();
+    await page.reload();
+    await page.waitForFunction(() => window.lastFrame);
+    const attached = await tile('notes');
+    assert.deepEqual(attached, before);
+    assert.equal(await lock('notes').getAttribute('aria-pressed'), 'false');
+    await drag('notes', attached.x + 70, attached.y + 99);
+    await settle();
+    const restored = await tile('notes');
+    assert.equal(restored.w, resized.w);
+    assert.equal(restored.h, resized.h);
+    await toggleLock('notes');
+    await page.waitForSelector('[data-float-win=notes][aria-pressed=true]');
+    await drag('notes', restored.x + 115, restored.y + 30);
+    await settle();
+    assert.deepEqual(await tile('notes'), restored, '再ロックすると現在の位置で固定する');
+  });
+
+  await step('上端の中央は最大化、ペーンの中央はその縦枠へ配置', async () => {
+    await page.goto(`http://127.0.0.1:${server.address().port}/?session=off`);
+    await page.waitForFunction(() => window.lastFrame);
+    const c = await canvasBox();
+    const notes = await tile('notes');
+    const todo = await tile('todo');
+    await lock('todo').press('Enter');
+    await page.waitForSelector('[data-float-win=todo][aria-pressed=false]');
+    assert.equal(await lock('todo').evaluate(el => el === document.activeElement), true);
+    const outline = rect => page.waitForFunction(expected => {
+      const canvas = document.getElementById('screen').getBoundingClientRect();
+      return window.shell.frame(canvas.width, canvas.height, performance.now()).ops.some(([kind, r]) =>
+        kind === 'rect' && r.stroke === 'accent' && r.dash &&
+        Math.abs(canvas.left + r.x - expected.x) < 1 && Math.abs(canvas.top + r.y - expected.y) < 1 &&
+        Math.abs(r.w - expected.w) < 1 && Math.abs(r.h - expected.h) < 1);
+    }, rect);
+    await page.mouse.move(todo.x + 70, todo.y + 15);
+    await page.mouse.down();
+    await page.mouse.move(c.left + c.width / 2, c.top + 3, { steps: 12 });
+    await outline({ x: c.left + 8, y: c.top + 8, w: c.width - 16, h: c.height - 16 });
+    await page.mouse.move(notes.x + notes.w / 2, notes.y + notes.h / 2, { steps: 12 });
+    await outline(notes);
+    await page.screenshot({ path: path.join(shotsDir, 'dnd-14-pane-snap.png') });
+    await page.mouse.up();
+    await settle();
+    assert.deepEqual(await tile('todo'), notes);
+    assert.equal(await page.evaluate(() => window.shell.zoomed), null);
   });
 
   await step('ページエラーなし', async () => assert.deepEqual(errors, []));

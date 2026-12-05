@@ -225,7 +225,12 @@
       h2 { font-size: 12px; margin: 15px 0 6px; font-weight: 650; color: var(--c-muted); }
       h2:first-child { margin-top: 0; }
       .app-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-      .app-grid button { text-align: start; background: var(--panel); overflow-wrap: anywhere; min-height: 34px; }
+      .app-grid button {
+        display: flex; align-items: center; gap: 7px; text-align: start;
+        background: var(--panel); overflow-wrap: anywhere; min-height: 34px;
+      }
+      .app-grid button .desktop-icon { width: 18px; height: 18px; color: var(--c-accent); }
+      .app-grid button span { text-wrap: balance; }
       #window-search { width: 100%; }
       #wayland-controls { margin-top: 10px; border-top: 1px solid var(--c-border); padding-top: 8px; overflow-wrap: anywhere; }
       .process-list { max-height: 17rem; overflow: auto; }

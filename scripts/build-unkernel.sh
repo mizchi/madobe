@@ -19,6 +19,8 @@ pnpm_version="$(node -p 'require("./package.json").packageManager.match(/^pnpm@(
 npm exec --yes --package="pnpm@$pnpm_version" -- pnpm install --frozen-lockfile
 bash kernel/build.sh kernel
 bash kernel/build.sh datadisk
+export KW_SMP=1
+bash kernel/build.sh smp
 bash kernel/build.sh base
 bash gl/wasm/build.sh
 npm exec --yes --package="pnpm@$pnpm_version" -- pnpm run build

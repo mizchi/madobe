@@ -28,6 +28,7 @@ export interface BackendEvents {
   wheel(x: number, y: number, dy: number): void;
   input(msg: ImeFromHost): void;
   textTarget(): string | null;
+  copySelection?(): string;
   resize(): void;
 }
 
@@ -139,6 +140,13 @@ export function createCanvasBackend(canvas: HTMLCanvasElement, sink: HTMLTextAre
     const text = ie.data ?? sink.value;
     sink.value = '';
     if (text) ev.input({ t: 'ime-commit', text });
+  });
+  sink.addEventListener('copy', event => {
+    if (composing || !event.clipboardData) return;
+    const selection = ev.copySelection?.();
+    if (!selection) return;
+    event.clipboardData.setData('text/plain', selection);
+    event.preventDefault();
   });
   sink.addEventListener('keydown', (e) => {
     if (e.isComposing || composing || e.keyCode === 229) return;

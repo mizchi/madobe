@@ -2,9 +2,9 @@
 // 描画命令 (P4b の DrawOp) は、色 token を RGBA に解決し、座標は論理ピクセルのまま送る (描画側が拡大率を掛ける)。
 import type { ColorToken, DrawOp } from '../src/protocol.ts';
 
-export const MSG = { font: 1, frame: 2, capture: 3, ime: 4, cursor: 5, quit: 6 } as const;
+export const MSG = { font: 1, frame: 2, capture: 3, ime: 4, cursor: 5, quit: 6, copy: 7 } as const;
 const OP = { rect: 1, text: 2, clip: 3, layer: 4, pop: 5 } as const;
-export const CURSOR: Record<string, number> = { default: 0, pointer: 1, grab: 2, grabbing: 2, 'col-resize': 3, 'row-resize': 4, 'not-allowed': 5, 'nwse-resize': 6, 'nesw-resize': 7 };
+export const CURSOR: Record<string, number> = { default: 0, pointer: 1, grab: 2, grabbing: 2, 'col-resize': 3, 'row-resize': 4, 'not-allowed': 5, 'nwse-resize': 6, 'nesw-resize': 7, text: 8 };
 
 /** '#rrggbb' → 0xAABBGGRR (Odin の Color) */
 export const rgba = (hex: string) => {

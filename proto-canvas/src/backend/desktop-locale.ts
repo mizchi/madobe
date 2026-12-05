@@ -36,6 +36,7 @@ const labels = {
   automatic: ['自動', 'Automatic'],
   hybrid: ['Odin / ハイブリッド CPU', 'Odin / Hybrid CPU'],
   independent: ['Odin / 独立 CPU', 'Odin / Independent CPU'],
+  virtualCpus: ['仮想 CPU 数', 'Virtual CPUs'],
   memory: ['メモリ', 'Memory'],
   display: ['画面', 'Display'],
   wayland: ['Wayland 端末', 'Wayland terminal'],

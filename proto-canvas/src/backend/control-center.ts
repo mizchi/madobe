@@ -24,6 +24,7 @@ const guestSettings = `
   <details class="guest-settings"><summary data-text="linuxSettings"></summary>
     <form id="guest-settings" class="section-body">
       <label><span data-text="engine"></span><select name="engine"><option value="auto" data-text="automatic"></option><option value="unkernel">unkernel / kwemu</option><option value="host">Odin / kwemu</option><option value="hybrid" data-text="hybrid"></option><option value="odin" data-text="independent"></option></select></label>
+      <label><span data-text="virtualCpus"></span><select name="cpus"><option value="1">1</option><option value="2">2</option><option value="4">4</option></select></label>
       <label><span data-text="memory"></span><select name="ram"><option value="96">96 MiB</option><option value="128">128 MiB</option><option value="256">256 MiB</option></select></label>
       <label><span data-text="display"></span><select name="screen"><option value="wayland" data-text="wayland"></option><option value="fb" data-text="framebuffer"></option></select></label>
       <label><span data-text="network"></span><select name="network"><option value="none" data-text="offline"></option><option value="fetch" data-text="fetch"></option><option value="wisp" data-text="wisp"></option></select></label>

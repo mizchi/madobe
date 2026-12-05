@@ -28,7 +28,7 @@ interface Checkpoint {
   options: Record<string, string>;
 }
 
-const launchKeys = ['runtime', 'agent', 'cpu', 'jit', 'cpujit', 'memory', 'buffers', 'keymap', 'disk'];
+const launchKeys = ['runtime', 'agent', 'cpu', 'cpus', 'jit', 'cpujit', 'memory', 'buffers', 'keymap', 'disk'];
 
 interface Guest {
   setScale(scale: number | null): void;

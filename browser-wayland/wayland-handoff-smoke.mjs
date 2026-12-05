@@ -5,6 +5,7 @@ import { chromium } from "playwright-core";
 import { typeShellCommand } from "./terminal-input.mjs";
 const url = new URL(process.argv[2] ?? "http://127.0.0.1:4173/desktop/");
 url.searchParams.set("handoff", "1");
+url.searchParams.set("terminal", "foot");
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
 try {
   for (const initial of ["odin", "unkernel"]) {
@@ -18,6 +19,7 @@ try {
     const linux = page.frameLocator("iframe.linux-surface");
     const status = linux.locator("#status");
     await linux.locator("#status[data-shell]").waitFor();
+    assert.equal(await status.getAttribute("data-cpus"), "1");
     const frame = page.frames().find((frame) => frame.parentFrame() && frame.url().includes("app=foot"));
     const command = async (text) => {
       await linux.locator("#desktop").click();

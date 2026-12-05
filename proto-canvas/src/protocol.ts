@@ -60,6 +60,8 @@ export interface SemanticNode {
   valueMax?: number;
   disabled?: boolean;
   multiline?: boolean;
+  /** A human can select and copy the displayed paragraph. */
+  selectable?: boolean;
   operation?: OperationStatus;
   /** The semantic button invoked by the editor's Save shortcut. */
   saveTarget?: NodeId;

@@ -18,7 +18,7 @@ export interface PanelState {
   proposals: { id: string; intent: string; steps: string[]; sensitive: boolean }[];
   status: string[];
   mergeResult?: string;
-  windows?: { id: string; title: string; focused: boolean; minimized: boolean }[];
+  windows?: { id: string; title: string; focused: boolean; minimized: boolean; floating?: boolean }[];
   zoomed?: string | null;
   apps?: { id: string; title: string }[];
 }
@@ -182,6 +182,7 @@ export function drawPanel(s: PanelState, x0: number, h: number, measure: Measure
     if (current) {
       const canHide = s.windows.some(w => w.id !== current.id && !w.minimized);
       row([
+        ...(current.floating === undefined ? [] : [{ action: `floating:${current.id}`, label: current.floating ? '固定する' : '固定解除' }]),
         { action: `zoom:${current.id}`, label: s.zoomed === current.id ? '元の大きさ' : '最大化' },
         ...(canHide ? [{ action: `min:${current.id}`, label: '最小化' }, { action: `close:${current.id}`, label: '閉じる' }] : []),
       ], x0 + PAD, current.title);

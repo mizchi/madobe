@@ -6,12 +6,15 @@ export function mountLinuxSettings(form: HTMLFormElement, saveVolume: (name: str
   const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement;
   const select = (name: string) => form.elements.namedItem(name) as HTMLSelectElement;
   const profile = select('engine'), network = select('network'), display = select('screen'), memory = select('ram'), keymap = select('keymap');
+  const cpus = select('cpus');
   const relay = field('servers'), disk = field('volume'), sound = field('audio'), share = field('files');
   const feedback = form.querySelector('output')!;
   const cpu = params.get('cpu') ?? (params.get('cpujit') === '1' ? 'hybrid' : 'kwemu');
   const runtime = params.get('runtime');
   profile.value = cpu === 'kwemu' ? (runtime === 'odin' ? 'host' : runtime ?? 'auto') : cpu;
   memory.value = params.get('memory') ?? '96';
+  const requestedCpus = params.get('cpus');
+  let preferredCpus = requestedCpus === '1' || requestedCpus === '2' ? requestedCpus : '4';
   network.value = params.get('net') ?? 'none';
   relay.value = params.getAll('relay').join(' ');
   disk.value = params.get('disk') ?? '';
@@ -71,7 +74,17 @@ export function mountLinuxSettings(form: HTMLFormElement, saveVolume: (name: str
     relay.required = !relay.disabled;
     relay.setCustomValidity('');
   }
+  function cpuFields() {
+    const autoOdin = profile.value === 'auto' && (
+      params.get('buffers') === 'kwshm' || display.value === 'fb' || network.value !== 'none' || sound.checked || share.checked
+    );
+    cpus.disabled = params.get('handoff') === '1' || autoOdin || !['auto', 'unkernel'].includes(profile.value);
+    cpus.value = cpus.disabled ? '1' : preferredCpus;
+  }
   networkFields();
+  cpuFields();
+  for (const input of [profile, display, network, sound, share]) input.addEventListener('change', cpuFields);
+  cpus.addEventListener('change', () => { preferredCpus = cpus.value; });
   display.addEventListener('change', networkFields);
   network.addEventListener('change', networkFields);
   relay.addEventListener('input', () => relay.setCustomValidity(''));
@@ -91,6 +104,7 @@ export function mountLinuxSettings(form: HTMLFormElement, saveVolume: (name: str
     const cpu = profile.value === 'odin' || profile.value === 'hybrid' ? profile.value : '';
     set('runtime', profile.value === 'unkernel' ? 'unkernel' : profile.value === 'auto' ? '' : 'odin');
     set('cpu', cpu);
+    set('cpus', cpus.disabled ? '' : cpus.value);
     if (cpu !== 'hybrid' && cpu !== 'odin') next.delete('cpujit');
     if (cpu === 'odin') next.delete('handoff');
     set('net', network.disabled || network.value === 'none' ? '' : network.value);

@@ -1,7 +1,7 @@
 // LaidOut -> P4b display list + hit test 用の表
 import type { WidgetKind } from './catalog.ts';
 import { M } from './layout.ts';
-import type { LaidOut } from './layout.ts';
+import type { LaidOut, TextLine } from './layout.ts';
 import type { ActionName, DrawOp, NodeId, Rect } from './protocol.ts';
 import { stepperValue } from './layout.ts';
 import type { TextRange } from './text-edit.ts';
@@ -25,11 +25,21 @@ export interface PaintState {
   edit?: (TextRange & { value: string }) | null;
   /** agent の提案のプレビュー: ノード -> 手順番号 */
   ghosts: Map<NodeId, number>;
+  selection?: ReadonlyMap<NodeId, { start: number; end: number }>;
+}
+
+export interface SelectableText {
+  node: NodeId;
+  rect: Rect;
+  lines: TextLine[];
+  size: number;
+  weight: number;
 }
 
 export interface Painted {
   ops: DrawOp[];
   hits: HitRegion[];
+  selectable: SelectableText[];
   /** フォーカス中の textField のキャレット (IME の候補ウィンドウ位置) */
   caret: Rect | null;
 }
@@ -39,6 +49,7 @@ export function paint(root: LaidOut, state: PaintState, measure: (s: string, siz
   const off = (r: Rect) => !!visible && (r.y + r.h < visible.y || r.y > visible.y + visible.h || r.x + r.w < visible.x || r.x > visible.x + visible.w);
   const ops: DrawOp[] = [];
   const hits: HitRegion[] = [];
+  const selectable: SelectableText[] = [];
   let caret: Rect | null = null;
 
   const visit = (l: LaidOut) => {
@@ -54,9 +65,18 @@ export function paint(root: LaidOut, state: PaintState, measure: (s: string, siz
     if (v.kind === 'text') {
       if (l.lines) {
         const lineHeight = r.h / l.lines.length;
-        for (const [index, str] of l.lines.entries()) {
+        const node = v.selectable;
+        const range = node !== undefined ? state.selection?.get(node) : undefined;
+        if (node !== undefined) selectable.push({ node, rect: r, lines: l.lines, size: v.size, weight: v.weight });
+        for (const [index, { text: str, start }] of l.lines.entries()) {
           const line = { x: r.x, y: r.y + index * lineHeight, w: r.w, h: lineHeight };
-          if (str && !off(line)) ops.push(['text', { x: line.x, y: line.y + line.h / 2, str, size: v.size, weight: v.weight, color: v.color }]);
+          if (!str || off(line)) continue;
+          if (range && range.start < start + str.length && range.end > start) {
+            const before = measure(str.slice(0, Math.max(0, range.start - start)), v.size, v.weight);
+            const through = measure(str.slice(0, range.end - start), v.size, v.weight);
+            ops.push(['layer', { alpha: 0.32 }], ['rect', { ...line, x: line.x + before, w: through - before, fill: 'accent' }], ['pop']);
+          }
+          ops.push(['text', { x: line.x, y: line.y + line.h / 2, str, size: v.size, weight: v.weight, color: v.color }]);
         }
         return;
       }
@@ -135,7 +155,7 @@ export function paint(root: LaidOut, state: PaintState, measure: (s: string, siz
         if (!value && !preedit) ops.push(['text', { x: tx, y: cy, str: label, size: M.fontSize, color: 'muted' }]);
         else if (preedit) {
           if (before) ops.push(['text', { x: tx, y: cy, str: before, size: M.fontSize, color: 'text' }]);
-          ops.push(['text', { x: tx + beforeW, y: cy, str: preedit, size: M.fontSize, color: 'accent', underline: true }]);
+          ops.push(['text', { x: tx + beforeW, y: cy, str: preedit, size: M.fontSize, color: 'text', underline: true }]);
           if (after) ops.push(['text', { x: tx + beforeW + width(preedit), y: cy, str: after, size: M.fontSize, color: 'text' }]);
         } else {
           if (focused && selected) {
@@ -182,14 +202,19 @@ export function paint(root: LaidOut, state: PaintState, measure: (s: string, siz
       }
       case 'action':
       case 'button': {
-        // 等幅の行で広げられたら、その幅いっぱいに描き、文字は中央 (それ以外は r.w が固有幅)
-        const tw = Math.ceil(measure(label, M.fontSize, 600));
-        const w = Math.max(tw + 2 * M.btnPadX, r.w);
+        const w = l.lines ? r.w : Math.max(Math.ceil(measure(label, M.fontSize, 600)) + 2 * M.btnPadX, r.w);
         hitRect = { x: r.x, y: r.y, w, h: r.h };
         // tab は選ばれていなければ控えめに描く。action (クリックできるセルなど) は選ばれていれば強調する
         const quiet = (n.role === 'tab' && !n.selected) || (v.widget === 'action' && !n.selected);
         ops.push(['rect', { ...hitRect, radius: 6, fill: n.disabled ? 'bg' : quiet ? 'surface' : n.sensitive ? 'danger' : 'accent', stroke: quiet || n.disabled ? 'border' : undefined }]);
-        ops.push(['text', { x: r.x + (w - tw) / 2, y: cy, str: label, size: M.fontSize, weight: 600, color: n.disabled ? 'muted' : quiet ? 'text' : 'accentText' }]);
+        const color = n.disabled ? 'muted' : quiet ? 'text' : 'accentText';
+        const lines = l.lines?.map(line => line.text) ?? [label];
+        const lineHeight = Math.ceil(M.fontSize * 1.4);
+        for (const [index, str] of lines.entries()) {
+          const tw = Math.ceil(measure(str, M.fontSize, 600));
+          const y = cy + (index - (lines.length - 1) / 2) * lineHeight;
+          ops.push(['text', { x: r.x + (w - tw) / 2, y, str, size: M.fontSize, weight: 600, color }]);
+        }
         break;
       }
     }
@@ -204,5 +229,5 @@ export function paint(root: LaidOut, state: PaintState, measure: (s: string, siz
     if (v.widget !== 'stepper') hits.push({ rect: hitRect, node: n.id, widget: v.widget, textOrigin });
   };
   visit(root);
-  return { ops, hits, caret };
+  return { ops, hits, caret, selectable };
 }

@@ -1,7 +1,7 @@
 // View Tree -> veriss の入力 (HTML + CSS + 文字の契約)。layout.ts と同じ意味になるように CSS の flex に写す。
 // View Tree には selector も cascade もないので、1 ノード 1 クラスにする (veriss の ADR-0014/0015 の S1・S2 が起きない)。
 import type { ViewNode } from './expand.ts';
-import { M, layout, stepperValue } from './layout.ts';
+import { M, layout, stepperValue, wrapsButton } from './layout.ts';
 import type { ColorToken, Measure } from './protocol.ts';
 import { THEMES } from './theme.ts';
 import type { Palette } from './theme.ts';
@@ -93,13 +93,14 @@ export function lower(view: ViewNode, measure: Measure, opts: LowerOptions = {})
   const visit = (v: ViewNode, parent: 'vertical' | 'horizontal' | null, bg: ColorToken, equal = false): string => {
     const cls = `v${n++}`;
     const fills = v.kind === 'widget' && (v.widget === 'textField' || v.widget === 'terminal');
-    const stretch = v.kind === 'box' || fills || (v.kind === 'text' && v.wrap);
+    const wrap = wrapsButton(v);
+    const stretch = v.kind === 'box' || fills || wrap || (v.kind === 'text' && v.wrap);
     const grow = v.kind === 'box' ? (v.style.grow ?? 0) : stretch ? 1 : 0;
     let item = '';
     if (parent === 'vertical') item = `flex: none; align-self: ${stretch ? 'stretch' : 'flex-start'};`;
     if (parent === 'vertical' && !stretch && opts.pxIntrinsic) item += ` width: ${intrinsicWidth(v, measure)}px;`;
     if (parent === 'horizontal') {
-      const basis = opts.pxIntrinsic || (v.kind === 'text' && v.wrap) ? `${intrinsicWidth(v, measure)}px` : 'auto';
+      const basis = opts.pxIntrinsic || wrap || (v.kind === 'text' && v.wrap) ? `${intrinsicWidth(v, measure)}px` : 'auto';
       item = grow > 0 ? `flex: ${grow} 0 ${basis};` : `flex: 0 0 ${basis};`;
       // 等幅の行: 基準 0 から同じ割合で伸ばす。固有幅は下限 (layout.ts は箱の固有幅を「最大の子 × 数」にしている)
       if (equal) item = `flex: 1 0 0; min-width: ${intrinsicWidth(v, measure)}px; text-align: center;`;
@@ -151,7 +152,10 @@ export function lower(view: ViewNode, measure: Measure, opts: LowerOptions = {})
         const quiet = (node.role === 'tab' && !node.selected) || (v.widget === 'action' && !node.selected);
         const colors: [string, ColorToken][] = quiet ? [['background', 'surface'], ['color', 'text']] : [['background', node.sensitive ? 'danger' : 'accent'], ['color', 'accentText']];
         pair(colors[1][1], colors[0][1], M.fontSize, 600);
-        rules.push(`.${cls} { ${text(cls, label, M.fontSize, 600)} padding: ${pad}px ${M.btnPadX}px; ${paint(`.${cls}`, colors)} ${item} }`);
+        const type = wrap
+          ? `font: 600 ${M.fontSize}px/${lineH(M.fontSize)}px ${family}; min-width: ${intrinsicWidth(v, measure)}px; max-width: ${Math.ceil(measure(label, M.fontSize, 600)) + 2 * M.btnPadX}px; overflow-wrap: anywhere; text-align: center;`
+          : text(cls, label, M.fontSize, 600);
+        rules.push(`.${cls} { ${type} padding: ${pad}px ${M.btnPadX}px; ${paint(`.${cls}`, colors)} ${item} }`);
         return `<div class="${cls}" role="${v.widget === 'action' || node.role === 'button' ? 'button' : node.role}" tabindex="0">${esc(label)}</div>`;
       }
       case 'stepper': {

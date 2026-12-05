@@ -19,7 +19,7 @@ npm run build:desktop
 npm start
 ```
 
-`npm ci` は `node_modules/unkernel` を submodule の作業ツリーにリンクする。`npm run build:unkernel` はそのソースから単一 CPU の Linux カーネル、初期 RAM ディスク、データディスクのテンプレート、SDK をビルドする。unkernel を編集したあとは `npm run build:unkernel` と `npm run prepare:guest` を再実行する。上流のビルドで使う並列数は `JOBS`、出力先は `KW_BUILD` で指定できる。
+`npm ci` は `node_modules/unkernel` を submodule の作業ツリーにリンクする。`npm run build:unkernel` はそのソースから単一 CPU 版と SMP 版の Linux カーネル、初期 RAM ディスク、データディスクのテンプレート、SDK をビルドする。unkernel を編集したあとは `npm run build:unkernel` と `npm run prepare:guest` を再実行する。上流のビルドで使う並列数は `JOBS`、出力先は `KW_BUILD` で指定できる。
 
 [デスクトップ](http://127.0.0.1:4173/desktop/) を JSPI 対応の Chromium で開き、右パネルの「Linux ターミナル を開く」を押す。端末をクリックして `uname -smr` や `stty size` を実行できる。隣の Notes をクリックすると入力先が移る。ワークスペースを切り替えても端末は動き続ける。タイルを閉じるとゲストは終了し、次に開くとファイルも新しい状態から始まる。
 
@@ -63,6 +63,8 @@ Wayland 窓を選ぶと、「Linux からコピー」「Linux に貼り付け」
 「Linux の起動設定」の永続ディスク名を指定すると、Wayland セッションの `/data` にそのディスクをマウントする。同じ名前のディスクを同時に使える VM は1つ。保存後に別の VM が同じディスクを書き換えた場合は、復元を拒み、保存データを保持する。[復元の通し試験](./wayland-tab-restore-smoke.mjs)
 
 ## Linux の実行ホストを切り替える
+
+unkernel / kwemu は 4 vCPU で起動する。「設定」→「Linux の起動設定」の「仮想 CPU 数」で 1・2・4 を選べ、URL の `?cpus=1` でも指定できる。2 または 4 で起動すると SMP カーネルを取得する。Odin ホストと実行ホストの引き継ぎは 1 vCPU で使う。Wayland セッションの復元では保存時の vCPU 数を使う。
 
 デスクトップの URL に `?runtime=odin` を付けて「Linux ターミナル」を開くと、Madobe のホストがゲストを起動する。`?runtime=unkernel` が従来の SDK で、省略時もこちらを使う。描画方式の `backend` とは独立して選べる。手元で Odin ホストを使う場合は、このディレクトリで Odin と LLVM の wasm-ld、ld.lld を PATH に入れて `npm run build:odin-runtime` と `npm run build:odin-guest` を実行する。[Odin ホストで試す](https://mizchi.github.io/madobe/?runtime=odin&backend=odin-gpu&font=fonts/ipaexg.ttf) · [unkernel SDK で試す](https://mizchi.github.io/madobe/?runtime=unkernel&backend=odin-gpu&font=fonts/ipaexg.ttf)
 
