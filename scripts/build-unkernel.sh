@@ -16,6 +16,11 @@ export UNKERNEL_BUNDLE="$KW_BASE_OUT/unkernel.wasm"
 export UNKERNEL_GL="$KW_BUILD/gl-wasm"
 pnpm_version="$(node -p 'require("./package.json").packageManager.match(/^pnpm@([^+]+)/)[1]')"
 
+(
+  source guest/lib/env.sh
+  source guest/base/pins.sh
+  fetch_verified "$BUSYBOX_STATIC_URL" "$dl/$BUSYBOX_STATIC_APK" "$BUSYBOX_STATIC_SHA256"
+)
 npm exec --yes --package="pnpm@$pnpm_version" -- pnpm install --frozen-lockfile
 bash kernel/build.sh kernel
 bash kernel/build.sh datadisk
