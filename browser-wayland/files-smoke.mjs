@@ -85,7 +85,7 @@ try {
 
   // A true-color band isolates the three wide cells. Identical outlines would be missing-glyph boxes.
   await exec('clear; printf "\\033[48;2;17;151;103m"; head -c 9 /data/*/*.txt; printf "\\033[0m\\n\\033]2;japanese-glyphs\\007"', "japanese-glyphs");
-  const frame = page.frames().find(frame => new URL(frame.url()).searchParams.get("app") === "foot");
+  const frame = await (await page.locator("iframe.linux-surface").elementHandle()).contentFrame();
   await frame.waitForFunction(() => {
     const canvases = [...document.querySelectorAll("#desktop canvas")];
     const canvas = canvases.reduce((a, b) => a.width * a.height >= b.width * b.height ? a : b);
