@@ -33,7 +33,7 @@ const launchKeys = ['runtime', 'agent', 'cpu', 'cpus', 'jit', 'cpujit', 'memory'
 interface Guest {
   setScale(scale: number | null): void;
   openTerminal(appId: string, config: string): Promise<void>;
-  layout(windows: { key: string; id: string; rect: Rect; index: number }[]): { owner: string; rect: Rect }[];
+  layout(windows: { key: string; id: string; rect: Rect; index: number }[], animating: boolean): { owner: string; rect: Rect }[];
   clip(key: string, path: string): void;
   dismissPopups(): boolean;
   focus(key: string): void;
@@ -346,7 +346,7 @@ export function waylandSession(stage: HTMLElement, humanShell: () => Shell, focu
         if (visible.length) layout.push({ key, id: win.app, rect, index: order, blockers, visible });
       }
     }
-    const popups = guest?.layout(layout) ?? [];
+    const popups = guest?.layout(layout, frame.animating) ?? [];
     for (const { key, id, rect, visible, blockers } of layout) {
       const regions = [...visible];
       const popupBlockers = id === shell.focusedWindow ? frame.overlays : blockers;

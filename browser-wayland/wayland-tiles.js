@@ -127,7 +127,7 @@ export function waylandTiles(host, desktop) {
         openTerminal(appId, config) {
           return launchGuestApp(vm, appId, config);
         },
-        layout(windows) {
+        layout(windows, animating) {
           status.dataset.scale = String(viewer.output.state().scale);
           const arranged = new Map(windows.map(window => [window.key, window]));
           for (const [key, view] of views) {
@@ -143,6 +143,8 @@ export function waylandTiles(host, desktop) {
             slot.dataset.waylandTile = id;
             Object.assign(slot.style, { left: x + "px", top: y + "px", width: w + "px", height: h + "px", zIndex: index });
             viewer.engine.setWindowPosition(conn, surface, Math.round(x), Math.round(y));
+            // Wait for the final bounds so Wayland clients only allocate buffers for the final size.
+            if (animating) continue;
             const width = Math.max(1, Math.round(w)), height = Math.max(1, Math.round(h));
             if (view.width === width && view.height === height) continue;
             view.width = width;

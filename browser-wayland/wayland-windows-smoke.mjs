@@ -66,9 +66,14 @@ try {
   };
   await page.waitForFunction(() => !window.lastFrame.animating);
   const before = await geometry('grid-before');
+  const beforeWidth = await screen('wayland-2').evaluate(canvas => canvas.width);
   await page.locator('[data-zoom-win="wayland-2"]').click();
   await page.waitForFunction(() => window.shell.zoomed === 'wayland-2' && !window.lastFrame.animating);
   await screen('wayland').waitFor({ state: 'hidden' });
+  await page.waitForFunction(width => {
+    const doc = document.querySelector('iframe.wayland-session')?.contentDocument;
+    return doc?.querySelector('[data-wayland-tile="wayland-2"] .wland-window canvas[tabindex]')?.width > width;
+  }, beforeWidth);
   const after = await geometry('grid-after');
   assert.notEqual(after, before);
   await page.keyboard.press('Alt+KeyE');
